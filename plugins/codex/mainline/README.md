@@ -30,11 +30,12 @@ Two cases need a server you add yourself, because the plugin's own server always
 
 ## What it connects to and runs
 
-The plugin contains three skills and the address of one server. It has no scripts or programs of its own, and it holds no token or password.
+The plugin contains four skills and the address of one server. It has no scripts or programs of its own, and it holds no token or password.
 
 - **Connects to** one service: the Mainline MCP server at `https://mainline.dev/mcp`. You sign in through your browser, and Codex keeps that sign-in. It sends nothing to any other service.
 - **Reads** your team's maps, stories and acceptance scenarios, a story's scenarios as a feature file, the story import format and Mainline's own docs, through the server's tools. None of them can change anything your team edits. Reading a story is recorded: Mainline notes in its history that a coding agent read it, for whom and with which tool.
-- **Runs in your project**, through Codex: your test suite, and `git` to read the history and commit each step with the story ID. It doesn't push or deploy unless you ask.
+- **Claims** a story with next: the one someone on your team handed to a coding agent longest ago, for the repo of your clone. It sends the clone's origin remote, and Mainline records the repo in the story's history. Claiming needs write access, which a team allows in its settings in Mainline and you tick when you sign in. Nothing else in Mainline changes.
+- **Runs in your project**, through Codex: your test suite, and `git` to read the history and the origin remote and to commit each step with the story ID. It doesn't push or deploy unless you ask.
 - **Writes** only in your project: the tests and code for a story, and the import file that propose-stories produces.
 
 ## Try
@@ -42,6 +43,7 @@ The plugin contains three skills and the address of one server. It has no script
 - work-a-story: "Work on ABC12345"
 - prepare-walkthrough: "Prepare the walkthrough for ABC12345"
 - propose-stories: "Propose stories from spec.md"
+- next: "Claim the next story"
 
 Story IDs are the 8-character short IDs on each story card.
 

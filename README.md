@@ -41,7 +41,7 @@ Your browser opens Mainline. Tick the teams your agent may read and approve, the
 
 ## Signing in
 
-The plugin brings the address of one server, `https://mainline.dev/mcp`, and no token. You sign in to Mainline in your browser and choose which of your teams the agent may read. The agent can read those teams' maps and stories and can change nothing in Mainline. End a sign-in at any time in Mainline, under Profile, then Coding agents.
+The plugin brings the address of one server, `https://mainline.dev/mcp`, and no token. You sign in to Mainline in your browser and choose which of your teams the agent may read. The agent can read those teams' maps and stories. On a team that allows coding agents to write, and only if you tick write access when you sign in, it can also claim a story someone on the team handed to an agent. Nothing else in Mainline changes. End a sign-in at any time in Mainline, under Profile, then Coding agents.
 
 Two cases need a server you add yourself:
 
@@ -54,7 +54,7 @@ The Mainline docs, including how coding agents fit in: https://mainline.dev/docs
 
 ## This repository
 
-`skills/` holds the three skills and `assets/` holds the icon. `scripts/sync` copies both into `plugins/claude/mainline` and `plugins/codex/mainline`, and CI fails if a copy differs. Edit `skills/` and `assets/`, never the copies.
+`skills/` holds the four skills and `assets/` holds the icon. `scripts/sync` copies both into `plugins/claude/mainline` and `plugins/codex/mainline`, and CI fails if a copy differs. Edit `skills/` and `assets/`, never the copies.
 
 Each plugin folder also holds its own server settings, which are not shared: `.mcp.json` for Claude Code and `mcp.json` for Codex.
 
