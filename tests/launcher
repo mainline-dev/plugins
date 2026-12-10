@@ -19,7 +19,7 @@ fail() {
 # for docker and the keychain.
 setup() {
   current="$1"
-  room="$(mktemp -d)"
+  room="$(cd "$(mktemp -d)" && pwd -P)"
   mkdir -p "$room/bin" "$room/checkout/checks" "$room/checkout/engine"
   echo '{"capability": "tester", "image": "mainline/specialist:0.3.1"}' > "$room/job.json"
   (
@@ -89,6 +89,11 @@ call tester | grep -q -- "--tmpfs /work/checks/wiring:ro" || fail "the mask is m
 call tester | grep -q "mainline/specialist:0.3.1 tester /job.json" || fail "the image or capability is wrong"
 call tester | grep -q "docker.sock" && fail "the Docker socket was mounted"
 call tester | grep -q "$room/checkout:" && fail "the whole checkout was mounted"
+
+setup "Docker is never left to make a folder it cannot see"
+launch "$room/job.json"
+call mounts | grep -q -- "--mount type=bind,source=$room/checkout,target=/repo,readonly" || fail "the checkout was not bound strictly"
+grep -q -- "-v " "$room/docker.log" && fail "a mount was given with -v, which makes missing folders"
 
 setup "the key goes to the specialist's container and to nothing else"
 launch "$room/job.json"

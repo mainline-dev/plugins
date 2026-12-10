@@ -48,9 +48,11 @@ snapshot() {
 }
 
 # 1. What to mount. This container sees the checkout read-only, and has no
-#    network and no key.
+#    network and no key. Every mount is a strict bind: Docker refuses a path
+#    it cannot see, where -v would quietly make an empty folder in its place.
 if ! docker run --rm --network none \
-    -v "$checkout:/repo:ro" -v "$job:/job.json:ro" \
+    --mount "type=bind,source=$checkout,target=/repo,readonly" \
+    --mount "type=bind,source=$job,target=/job.json,readonly" \
     "$image" mounts /job.json --checkout "$checkout" --seen-at /repo > "$room/plan"; then
   cat "$room/plan" >&2
   stop "The job was refused, so nothing ran."
@@ -87,14 +89,14 @@ status=0
 ANTHROPIC_API_KEY="$key" docker run --rm \
   --cap-drop ALL --security-opt no-new-privileges \
   -e ANTHROPIC_API_KEY \
-  "$@" -v "$job:/job.json:ro" \
+  "$@" --mount "type=bind,source=$job,target=/job.json,readonly" \
   "$image" "$capability" /job.json > "$room/answer" || status=$?
 key=""
 
 # 4. What it changed, checked against the job.
 after="$(snapshot)"
 git -C "$checkout" -c core.quotepath=off diff --name-only "$before" "$after" > "$room/changed"
-if ! docker run --rm -i --network none -v "$job:/job.json:ro" "$image" check /job.json < "$room/changed" > "$room/check"; then
+if ! docker run --rm -i --network none --mount "type=bind,source=$job,target=/job.json,readonly" "$image" check /job.json < "$room/changed" > "$room/check"; then
   cat "$room/answer"
   cat "$room/check" >&2
   stop "The run changed something its job does not allow. Look at the checkout before going on." 1
