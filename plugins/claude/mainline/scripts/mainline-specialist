@@ -1,0 +1,160 @@
+#!/bin/sh
+# Runs one specialist on one job, in a container that is given only the
+# paths the job names.
+#
+#   mainline-specialist JOB_FILE [NOTE_FILE]     run from inside the checkout
+#   mainline-specialist JOB_FILE --lint FILE     the tester, with what the
+#                                                linter said about its test
+#
+# The job file comes from Mainline and is passed on unchanged. The note is for
+# the builder, such as the failing test's output, or is the refactoring a
+# developer picked: the specialist refuses one for anybody else. This script:
+#   1. asks the job's image which paths to mount and which to cover with
+#      something empty: the folders held back, and whatever git doesn't
+#      track, such as a .env. What you `git add` is tracked;
+#   2. reads your API key from the keychain and gives it to the specialist's
+#      container alone;
+#   3. starts that container itself, with those mounts and nothing more. The
+#      Docker socket is never mounted;
+#   4. checks what the run changed in the checkout against the job, and
+#      fails if anything else changed.
+#
+# A reviewer, and a refactorer that suggests, are also given the diff of the
+# story's commits, on standard input. Their messages are left out: they are the
+# builder's account of its own work.
+#
+# The specialist's answer is the last line of output, as JSON.
+
+set -eu
+
+KEYCHAIN_SERVICE="anthropic-console"
+
+stop() {
+  echo "mainline-specialist: $1" >&2
+  exit "${2:-2}"
+}
+
+full_path() { echo "$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"; }
+
+# What goes beside the job: a note, or what the linter said.
+beside=note
+if [ "${2:-}" = --lint ]; then
+  [ $# -eq 3 ] || stop "Usage: mainline-specialist JOB_FILE --lint FILE"
+  beside=lint
+  set -- "$1" "$3"
+fi
+[ $# -eq 1 ] || [ $# -eq 2 ] || stop "Usage: mainline-specialist JOB_FILE [NOTE_FILE]"
+for given in "$@"; do [ -f "$given" ] || stop "$given is not a file."; done
+job="$(full_path "$1")"
+note=""
+[ $# -eq 1 ] || note="$(full_path "$2")"
+
+checkout="$(git rev-parse --show-toplevel 2>/dev/null)" || stop "Run this from inside the repository's checkout."
+command -v docker >/dev/null 2>&1 || stop "Docker is not installed, or not on the PATH."
+
+# The image is named in the job. It is read here only to ask that image
+# about the job; the image's own answer below must name the same one.
+image="$(sed -n 's/.*"image"[[:space:]]*:[[:space:]]*"\([A-Za-z0-9][A-Za-z0-9._\/:@-]*\)".*/\1/p' "$job" | head -1)"
+[ -n "$image" ] || stop "$1 names no image to run."
+
+room="$(mktemp -d)"
+trap 'rm -rf "$room"' EXIT
+
+# Everything in the checkout as one tree, without touching the developer's
+# own index: what differs between two of these is what a run changed.
+snapshot() {
+  cp "$(git -C "$checkout" rev-parse --git-path index)" "$room/index" 2>/dev/null || rm -f "$room/index"
+  GIT_INDEX_FILE="$room/index" git -C "$checkout" add -A >/dev/null 2>&1
+  GIT_INDEX_FILE="$room/index" git -C "$checkout" write-tree
+}
+
+# What git doesn't track, ignored or not. A folder it tracks nothing in is
+# one entry, ending in a slash.
+untracked() { git -C "$checkout" ls-files -z --others --directory --no-empty-directory "$@"; }
+untracked > "$room/untracked" || stop "Git can't say which files it tracks, so nothing ran."
+
+# 1. What to mount. This container sees the checkout read-only, and has no
+#    network and no key. Every mount is a strict bind: Docker refuses a path
+#    it cannot see, where -v would quietly make an empty folder in its place.
+if ! docker run --rm -i --network none \
+    --mount "type=bind,source=$checkout,target=/repo,readonly" \
+    --mount "type=bind,source=$job,target=/job.json,readonly" \
+    "$image" mounts /job.json --checkout "$checkout" --seen-at /repo --hide-untracked < "$room/untracked" > "$room/plan"; then
+  cat "$room/plan" >&2
+  stop "The job was refused, so nothing ran."
+fi
+lines="$(wc -l < "$room/plan" | tr -d ' ')"
+[ "$lines" -ge 2 ] || stop "The image gave no plan for this job."
+capability="$(tail -1 "$room/plan")"
+named="$(tail -2 "$room/plan" | head -1)"
+[ "$named" = "$image" ] || stop "The job names the image '$named', and '$image' was read from it."
+
+set --
+count=0
+while IFS= read -r line; do
+  count=$((count + 1))
+  [ "$count" -le $((lines - 2)) ] && set -- "$@" "$line"
+done < "$room/plan"
+[ -z "$note" ] || set -- "$@" --mount "type=bind,source=$note,target=/$beside.txt,readonly"
+
+# A reviewer or a refactorer says which line of which file it means, so the
+# checkout has to be the commit it says it read. A refactoring may have to be
+# undone, too, and that must not take anybody's own work with it.
+: > "$room/diff"
+at=""
+case "$capability" in reviewer|refactorer)
+  git -C "$checkout" diff --quiet HEAD -- || stop "The checkout has changes not committed, so nothing ran."
+  at="$(git -C "$checkout" rev-parse HEAD)"
+  if ! docker run --rm --network none --mount "type=bind,source=$job,target=/job.json,readonly" \
+      "$image" commits /job.json > "$room/commits"; then
+    cat "$room/commits" >&2
+    stop "The job was refused, so nothing ran."
+  fi
+  while IFS= read -r commit; do
+    git -C "$checkout" show --format= --patch --no-color --no-ext-diff --no-textconv "$commit" -- >> "$room/diff" 2>/dev/null \
+      || stop "The checkout has no commit $commit, so nothing ran."
+  done < "$room/commits"
+  ;;
+esac
+
+# 2. The key, from the keychain. It is never printed, and never on a
+#    command line.
+if command -v security >/dev/null 2>&1; then
+  key="$(security find-generic-password -s "$KEYCHAIN_SERVICE" -w 2>/dev/null)" || key=""
+elif command -v secret-tool >/dev/null 2>&1; then
+  key="$(secret-tool lookup service "$KEYCHAIN_SERVICE" 2>/dev/null)" || key=""
+else
+  key=""
+fi
+[ -n "$key" ] || stop "No API key under '$KEYCHAIN_SERVICE' in your keychain, so nothing ran."
+
+# A file just written and not yet added is hidden too, which may surprise.
+untracked --exclude-standard | tr '\0' '\n' > "$room/hidden"
+if [ -s "$room/hidden" ]; then
+  echo "mainline-specialist: git doesn't track these, so the specialist can't see what's in them. To show one, git add it." >&2
+  sed 's/^/  /' "$room/hidden" >&2
+fi
+
+before="$(snapshot)"
+
+# 3. The specialist. Its container is given the job's mounts, the job, the
+#    note if there is one, and the key.
+status=0
+ANTHROPIC_API_KEY="$key" docker run --rm -i \
+  --cap-drop ALL --security-opt no-new-privileges \
+  -e ANTHROPIC_API_KEY \
+  "$@" --mount "type=bind,source=$job,target=/job.json,readonly" \
+  "$image" "$capability" /job.json ${note:+--$beside /$beside.txt} ${at:+--at "$at"} < "$room/diff" > "$room/answer" || status=$?
+key=""
+
+# 4. What it changed, checked against the job.
+after="$(snapshot)"
+git -C "$checkout" -c core.quotepath=off diff --name-only "$before" "$after" > "$room/changed"
+if ! docker run --rm -i --network none --mount "type=bind,source=$job,target=/job.json,readonly" "$image" check /job.json < "$room/changed" > "$room/check"; then
+  cat "$room/answer"
+  cat "$room/check" >&2
+  stop "The run changed something its job does not allow. Look at the checkout before going on." 1
+fi
+
+cat "$room/answer"
+exit "$status"

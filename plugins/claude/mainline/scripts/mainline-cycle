@@ -1,0 +1,552 @@
+#!/usr/bin/env python3
+"""Works one Mainline story through its specialists, one scenario at a time.
+The main agent runs each step, and this script holds the rules, so none of
+them depends on what the main agent is told.
+
+  mainline-cycle start TESTER_JOB --suite COMMAND [--lint COMMAND]
+                       [--migrations PATH]...
+      begin the story that job is for, from a commit the whole suite passes
+      on. The lint command is given the changed files, and may correct them
+  mainline-cycle red TESTER_JOB
+      run the tester on one scenario, and see its test fail. Run it again to
+      throw that test away and have another written
+  mainline-cycle green BUILDER_JOB [--say WORDS]
+      run the builder on that scenario, from the failure. Run it again if the
+      linter or the suite still refuses what it wrote. After the third try
+      it stops
+  mainline-cycle commit --message MESSAGE
+      commit the scenario, once both pass
+  mainline-cycle review REVIEWER_JOB
+  mainline-cycle suggest REFACTORER_JOB
+      once every scenario is committed, run the reviewer, and the refactorer
+      for its suggestions, on the whole story
+  mainline-cycle tidy REFACTORER_JOB NUMBER
+      make one suggestion the developer picked, then commit it
+
+Some steps are the developer's to decide, and Claude Code asks them first:
+
+  mainline-cycle agree     run the migration the builder wrote, with the suite
+  mainline-cycle again     give the builder three more tries
+  mainline-cycle drop      throw away everything since the last commit
+  mainline-cycle stop      end the cycle, and leave the checkout as it is
+
+  mainline-cycle hook
+      the plugin's hook: reads a tool call Claude Code is about to make. While
+      a story is being worked it blocks edits to the checkout
+
+Run it from inside the checkout. Each job comes from Mainline and is passed on
+unchanged to mainline-specialist, beside this script. What the cycle knows is
+kept in the repository's .git folder, where no specialist can see it. Between
+steps the checkout has to stay as the last step left it: a change made any
+other way stops the cycle.
+
+It needs git and Python 3.9 or later, and nothing else."""
+
+import argparse
+import json
+import os
+import pathlib
+import re
+import shlex
+import subprocess
+import sys
+
+LAUNCHER = pathlib.Path(__file__).resolve().parent / "mainline-specialist"
+SHOWN = 60  # lines of a failure printed for the main agent
+NOTED = 300  # lines of it given to the builder
+TRIES = 3  # the builder's, on one scenario
+TRAILER = "Mainline-Agent: claude-code"
+MOST_SHOWN = 4000  # characters of a migration in the question to the developer
+THEIRS = re.compile(r"mainline-cycle['\"]?\s+(start|agree|again|drop|stop)\b")
+
+
+STUCK = """The builder has had three tries, and nothing is committed. Ask the developer which they want:
+  give it three more, with anything they can tell it: mainline-cycle again, then green with --say
+  throw this scenario's work away and start it afresh: mainline-cycle drop
+  take over by hand from here: mainline-cycle stop"""
+
+
+class Stop(Exception):
+    """Why the cycle can't go on."""
+
+
+def inside(path, folders):
+    return any(path == each or path.startswith(each + "/") for each in map(os.path.normpath, folders))
+
+
+class Checkout:
+    def __init__(self, folder="."):
+        found = subprocess.run(["git", "-C", str(folder), "rev-parse", "--show-toplevel"], check=False,
+                               capture_output=True, text=True)
+        if found.returncode:
+            raise Stop("Run this from inside the repository's checkout.")
+        self.root = pathlib.Path(found.stdout.rstrip("\n"))
+        self.kept = self.root / self.git("rev-parse", "--git-path", "mainline-cycle").rstrip("\n")
+
+    def git(self, *arguments, index=None):
+        env = {**os.environ, "GIT_LITERAL_PATHSPECS": "1", **({"GIT_INDEX_FILE": str(index)} if index else {})}
+        ran = subprocess.run(["git", "-C", str(self.root), *arguments], check=False, capture_output=True, text=True,
+                             env=env, errors="surrogateescape")
+        if ran.returncode:
+            raise Stop(f"git {arguments[0]} failed: {ran.stderr.strip()}")
+        return ran.stdout
+
+    def head(self):
+        return self.git("rev-parse", "HEAD").strip()
+
+    def snapshot(self):
+        """Everything in the checkout that git doesn't ignore, as one tree,
+        made without touching the developer's own index."""
+        self.kept.mkdir(parents=True, exist_ok=True)
+        index = self.kept / "index"
+        self.git("read-tree", "HEAD", index=index)
+        self.git("add", "-A", index=index)
+        return self.git("write-tree", index=index).strip()
+
+    def between(self, before, after):
+        """The paths that differ between two snapshots."""
+        listed = self.git("diff", "--name-only", "--no-renames", "-z", before, after)
+        return [path for path in listed.split("\0") if path]
+
+    def ignores(self, path):
+        return subprocess.run(["git", "-C", str(self.root), "check-ignore", "-q", "--", path], check=False,
+                              capture_output=True).returncode == 0
+
+    def stage(self, paths):
+        if paths:
+            self.git("add", "-A", "--", *paths)
+
+    def put_back(self, tree):
+        """Makes the checkout what it was at a snapshot. Only paths changed
+        since are touched."""
+        now = self.snapshot()
+        changed = self.between(tree, now)
+        if not changed:
+            return
+        was_there = set(self.git("ls-tree", "-r", "--name-only", "-z", tree).split("\0"))
+        self.git("reset", "-q", "--", *changed)
+        for path in changed:
+            if path in was_there:
+                self.git("restore", f"--source={tree}", "--worktree", "--", path)
+            else:
+                (self.root / path).unlink()
+
+
+class Story:
+    """The story being worked, as the last step left it."""
+
+    def __init__(self, checkout):
+        self.checkout = checkout
+        self.file = checkout.kept / "story.json"
+        self.known = json.loads(self.file.read_text()) if self.file.exists() else None
+
+    def keep(self, **known):
+        """Remembers what a step came to, and the checkout as it is now."""
+        self.known = {**(self.known or {}), **known, "head": self.checkout.head(), "tree": self.checkout.snapshot()}
+        self.file.write_text(json.dumps(self.known, indent=1))
+
+    def committed(self):
+        """Remembers the checkout as it is, for the next scenario."""
+        self.keep(step="ready", tries=0, agreed={})
+        self.keep(base=self.known["tree"])
+
+    def forget(self):
+        self.file.unlink()
+
+    def migrations(self):
+        """Each migration changed since the last commit, and the hash of its
+        text, but for those the developer has agreed to."""
+        now = self.checkout.snapshot()
+        changed = self.checkout.between(self.known["base"], now)
+        found = {}
+        for path in changed:
+            if inside(path, self.known["migrations"]) and (self.checkout.root / path).is_file():
+                found[path] = self.checkout.git("rev-parse", f"{now}:{path}").strip()
+        return {path: text for path, text in found.items() if self.known["agreed"].get(path) != text}
+
+    def ready(self):
+        """Stops unless a story is being worked and nothing has changed since
+        the last step."""
+        if self.known is None:
+            raise Stop("No story is being worked here. Begin one with mainline-cycle start.")
+        if self.checkout.head() != self.known["head"]:
+            raise Stop("There is a commit here that the cycle didn't make. Ask the developer what to do.")
+        changed = self.checkout.between(self.known["tree"], self.checkout.snapshot())
+        if changed:
+            raise Stop("These changed since the last step, and no specialist changed them. Ask the developer what to "
+                       "do:\n" + "\n".join(f"  {path}" for path in changed))
+
+    def job(self, path, capability):
+        try:
+            job = json.loads(pathlib.Path(path).read_text())
+            named, story = job["capability"], job["story"]["short_id"]
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            raise Stop(f"{path} is not a job from Mainline: {error}") from error
+        if named != capability:
+            raise Stop(f"This step runs the {capability}, and the job is the {named}'s.")
+        if self.known and story != self.known["story"]:
+            raise Stop(f"The job is for {story}, and {self.known['story']} is being worked.")
+        return job
+
+    def run(self, command, name):
+        """Runs one of the repository's own commands. Whether it passed, and
+        the end of what it said."""
+        print(f"Running the {name}: {command}", flush=True)
+        ran = subprocess.run(command, shell=True, check=False, cwd=self.checkout.root, stdin=subprocess.DEVNULL,
+                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
+        return ran.returncode == 0, ran.stdout.splitlines()
+
+    def lint(self, since):
+        """Runs the linter on every file changed since a snapshot, and stages
+        what it corrected. Whether it passed, and what it said."""
+        files = [path for path in self.checkout.between(since, self.checkout.snapshot())
+                 if (self.checkout.root / path).is_file()]
+        if not self.known["lint"] or not files:
+            return True, []
+        passed, said = self.run(f"{self.known['lint']} {' '.join(map(shlex.quote, files))}", "linter")
+        self.checkout.stage(files)
+        return passed, said
+
+    def specialist(self, job_file, note=None, lint=None):
+        """Runs a specialist and stages what it changed. Its answer, and the
+        paths. A run that fails is taken back."""
+        before = self.checkout.snapshot()
+        words = [str(LAUNCHER), os.path.abspath(job_file)]
+        for flag, text in (([], note), (["--lint"], lint)):
+            if text is not None:
+                (self.checkout.kept / "note.txt").write_text(text)
+                words += [*flag, str(self.checkout.kept / "note.txt")]
+        last = ""
+        with subprocess.Popen(words, cwd=self.checkout.root, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                              text=True) as running:
+            for line in running.stdout:
+                print(line, end="", flush=True)
+                last = line
+        try:
+            answer = json.loads(last)
+        except ValueError:
+            answer = {}
+        if running.returncode or answer.get("outcome") != "finished":
+            self.checkout.put_back(before)
+            raise Stop("The run failed, so what it changed was taken back.")
+        changed = self.checkout.between(before, self.checkout.snapshot())
+        self.checkout.stage(changed)
+        return answer, changed
+
+
+def start(story, args):
+    if story.known:
+        raise Stop(f"{story.known['story']} is already being worked here.")
+    job = story.job(args.job, "tester")
+    name = job["story"]["short_id"]
+    if story.checkout.git("status", "--porcelain", "--untracked-files=no").strip():
+        raise Stop("The checkout has changes not committed. Commit them or put them away first.")
+    passed, said = story.run(args.suite, "suite")
+    if not passed:
+        show(said)
+        raise Stop("The suite fails before any work, so a new test's failure would mean nothing. Repair it first.")
+    story.keep(story=name, suite=args.suite, lint=args.lint,
+               migrations=args.migrations, commits=[], suggested=[],
+               testers=[job.get("may_edit", []), job.get("may_not_read", [])])
+    story.committed()
+    print(f"{name} is being worked. Next: the tester, on the first scenario.")
+
+
+def red(story, args):
+    story.ready()
+    job = story.job(args.job, "tester")
+    scenario = job["scenario"]["name"]
+    if story.known["step"] == "passed":
+        raise Stop(f"\"{story.known['scenario']}\" passes and isn't committed yet. Commit it first.")
+    if story.known["tries"] >= TRIES:
+        raise Stop(STUCK)
+    # A test the linter refused is put right. Any other is thrown away.
+    lint = None
+    if story.known["step"] == "unlinted" and story.known["scenario"] == scenario:
+        lint = "\n".join(story.known["failure"]) + "\n"
+    elif story.known["step"] != "ready":
+        story.checkout.put_back(story.known["base"])
+        story.keep(step="ready")
+    answer, changed = story.specialist(args.job, lint=lint)
+    if not changed:
+        raise Stop(f"The tester wrote nothing. It said: {answer.get('said', '')}")
+    passed, said = story.lint(since=story.known["base"])
+    if not passed:
+        story.keep(step="unlinted", scenario=scenario, failure=said[-NOTED:])
+        show(said)
+        raise Stop("The linter refuses the new test. Run the tester again: it's given what the linter said.")
+    passed, said = story.run(story.known["suite"], "suite")
+    if passed:
+        story.checkout.put_back(story.known["base"])
+        story.keep(step="ready")
+        raise Stop("The tester's test already passes, so it shows nothing is missing. It was taken back. Run the "
+                   "tester again, or ask the developer whether the scenario is already built.")
+    story.keep(step="red", scenario=scenario, failure=said[-NOTED:])
+    story.keep(tested=story.known["tree"])
+    show(said)
+    print("The suite fails with the new test. Check that it fails because the behaviour is missing. If so, next: the "
+          "builder. If it's a typo or broken setup, run the tester again.")
+
+
+def green(story, args):
+    story.ready()
+    job = story.job(args.job, "builder")
+    if story.known["step"] not in ("red", "migration"):
+        raise Stop("No test is waiting for the builder. Run the tester first.")
+    if job["scenario"]["name"] != story.known["scenario"]:
+        raise Stop(f"The failing test is for \"{story.known['scenario']}\", and the job is for "
+                   f"\"{job['scenario']['name']}\".")
+    if story.known["tries"] >= TRIES:
+        raise Stop(STUCK)
+    story.keep(step="red", tries=story.known["tries"] + 1)
+    note = "This fails:\n\n" + "\n".join(story.known["failure"]) + "\n"
+    if args.say:
+        note += f"\nThe developer says:\n\n{args.say}\n"
+    try:
+        story.specialist(args.job, note=note)
+    except Stop as why:
+        still_red(story, str(why))
+    passed, said = story.lint(since=story.known["tested"])
+    if not passed:
+        show(said)
+        still_red(story, "The linter refuses that.", said)
+    migrations = story.migrations()
+    if migrations:
+        story.keep(step="migration")
+        print(shown(story, migrations))
+        raise Stop("The builder wrote a migration, and nothing has run it yet. Show it to the developer. If they "
+                   "agree: mainline-cycle agree. If not, run the builder again with their reason, as --say.")
+    run_suite(story)
+
+
+def run_suite(story):
+    passed, said = story.run(story.known["suite"], "suite")
+    if not passed:
+        show(said)
+        still_red(story, "The suite still fails.", said)
+    story.keep(step="passed", trailer=TRAILER)
+    print("The linter and the suite pass. Next: commit the scenario.")
+
+
+def shown(story, migrations):
+    return "\n".join(f"\n{path}\n\n{(story.checkout.root / path).read_text(errors='replace')}" for path in migrations)
+
+
+def still_red(story, why, said=None):
+    story.keep(step="red", **({"failure": said[-NOTED:]} if said else {}))
+    left = TRIES - story.known["tries"]
+    raise Stop(f"{why} {STUCK if left <= 0 else f'Run the builder again: it is given the failure. Tries left: {left}.'}")
+
+
+def agree(story, args):
+    story.ready()
+    if story.known["step"] != "migration":
+        raise Stop("No migration is waiting for the developer.")
+    story.keep(agreed={**story.known["agreed"], **story.migrations()})
+    run_suite(story)
+
+
+def again(story, args):
+    story.ready()
+    story.keep(tries=0)
+    print("The builder has three more tries.")
+
+
+def drop(story, args):
+    story.ready()
+    story.checkout.put_back(story.known["base"])
+    story.committed()
+    print("Everything since the last commit is gone. Next: the tester.")
+
+
+def stop(story, args):
+    if story.known is None:
+        raise Stop("No story is being worked here.")
+    print(f"{story.known['story']} is no longer being worked here. The checkout is as it was.")
+    story.forget()
+
+
+def commit(story, args):
+    story.ready()
+    if story.known["step"] != "passed":
+        raise Stop("Nothing has passed the linter and the suite since the last commit.")
+    trailer = ["-m", story.known["trailer"]] if story.known["trailer"] else []
+    story.checkout.git("commit", "-q", "-m", f"[{story.known['story']}] {args.message}", *trailer)
+    story.committed()
+    story.keep(commits=[*story.known["commits"], story.known["head"]])
+    print(f"Committed {story.known['head']}.")
+
+
+def whole_story(story, path, capability):
+    """A job on the whole story, once there is nothing left to commit."""
+    story.ready()
+    job = story.job(path, capability)
+    if story.known["step"] != "ready":
+        raise Stop("A scenario isn't committed yet. Finish it first.")
+    left_out = [commit for commit in story.known["commits"] if commit not in job.get("commits", [])]
+    if left_out:
+        raise Stop("The job leaves out commits of this story. Ask Mainline for it again with these too:\n"
+                   + "\n".join(f"  {commit}" for commit in left_out))
+
+
+def review(story, args):
+    whole_story(story, args.job, "reviewer")
+    answer, _ = story.specialist(args.job)
+    for each in answer.get("heads_ups", []):
+        print(f"- {each['heads_up']}\n  {each['reason']}")
+    print("Record these on the story, and show them to the developer with the refactorer's suggestions.")
+
+
+def suggest(story, args):
+    whole_story(story, args.job, "refactorer")
+    answer, _ = story.specialist(args.job)
+    story.keep(suggested=answer.get("refactorings", []))
+    for number, each in enumerate(story.known["suggested"], 1):
+        print(f"{number}. {each['refactoring']}, {each['path']}:{each['line']}\n   {each['what']}\n   {each['reason']}")
+    print("Ask the developer which of these to make. Make only those, one at a time: mainline-cycle tidy.")
+
+
+def tidy(story, args):
+    story.ready()
+    job = story.job(args.job, "refactorer")
+    if job.get("step") != "do":
+        raise Stop("That job is to suggest. Ask Mainline for the refactorer's job with the step do.")
+    if story.known["step"] != "ready":
+        raise Stop("There is work not committed yet. Commit it first.")
+    suggested = story.known["suggested"]
+    if not 1 <= args.number <= len(suggested) or suggested[args.number - 1].get("made"):
+        raise Stop(f"{args.number} is not a suggestion waiting to be made.")
+    pick = suggested[args.number - 1]
+    answer, changed = story.specialist(args.job, note=json.dumps(pick))
+    why = None
+    if not answer.get("done") or not changed:
+        why = f"The refactorer didn't make it. It said: {answer.get('said', '')}"
+    elif story.migrations():
+        why = "The refactoring changed a migration."
+    else:
+        for passes in (lambda: story.lint(since=story.known["base"]),
+                       lambda: story.run(story.known["suite"], "suite")):
+            passed, said = passes()
+            if not passed:
+                show(said)
+                why = "The linter or the suite refuses the refactoring."
+                break
+    if why:
+        story.checkout.put_back(story.known["base"])
+        story.keep()
+        raise Stop(f"{why} It was taken back.")
+    story.keep(step="passed", trailer=None,
+               suggested=[{**each, "made": True} if each is pick else each for each in suggested])
+    print("The linter and the suite pass. Next: commit the refactoring.")
+
+
+def hook(asked):
+    """What to tell Claude Code about a tool call: a decision and why, or
+    None to leave the call to its own rules."""
+    wants = asked.get("tool_input", {})
+    if asked.get("tool_name") == "Bash":
+        step = THEIRS.search(wants.get("command", ""))
+        return ("ask", question(step.group(1), asked, wants["command"])) if step else None
+    path = wants.get("file_path") or wants.get("notebook_path")
+    if not path:
+        return None
+    path = pathlib.Path(os.path.realpath(os.path.join(asked.get("cwd", "."), path)))
+    story = story_around(path.parent)
+    if story is None or story.known is None:
+        return None
+    name = path.relative_to(os.path.realpath(story.checkout.root)).as_posix()
+    if name.split("/")[0] != ".git" and story.checkout.ignores(name):
+        return None
+    tests, hidden = story.known["testers"]
+    who, step = ("tester", "red") if inside(name, tests) and not inside(name, hidden) else ("builder", "green")
+    return "deny", (f"{story.known['story']} is being worked through its specialists, so nothing else edits this "
+                    f"checkout. {name} is the {who}'s to change: run mainline-cycle {step}.")
+
+
+def story_around(folder):
+    """The story being worked in the checkout a folder is in, whether or not
+    the folder is there yet. Inside .git, that is the checkout around it."""
+    for each in (folder, *folder.parents):
+        if each.is_dir():
+            try:
+                return Story(Checkout(each))
+            except Stop:
+                continue
+    return None
+
+
+def question(step, asked, command):
+    story = story_around(pathlib.Path(os.path.realpath(asked.get("cwd", "."))))
+    if step == "start":
+        return f"Start working a story through its specialists, with these commands?\n\n{command}"
+    if step == "agree":
+        text = ""
+        if story and story.known and story.known["step"] == "migration":
+            text = shown(story, story.migrations())
+        cut = "\n\nThere is more. Read the whole file before you agree." if len(text) > MOST_SHOWN else ""
+        return f"Run this migration, with the suite?\n{text[:MOST_SHOWN]}{cut}"
+    return {"again": "Give the builder three more tries on this scenario? Each one is a paid run.",
+            "drop": "Throw away everything since the last commit?",
+            "stop": "Stop working this story through its specialists? The main agent can then edit the checkout."}[step]
+
+
+def answer_hook():
+    """Says nothing when anything goes wrong. A step that finds a change no
+    specialist made still stops the cycle."""
+    try:
+        decided = hook(json.load(sys.stdin))
+    except Exception as error:  # noqa: BLE001
+        print(f"mainline-cycle hook: {error}", file=sys.stderr)
+        return
+    if decided:
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": decided[0],
+                                                 "permissionDecisionReason": decided[1]}}))
+
+
+def show(said):
+    print("\n".join(said[-SHOWN:]))
+
+
+def main():
+    parser = argparse.ArgumentParser(prog="mainline-cycle", description="Works one Mainline story.")
+    steps = parser.add_subparsers(dest="step", required=True)
+    step = steps.add_parser("start")
+    step.add_argument("job")
+    step.add_argument("--suite", required=True, help="the command that runs the whole suite")
+    step.add_argument("--lint", help="the command that lints, and corrects what it can in, the files added to it")
+    step.add_argument("--migrations", action="append", default=[], metavar="PATH",
+                      help="where migrations are: the developer sees each one before it runs")
+    step.set_defaults(do=start)
+    step = steps.add_parser("red")
+    step.add_argument("job")
+    step.set_defaults(do=red)
+    step = steps.add_parser("green")
+    step.add_argument("job")
+    step.add_argument("--say", metavar="WORDS", help="what the developer wants the builder told")
+    step.set_defaults(do=green)
+    step = steps.add_parser("commit")
+    step.add_argument("--message", required=True, help="the commit's message, without the story's ID")
+    step.set_defaults(do=commit)
+    for name, do in (("review", review), ("suggest", suggest), ("tidy", tidy)):
+        step = steps.add_parser(name)
+        step.add_argument("job")
+        if do is tidy:
+            step.add_argument("number", type=int, help="the suggestion's number")
+        step.set_defaults(do=do)
+    steps.add_parser("hook")
+    for name, do in (("agree", agree), ("again", again), ("drop", drop), ("stop", stop)):
+        steps.add_parser(name).set_defaults(do=do)
+    args = parser.parse_args()
+    if args.step == "hook":
+        answer_hook()
+        return 0
+    try:
+        args.do(Story(Checkout()), args)
+    except Stop as why:
+        print(f"mainline-cycle: {why}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

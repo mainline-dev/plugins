@@ -1,0 +1,17 @@
+{
+  "description": "While a story is worked through its specialists, blocks edits to the checkout, and asks the developer before a step that is theirs to decide.",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Edit|Write|NotebookEdit|Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "command -v python3 >/dev/null 2>&1 || exit 0; exec python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/mainline-cycle\" hook",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

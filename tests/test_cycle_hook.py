@@ -1,0 +1,106 @@
+"""Mainline story E69F117C, scenario "The main agent can't write the code":
+while a story is being worked, the plugin blocks the main agent's edits and
+says which specialist to use. The same hook has Claude Code ask the developer
+before a step that is theirs to decide."""
+
+import unittest
+
+from cycle_dsl import Shop
+
+
+class TheMainAgentCantWriteTheCode(unittest.TestCase):
+    def setUp(self):
+        self.shop = Shop()
+        self.addCleanup(self.shop.close)
+
+    def test_an_edit_to_the_code_is_blocked_and_the_builder_is_named(self):
+        self.shop.start()
+
+        self.assertEqual(self.shop.edits("engine/pay.txt"), "deny")
+        self.assertTrue(self.shop.said("builder"))
+        self.assertFalse(self.shop.said("tester"))
+
+    def test_an_edit_to_the_tests_is_blocked_and_the_tester_is_named(self):
+        self.shop.start()
+
+        self.assertEqual(self.shop.edits("checks/cash.sh"), "deny")
+        self.assertTrue(self.shop.said("tester"))
+        self.assertFalse(self.shop.said("builder"))
+
+    def test_what_the_tester_may_not_see_is_the_builders(self):
+        self.shop.start()
+
+        self.assertEqual(self.shop.edits("checks/wiring/till.sh"), "deny")
+        self.assertTrue(self.shop.said("builder"))
+
+    def test_a_folder_named_like_the_tests_is_not_the_testers(self):
+        self.shop.start()
+
+        self.assertEqual(self.shop.edits("checks_old/cash.sh"), "deny")
+        self.assertTrue(self.shop.said("builder"))
+
+    def test_every_tool_that_writes_is_blocked(self):
+        self.shop.start()
+        file = str(self.shop.checkout / "engine" / "new" / "card.txt")
+
+        self.assertEqual(self.shop.main_agent_tries("Write", file_path=file, content="x"), "deny")
+        self.assertEqual(self.shop.main_agent_tries("NotebookEdit", notebook_path=file, new_source="x"), "deny")
+
+    def test_what_the_cycle_remembers_cant_be_edited(self):
+        self.shop.start()
+
+        self.assertEqual(self.shop.edits(".git/mainline-cycle/story.json"), "deny")
+
+    def test_a_file_outside_the_checkout_can_be_written(self):
+        self.shop.start()
+
+        self.assertIsNone(self.shop.edits("../job.json"))
+
+    def test_a_file_git_ignores_can_be_written(self):
+        self.shop.write(".gitignore", "tmp/\n")
+        self.shop.git("add", "-A")
+        self.shop.git("commit", "-q", "-m", "ignore")
+        self.shop.start()
+
+        self.assertIsNone(self.shop.edits("tmp/job.json"))
+
+    def test_nothing_is_blocked_when_no_story_is_being_worked(self):
+        self.assertIsNone(self.shop.edits("engine/pay.txt"))
+        self.assertIsNone(self.shop.runs_in_the_shell("ls"))
+
+        self.shop.start()
+        self.shop.stop()
+
+        self.assertIsNone(self.shop.edits("engine/pay.txt"))
+
+    def test_a_step_that_is_the_developers_is_asked_about(self):
+        self.shop.start()
+
+        for step in ("again", "drop", "stop"):
+            self.assertEqual(self.shop.runs_in_the_shell(f"mainline-cycle {step}"), "ask", step)
+        self.assertEqual(self.shop.runs_in_the_shell("cd x && /some/where/mainline-cycle  stop"), "ask")
+
+    def test_the_other_steps_are_left_to_claude_code(self):
+        self.shop.start()
+
+        for command in ("mainline-cycle red job.json", "mainline-cycle green job.json --say 'stop it'",
+                        "mainline-cycle commit --message 'drop old cards'", "git status"):
+            self.assertIsNone(self.shop.runs_in_the_shell(command), command)
+
+    def test_the_developer_sees_the_commands_before_a_story_starts(self):
+        self.assertEqual(self.shop.runs_in_the_shell("mainline-cycle start job.json --suite 'make test'"), "ask")
+        self.assertTrue(self.shop.said("make test"))
+
+    def test_the_developer_sees_the_migration_they_are_agreeing_to(self):
+        self.shop.start(migrations=["migrate"])
+        self.shop.scenario_is_red("cards")
+        self.shop.builder_will_write("migrate/001.sql", "create table cards")
+        self.shop.green()
+
+        self.assertEqual(self.shop.runs_in_the_shell("mainline-cycle agree", inside="engine"), "ask")
+        self.assertTrue(self.shop.said("migrate/001.sql"))
+        self.assertTrue(self.shop.said("create table cards"))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,280 @@
+"""What the tests of bin/mainline-cycle say and see. Git is real. The launcher
+is stood in for by a script that does what a test tells the specialist to do.
+
+The made-up shop keeps its code in engine/, its tests in checks/, and runs
+them with ./suite, which passes when every check does."""
+
+import json
+import os
+import pathlib
+import shutil
+import subprocess
+import sys
+import tempfile
+
+CYCLE = pathlib.Path(__file__).resolve().parent.parent / "bin" / "mainline-cycle"
+
+LAUNCHER = """#!/usr/bin/env python3
+import json, os, pathlib, subprocess, sys
+room = pathlib.Path(os.environ["ROOM"])
+job = json.load(open(sys.argv[1]))
+given = sys.argv[2:]
+lint = open(given[1]).read() if given[:1] == ["--lint"] else None
+note = open(given[0]).read() if given and lint is None else None
+with open(room / "runs.jsonl", "a") as runs:
+    runs.write(json.dumps({"capability": job["capability"], "job": job, "note": note, "lint": lint}) + "\\n")
+broke = False
+waiting = sorted((room / "turns").glob(job["capability"] + "-*"))
+if waiting:
+    turn = waiting[0].read_text()
+    waiting[0].unlink()
+    if turn == "breaks its job":
+        broke = True
+        turn = "echo 'takes nothing' > engine/pay.txt"
+    subprocess.run(["sh", "-c", turn], check=True)
+print("  working")
+answers = room / (job["capability"] + ".json")
+more = json.loads(answers.read_text()) if answers.exists() else {}
+print(json.dumps({"capability": job["capability"], "outcome": "finished", "model": "claude-opus-5-5",
+                  "cost_usd": 0.2, "seconds": 30, "specialist": "0.1.0", "sdk": "0.2.190",
+                  "said": "Said by the " + job["capability"], **more}))
+if broke:
+    sys.exit("The run changed something its job does not allow.")
+"""
+
+SUITE = """#!/bin/sh
+echo run >> "$ROOM/suite_runs"
+for check in checks/*.sh; do sh "$check" || { echo "FAILED $check"; exit 1; }; done
+echo "all passed"
+"""
+
+
+class Shop:
+    """A developer's checkout, and a story worked in it."""
+
+    def __init__(self):
+        self.room = pathlib.Path(tempfile.mkdtemp()).resolve()
+        self.checkout = self.room / "checkout"
+        for folder in ("bin", "turns", "checkout/checks", "checkout/engine"):
+            (self.room / folder).mkdir(parents=True)
+        if CYCLE.exists():
+            shutil.copy(CYCLE, self.room / "bin" / "mainline-cycle")
+        self._script(self.room / "bin" / "mainline-specialist", LAUNCHER)
+        self._script(self.checkout / "suite", SUITE)
+        self.write("checks/cash.sh", "grep -q cash engine/pay.txt\n")
+        self.write("engine/pay.txt", "takes cash\n")
+        self.git("init", "-q", "-b", "master")
+        self.git("config", "user.email", "dev@example.com")
+        self.git("config", "user.name", "Dev")
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "start")
+        self.first = self.head()
+        self.turns = 0
+        self.code, self.output = None, ""
+
+    def close(self):
+        shutil.rmtree(self.room)
+
+    def _script(self, path, text):
+        path.write_text(text)
+        path.chmod(0o755)
+
+    def write(self, path, text):
+        (self.checkout / path).parent.mkdir(parents=True, exist_ok=True)
+        (self.checkout / path).write_text(text)
+
+    def holds(self, path):
+        file = self.checkout / path
+        return file.read_text() if file.exists() else None
+
+    def git(self, *arguments):
+        return subprocess.run(["git", "-C", str(self.checkout), *arguments], check=True, capture_output=True,
+                              text=True).stdout
+
+    def linter_wants(self, allowed):
+        """A linter that corrects tabs, and refuses any line longer than that.
+        It notes which files it was given."""
+        self._script(self.room / "lint", f"""#!/usr/bin/env python3
+import pathlib, sys
+open({str(self.room / "linted")!r}, "a").write(" ".join(sys.argv[1:]) + "\\n")
+bad = 0
+for name in sys.argv[1:]:
+    text = pathlib.Path(name).read_text().replace("\\t", "  ")
+    pathlib.Path(name).write_text(text)
+    for line in text.splitlines():
+        if len(line) > {allowed}:
+            bad = print(name + ": line too long") or 1
+sys.exit(bad)
+""")
+        return str(self.room / "lint")
+
+    def linted(self):
+        """The files given to the linter, each time it ran."""
+        log = self.room / "linted"
+        return log.read_text().splitlines() if log.exists() else []
+
+    def suite_runs(self):
+        return len((self.room / "suite_runs").read_text().splitlines())
+
+    def refuse_commits(self, saying):
+        self._script(self.checkout / ".git" / "hooks" / "commit-msg", f"#!/bin/sh\necho '{saying}' >&2\nexit 1\n")
+
+    def allow_commits(self):
+        (self.checkout / ".git" / "hooks" / "commit-msg").unlink()
+
+    def head(self):
+        return self.git("rev-parse", "HEAD").strip()
+
+    # What each specialist does on its next turn.
+
+    def _will(self, capability, does):
+        self.turns += 1
+        (self.room / "turns" / f"{capability}-{self.turns:03}").write_text(does)
+
+    def tester_will_write(self, path, text):
+        self._will("tester", f"cat > {path} <<'TEXT'\n{text}\nTEXT")
+
+    def tester_will_test_for(self, word):
+        self.tester_will_write(f"checks/{word}.sh",
+                               f"grep -q {word} engine/pay.txt || {{ echo 'the till refused {word}'; exit 1; }}")
+
+    def tester_will_break_its_job(self):
+        self._will("tester", "breaks its job")
+
+    def builder_will(self, does):
+        self._will("builder", does)
+
+    def builder_will_add(self, word):
+        self._will("builder", f"echo 'takes {word}' >> engine/pay.txt")
+
+    def builder_will_write(self, path, text):
+        self._will("builder", f"mkdir -p $(dirname {path}); cat > {path} <<'TEXT'\n{text}\nTEXT")
+
+    # What the main agent runs.
+
+    def _run(self, *arguments, inside="."):
+        ran = subprocess.run([sys.executable, str(self.room / "bin" / "mainline-cycle"), *arguments], check=False,
+                             cwd=self.checkout / inside, capture_output=True, text=True, stdin=subprocess.DEVNULL,
+                             env={**os.environ, "ROOM": str(self.room)})
+        self.code, self.output = ran.returncode, ran.stdout + ran.stderr
+        return self.code
+
+    def start(self, story="ABC12345", suite="./suite", lint=None, migrations=()):
+        """Begins the story, from the tester's job on its first scenario."""
+        more = [] if lint is None else ["--lint", lint]
+        for path in migrations:
+            more += ["--migrations", path]
+        return self._run("start", self._scenario_job("tester", "Pay by card", story), "--suite", suite, *more)
+
+    def _job(self, capability, story, **parts):
+        path = self.room / f"{capability}-job.json"
+        path.write_text(json.dumps({"capability": capability, "image": "mainline/specialist:0.3.1",
+                                    "story": {"id": "1", "short_id": story, "title": "Checkout"}, **parts}))
+        return str(path)
+
+    def _scenario_job(self, capability, scenario, story):
+        return self._job(capability, story, scenario={"name": scenario, "text": f"Scenario: {scenario}"},
+                         **({"may_edit": ["checks"], "may_not_read": ["checks/wiring"]} if capability == "tester" else
+                            {"may_edit": ["engine", "migrate", "checks/wiring"], "may_not_read": [".git"]}))
+
+    def red(self, scenario="Pay by card", story="ABC12345", inside=".", job_for="tester"):
+        return self._run("red", self._scenario_job(job_for, scenario, story), inside=inside)
+
+    def green(self, scenario="Pay by card", story="ABC12345", job_for="builder", says=None):
+        more = [] if says is None else ["--say", says]
+        return self._run("green", self._scenario_job(job_for, scenario, story), *more)
+
+    def scenario_is_committed(self, word="cards"):
+        self.scenario_is_red(word, f"Pay by {word}")
+        self.builder_will_add(word)
+        assert self.green(f"Pay by {word}") == 0, self.output
+        assert self.commit(f"take {word}") == 0, self.output
+
+    def all_commits(self):
+        """The hash of each commit since the start."""
+        return self.git("rev-list", "--reverse", f"{self.first}..HEAD").split()
+
+    def reviewer_will_leave(self, *heads_ups):
+        (self.room / "reviewer.json").write_text(json.dumps({"heads_ups": [
+            {"heads_up": each, "reason": "It matters.", "source": {"kind": "code", "path": "engine/pay.txt", "line": 1}}
+            for each in heads_ups]}))
+
+    def refactorer_will_suggest(self, *names):
+        (self.room / "refactorer.json").write_text(json.dumps({"refactorings": [
+            {"refactoring": name, "what": f"{name} in the till.", "reason": "Easier to read.",
+             "path": "engine/pay.txt", "line": 1} for name in names]}))
+
+    def refactorer_will(self, does, done=True):
+        (self.room / "refactorer.json").write_text(json.dumps({"done": done}))
+        self._will("refactorer", does)
+
+    def review(self, commits=None):
+        return self._run("review", self._job("reviewer", "ABC12345", commits=commits or self.all_commits()))
+
+    def suggest(self, commits=None):
+        return self._run("suggest", self._job("refactorer", "ABC12345", step="suggest",
+                                              commits=commits or self.all_commits()))
+
+    def tidy(self, number, step="do"):
+        return self._run("tidy", self._job("refactorer", "ABC12345", step=step), str(number))
+
+    def main_agent_tries(self, tool, inside=".", **wants):
+        """What the plugin's hook says when the main agent asks to use a tool:
+        deny, ask, or None to leave it to Claude Code."""
+        asked = json.dumps({"hook_event_name": "PreToolUse", "cwd": str(self.checkout / inside), "tool_name": tool,
+                            "tool_input": wants})
+        ran = subprocess.run([sys.executable, str(self.room / "bin" / "mainline-cycle"), "hook"], input=asked,
+                             cwd=self.checkout / inside, capture_output=True, text=True, check=True)
+        said = json.loads(ran.stdout)["hookSpecificOutput"] if ran.stdout.strip() else {}
+        self.output = said.get("permissionDecisionReason", "")
+        return said.get("permissionDecision")
+
+    def edits(self, path):
+        return self.main_agent_tries("Edit", file_path=str(self.checkout / path), old_string="a", new_string="b")
+
+    def runs_in_the_shell(self, command, inside="."):
+        return self.main_agent_tries("Bash", inside=inside, command=command)
+
+    def agree(self):
+        """The developer agrees to the migration they were shown."""
+        return self._run("agree")
+
+    def again(self):
+        """The developer gives the builder three more tries."""
+        return self._run("again")
+
+    def drop(self):
+        """The developer throws the scenario's work away."""
+        return self._run("drop")
+
+    def stop(self):
+        """The developer ends the cycle, and keeps the checkout as it is."""
+        return self._run("stop")
+
+    def commit(self, message="pay by card"):
+        return self._run("commit", "--message", message)
+
+    def scenario_is_red(self, word="cards", scenario="Pay by card"):
+        """A scenario whose test has been seen to fail."""
+        self.tester_will_test_for(word)
+        assert self.red(scenario) == 0, self.output
+
+    # What can be seen afterwards.
+
+    def said(self, words):
+        return words in self.output
+
+    def runs(self, capability):
+        """Each run of that specialist."""
+        log = self.room / "runs.jsonl"
+        runs = [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+        return [run for run in runs if run["capability"] == capability]
+
+    def changed(self):
+        """The paths that differ from the last commit."""
+        return sorted(line[3:] for line in self.git("status", "--porcelain", "-uall").splitlines())
+
+    def commits(self):
+        """The message of each commit since the start, oldest first."""
+        return [message.strip() for message in
+                self.git("log", "--reverse", "--format=%B%x00", f"{self.first}..HEAD").split("\0") if message.strip()]

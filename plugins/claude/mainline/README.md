@@ -28,17 +28,20 @@ Two cases need a server you add yourself, because the plugin's own server always
 
 ## What it connects to and runs
 
-The plugin contains four skills and the address of one server. It has no scripts or programs of its own, and it holds no token or password.
+The plugin contains five skills, one hook, two scripts and the address of one server. It holds no token or password.
 
-- **Connects to** one service: the Mainline MCP server at `https://mainline.dev/mcp`. You sign in through your browser, and Claude Code keeps that sign-in. It sends nothing to any other service.
+- **Connects to** one service: the Mainline MCP server at `https://mainline.dev/mcp`. You sign in through your browser, and Claude Code keeps that sign-in. Apart from the specialists below, it sends nothing to any other service.
 - **Reads** your team's maps, stories and acceptance scenarios, a story's scenarios as a feature file, the story import format and Mainline's own docs, through the server's tools. None of them can change anything your team edits. Reading a story is recorded: Mainline notes in its history that a coding agent read it, for whom and with which tool.
 - **Claims** a story with next: the one someone on your team handed to a coding agent longest ago, for the repo of your clone. It sends the clone's origin remote, and Mainline records the repo in the story's history. Claiming needs write access, which a team allows in its settings in Mainline and you tick when you sign in. Nothing else in Mainline changes.
 - **Runs in your project**, through Claude Code: your test suite, and `git` to read the history and the origin remote and to commit each step with the story ID. It doesn't push or deploy unless you ask.
+- **Runs a hook** before Claude Code edits a file or runs a command. It reads the request on your machine and sends it nowhere. It does nothing unless you are working a story through its specialists. Then it blocks edits to that checkout, and has Claude Code ask you before a step that is yours to decide. It needs Python 3.
+- **Runs specialists** with work-with-specialists, on a team that allows coding agents to write and has set up the repo. Each one runs in a Docker container that is given only the paths its job names, and none of the files git doesn't track. The script reads your Anthropic API key from your keychain and gives it to that container alone, and the specialist sends what it reads to Anthropic. You pay for these runs.
 - **Writes** only in your project: the tests and code for a story, and the import file that propose-stories produces.
 
 ## Try
 
 - work-a-story: "Work on ABC12345"
+- work-with-specialists: "Work on ABC12345 with the specialists"
 - prepare-walkthrough: "Prepare the walkthrough for ABC12345"
 - propose-stories: "Propose stories from spec.md"
 - next: `/mainline:next`

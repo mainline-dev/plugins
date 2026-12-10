@@ -5,6 +5,8 @@ description: Build one Mainline story by working through its acceptance scenario
 
 # Work a story
 
+If Mainline's `get_job` tool is available and you are in Claude Code, use the `work-with-specialists` skill instead of this one, unless the person asks you to build the story yourself.
+
 You are building one story from the team's Mainline map. People on the team wrote and approved its acceptance scenarios. Your job is to make them pass in small, safe steps, then stop so a person can be walked through the change.
 
 The Mainline tools come from the Mainline MCP server: `list_maps`, `get_map`, `get_story`, `get_feature_file` and `get_import_format`, and on mainline.dev `read_docs`. They cannot change the map without permission, although reading a story marks it as agent-assisted. If they are not available, stop and tell the person to sign in to the server as the Mainline plugin README describes. Never guess what a story or scenario says.
