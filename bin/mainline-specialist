@@ -3,6 +3,8 @@
 # paths the job names.
 #
 #   mainline-specialist JOB_FILE [NOTE_FILE]     run from inside the checkout
+#   mainline-specialist JOB_FILE --lint FILE     the tester, with what the
+#                                                linter said about its test
 #
 # The job file comes from Mainline and is passed on unchanged. The note is for
 # the builder, such as the failing test's output, or is the refactoring a
@@ -34,6 +36,13 @@ stop() {
 
 full_path() { echo "$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"; }
 
+# What goes beside the job: a note, or what the linter said.
+beside=note
+if [ "${2:-}" = --lint ]; then
+  [ $# -eq 3 ] || stop "Usage: mainline-specialist JOB_FILE --lint FILE"
+  beside=lint
+  set -- "$1" "$3"
+fi
 [ $# -eq 1 ] || [ $# -eq 2 ] || stop "Usage: mainline-specialist JOB_FILE [NOTE_FILE]"
 for given in "$@"; do [ -f "$given" ] || stop "$given is not a file."; done
 job="$(full_path "$1")"
@@ -86,7 +95,7 @@ while IFS= read -r line; do
   count=$((count + 1))
   [ "$count" -le $((lines - 2)) ] && set -- "$@" "$line"
 done < "$room/plan"
-[ -z "$note" ] || set -- "$@" --mount "type=bind,source=$note,target=/note.txt,readonly"
+[ -z "$note" ] || set -- "$@" --mount "type=bind,source=$note,target=/$beside.txt,readonly"
 
 # A reviewer or a refactorer says which line of which file it means, so the
 # checkout has to be the commit it says it read. A refactoring may have to be
@@ -135,7 +144,7 @@ ANTHROPIC_API_KEY="$key" docker run --rm -i \
   --cap-drop ALL --security-opt no-new-privileges \
   -e ANTHROPIC_API_KEY \
   "$@" --mount "type=bind,source=$job,target=/job.json,readonly" \
-  "$image" "$capability" /job.json ${note:+--note /note.txt} ${at:+--at "$at"} < "$room/diff" > "$room/answer" || status=$?
+  "$image" "$capability" /job.json ${note:+--$beside /$beside.txt} ${at:+--at "$at"} < "$room/diff" > "$room/answer" || status=$?
 key=""
 
 # 4. What it changed, checked against the job.

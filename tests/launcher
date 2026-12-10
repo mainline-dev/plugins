@@ -131,6 +131,19 @@ setup "a job with no note gives the specialist none"
 launch "$room/job.json"
 call tester | grep -q "note" && fail "a note was given"
 
+setup "what the linter said goes to the specialist's container beside its job"
+echo "line too long" > "$room/lint.txt"
+launch "$room/job.json" --lint "$room/lint.txt"
+[ "$code" = 0 ] || fail "exit $code"
+call tester | grep -q -- "--mount type=bind,source=$room/lint.txt,target=/lint.txt,readonly " || fail "it was not mounted"
+call tester | grep -q "/job.json --lint /lint.txt\$" || fail "the specialist was not given it"
+call tester | grep -q "note" && fail "it was given as a note"
+
+setup "--lint with no file starts nothing"
+launch "$room/job.json" --lint
+[ "$code" != 0 ] || fail "exit 0"
+[ "$(calls mounts)" = 0 ] || fail "docker ran"
+
 setup "a note that is not there starts nothing"
 launch "$room/job.json" "$room/missing.txt"
 [ "$code" != 0 ] || fail "exit 0"
