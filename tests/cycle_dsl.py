@@ -264,12 +264,23 @@ sys.exit(bad)
         """What the plugin's hook says when the main agent asks to use a tool:
         deny, ask, or None to leave it to Claude Code."""
         asked = json.dumps({"hook_event_name": "PreToolUse", "cwd": str(self.checkout / inside), "tool_name": tool,
-                            "tool_input": wants})
+                            "tool_input": wants, "transcript_path": "/sessions/one.jsonl"})
         ran = subprocess.run([sys.executable, str(self.room / "bin" / "mainline-cycle"), "hook"], input=asked,
                              cwd=self.checkout / inside, capture_output=True, text=True, check=True)
         said = json.loads(ran.stdout)["hookSpecificOutput"] if ran.stdout.strip() else {}
         self.output = said.get("permissionDecisionReason", "")
         return said.get("permissionDecision")
+
+    def reads(self, path):
+        return self.main_agent_tries("Read", file_path=str(self.checkout / path))
+
+    def says_it_is_ready_for_its_walkthrough(self):
+        return self.main_agent_tries("mcp__plugin_mainline_mainline__ready_for_walkthrough", story_id="1")
+
+    def calls(self, story="ABC12345"):
+        """Each tool call the main agent made while that story was worked."""
+        log = self.checkout / ".git" / "mainline-cycle" / f"calls-{story}.jsonl"
+        return [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
 
     def edits(self, path):
         return self.main_agent_tries("Edit", file_path=str(self.checkout / path), old_string="a", new_string="b")

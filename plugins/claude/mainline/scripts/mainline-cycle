@@ -35,7 +35,9 @@ Some steps are the developer's to decide, and Claude Code asks them first:
 
   mainline-cycle hook
       the plugin's hook: reads a tool call Claude Code is about to make. While
-      a story is being worked it blocks edits to the checkout
+      a story is being worked it blocks edits to the checkout. From the
+      story's start until it is ready for its walkthrough, it also writes each
+      call down in .git/mainline-cycle/calls-STORY.jsonl, and sends it nowhere
 
 Run it from inside the checkout. Each job comes from Mainline and is passed on
 unchanged to mainline-specialist, beside this script. What the cycle knows is
@@ -53,6 +55,7 @@ import pathlib
 import re
 import subprocess
 import sys
+import time
 import xml.etree.ElementTree
 
 LAUNCHER = pathlib.Path(__file__).resolve().parent / "mainline-specialist"
@@ -62,6 +65,8 @@ MOST_FAILURES = 20  # told in full, and the rest by name
 MOST_LINES = 40  # of any one failure
 TRIES = 3  # the builder's, on one scenario
 TRAILER = "Mainline-Agent: claude-code"
+MOST_KEPT = 500  # characters of a shell command, in what is written down of the main agent's calls
+EDITS = ("Edit", "Write", "MultiEdit", "NotebookEdit")
 MOST_SHOWN = 4000  # characters of a migration in the question to the developer
 THEIRS = re.compile(r"mainline-cycle['\"]?\s+(start|agree|again|drop|stop)\b")
 
@@ -325,6 +330,7 @@ def start(story, args):
                migrations=args.migrations, commits=[], suggested=[],
                testers=[job.get("may_edit", []), job.get("may_not_read", [])])
     story.committed()
+    (story.checkout.kept / "watched").write_text(name)
     print(f"{name} is being worked. Next: the tester, on the first scenario.")
 
 
@@ -519,7 +525,7 @@ def hook(asked):
         step = THEIRS.search(wants.get("command", ""))
         return ("ask", question(step.group(1), asked, wants["command"])) if step else None
     path = wants.get("file_path") or wants.get("notebook_path")
-    if not path:
+    if not path or asked.get("tool_name") not in EDITS:
         return None
     path = pathlib.Path(os.path.realpath(os.path.join(asked.get("cwd", "."), path)))
     story = story_around(path.parent)
@@ -532,6 +538,29 @@ def hook(asked):
     who, step = ("tester", "red") if inside(name, tests) and not inside(name, hidden) else ("builder", "green")
     return "deny", (f"{story.known['story']} is being worked through its specialists, so nothing else edits this "
                     f"checkout. {name} is the {who}'s to change: run mainline-cycle {step}.")
+
+
+def write_down(asked):
+    """Adds the call to those made on the story being watched, if there is
+    one. That ends when the main agent says the story is ready for its
+    walkthrough: work done by hand, with the cycle stopped, still counts."""
+    story = story_around(pathlib.Path(os.path.realpath(asked.get("cwd", "."))))
+    watched = story and story.checkout.kept / "watched"
+    if not watched or not watched.exists():
+        return
+    wants, tool = asked.get("tool_input", {}), asked.get("tool_name", "")
+    on = wants.get("file_path") or wants.get("notebook_path") or wants.get("path")
+    if on:
+        full = os.path.realpath(os.path.join(asked.get("cwd", "."), on))
+        root = os.path.realpath(story.checkout.root)
+        on = os.path.relpath(full, root) if inside(full, [root]) else on
+    call = {"at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "tool": tool,
+            "on": on or wants.get("command", "")[:MOST_KEPT] or None,
+            "scenario": (story.known or {}).get("scenario"), "session": asked.get("transcript_path")}
+    with open(story.checkout.kept / f"calls-{watched.read_text()}.jsonl", "a") as log:
+        log.write(json.dumps(call) + "\n")
+    if tool.endswith("ready_for_walkthrough"):
+        watched.unlink()
 
 
 def story_around(folder):
@@ -565,13 +594,18 @@ def answer_hook():
     """Says nothing when anything goes wrong. A step that finds a change no
     specialist made still stops the cycle."""
     try:
-        decided = hook(json.load(sys.stdin))
+        asked = json.load(sys.stdin)
+        decided = hook(asked)
     except Exception as error:  # noqa: BLE001
         print(f"mainline-cycle hook: {error}", file=sys.stderr)
         return
     if decided:
         print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": decided[0],
                                                  "permissionDecisionReason": decided[1]}}))
+    try:
+        write_down(asked)
+    except Exception as error:  # noqa: BLE001
+        print(f"mainline-cycle hook: {error}", file=sys.stderr)
 
 
 def show(said):

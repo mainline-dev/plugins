@@ -1,9 +1,9 @@
 {
-  "description": "While a story is worked through its specialists, blocks edits to the checkout, and asks the developer before a step that is theirs to decide.",
+  "description": "While a story is worked through its specialists, blocks edits to the checkout, and asks the developer before a step that is theirs to decide, and writes down each tool call in the repository's .git folder.",
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "Edit|Write|NotebookEdit|Bash",
+        "matcher": "*",
         "hooks": [
           {
             "type": "command",
