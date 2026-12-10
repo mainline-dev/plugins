@@ -5,8 +5,9 @@ them depends on what the main agent is told.
 
   mainline-cycle start TESTER_JOB --suite COMMAND [--lint COMMAND]
                        [--migrations PATH]...
-      begin the story that job is for, from a commit the whole suite passes
-      on. The lint command is given the changed files, and may correct them
+      begin the story that job is for, from a commit the linter and the whole
+      suite pass on. Both are the repository's usual commands, run as they
+      are. The linter may correct files
   mainline-cycle red TESTER_JOB
       run the tester on one scenario, and see its test fail. Run it again to
       throw that test away and have another written
@@ -47,7 +48,6 @@ import json
 import os
 import pathlib
 import re
-import shlex
 import subprocess
 import sys
 
@@ -196,15 +196,14 @@ class Story:
                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
         return ran.returncode == 0, ran.stdout.splitlines()
 
-    def lint(self, since):
-        """Runs the linter on every file changed since a snapshot, and stages
-        what it corrected. Whether it passed, and what it said."""
-        files = [path for path in self.checkout.between(since, self.checkout.snapshot())
-                 if (self.checkout.root / path).is_file()]
-        if not self.known["lint"] or not files:
+    def lint(self):
+        """Runs the repository's linter, if it has one, and stages what it
+        corrected. Whether it passed, and what it said."""
+        if not self.known["lint"]:
             return True, []
-        passed, said = self.run(f"{self.known['lint']} {' '.join(map(shlex.quote, files))}", "linter")
-        self.checkout.stage(files)
+        before = self.checkout.snapshot()
+        passed, said = self.run(self.known["lint"], "linter")
+        self.checkout.stage(self.checkout.between(before, self.checkout.snapshot()))
         return passed, said
 
     def specialist(self, job_file, note=None, lint=None):
@@ -241,6 +240,15 @@ def start(story, args):
     name = job["story"]["short_id"]
     if story.checkout.git("status", "--porcelain", "--untracked-files=no").strip():
         raise Stop("The checkout has changes not committed. Commit them or put them away first.")
+    if args.lint:
+        before = story.checkout.snapshot()
+        passed, said = story.run(args.lint, "linter")
+        corrected = story.checkout.between(before, story.checkout.snapshot())
+        story.checkout.put_back(before)
+        if not passed or corrected:
+            show([*said, *(f"corrected {path}" for path in corrected)])
+            raise Stop("The linter finds fault before any work, and a specialist would be blamed for it. Put it right "
+                       "first.")
     passed, said = story.run(args.suite, "suite")
     if not passed:
         show(said)
@@ -270,7 +278,7 @@ def red(story, args):
     answer, changed = story.specialist(args.job, lint=lint)
     if not changed:
         raise Stop(f"The tester wrote nothing. It said: {answer.get('said', '')}")
-    passed, said = story.lint(since=story.known["base"])
+    passed, said = story.lint()
     if not passed:
         story.keep(step="unlinted", scenario=scenario, failure=said[-NOTED:])
         show(said)
@@ -282,7 +290,6 @@ def red(story, args):
         raise Stop("The tester's test already passes, so it shows nothing is missing. It was taken back. Run the "
                    "tester again, or ask the developer whether the scenario is already built.")
     story.keep(step="red", scenario=scenario, failure=said[-NOTED:])
-    story.keep(tested=story.known["tree"])
     show(said)
     print("The suite fails with the new test. Check that it fails because the behaviour is missing. If so, next: the "
           "builder. If it's a typo or broken setup, run the tester again.")
@@ -306,7 +313,7 @@ def green(story, args):
         story.specialist(args.job, note=note)
     except Stop as why:
         still_red(story, str(why))
-    passed, said = story.lint(since=story.known["tested"])
+    passed, said = story.lint()
     if not passed:
         show(said)
         still_red(story, "The linter refuses that.", said)
@@ -424,7 +431,7 @@ def tidy(story, args):
     elif story.migrations():
         why = "The refactoring changed a migration."
     else:
-        for passes in (lambda: story.lint(since=story.known["base"]),
+        for passes in (lambda: story.lint(),
                        lambda: story.run(story.known["suite"], "suite")):
             passed, said = passes()
             if not passed:
@@ -513,7 +520,7 @@ def main():
     step = steps.add_parser("start")
     step.add_argument("job")
     step.add_argument("--suite", required=True, help="the command that runs the whole suite")
-    step.add_argument("--lint", help="the command that lints, and corrects what it can in, the files added to it")
+    step.add_argument("--lint", help="the command that lints the repository, correcting what it can")
     step.add_argument("--migrations", action="append", default=[], metavar="PATH",
                       help="where migrations are: the developer sees each one before it runs")
     step.set_defaults(do=start)

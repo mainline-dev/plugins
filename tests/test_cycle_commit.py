@@ -88,13 +88,32 @@ class AGreenScenarioIsCommitted(unittest.TestCase):
         self.assertEqual(self.shop.commit("take cards"), 0)
         self.assertEqual(len(self.shop.runs("builder")), 1)
 
-    def test_the_linter_runs_on_the_changed_files_before_the_suite(self):
+    def test_the_linter_runs_before_the_suite_each_time(self):
         self.shop.start(lint=self.shop.linter_wants(allowed=200))
         self.shop.scenario_is_red("cards")
         self.shop.builder_will_add("cards")
         self.shop.green()
 
-        self.assertEqual(self.shop.linted(), ["checks/cards.sh", "engine/pay.txt"])
+        self.assertEqual(self.shop.order(), ["lint", "suite"] * 3)
+
+    def test_a_story_starts_only_from_code_the_linter_passes(self):
+        self.shop.write("engine/old.txt", "takes cheques " + "x" * 100)
+        self.shop.git("add", "-A")
+        self.shop.git("commit", "-q", "-m", "old")
+
+        self.assertNotEqual(self.shop.start(lint=self.shop.linter_wants(allowed=100)), 0)
+        self.assertTrue(self.shop.said("engine/old.txt: line too long"))
+        self.assertNotEqual(self.shop.red(), 0)
+        self.assertEqual(self.shop.runs("tester"), [])
+
+    def test_a_story_starts_only_from_code_the_linter_would_leave_alone(self):
+        self.shop.write("engine/old.txt", "\ttakes cheques\n")
+        self.shop.git("add", "-A")
+        self.shop.git("commit", "-q", "-m", "old")
+
+        self.assertNotEqual(self.shop.start(lint=self.shop.linter_wants(allowed=100)), 0)
+        self.assertTrue(self.shop.said("engine/old.txt"))
+        self.assertEqual(self.shop.changed(), [])
 
     def test_what_the_linter_corrects_is_committed(self):
         self.shop.start(lint=self.shop.linter_wants(allowed=200))
@@ -143,7 +162,7 @@ class AGreenScenarioIsCommitted(unittest.TestCase):
         self.assertIsNone(self.shop.runs("tester")[1]["lint"])
         self.assertEqual(self.shop.changed(), ["checks/invoices.sh"])
 
-    def test_a_file_the_builder_deleted_is_not_linted(self):
+    def test_a_file_the_builder_deleted_is_gone_from_the_commit(self):
         self.shop.write("engine/old.txt", "takes cheques\n")
         self.shop.git("add", "-A")
         self.shop.git("commit", "-q", "-m", "old")
@@ -152,9 +171,9 @@ class AGreenScenarioIsCommitted(unittest.TestCase):
         self.shop.builder_will("rm engine/old.txt; echo 'takes cards' >> engine/pay.txt")
 
         self.assertEqual(self.shop.green(), 0)
-        self.assertEqual(self.shop.linted()[-1], "engine/pay.txt")
         self.shop.commit()
         self.assertEqual(self.shop.changed(), [])
+        self.assertNotIn("engine/old.txt", self.shop.git("ls-files"))
 
 
 if __name__ == "__main__":

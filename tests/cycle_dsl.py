@@ -43,7 +43,7 @@ if broke:
 """
 
 SUITE = """#!/bin/sh
-echo run >> "$ROOM/suite_runs"
+echo suite >> "$ROOM/order"
 for check in checks/*.sh; do sh "$check" || { echo "FAILED $check"; exit 1; }; done
 echo "all passed"
 """
@@ -92,29 +92,31 @@ class Shop:
                               text=True).stdout
 
     def linter_wants(self, allowed):
-        """A linter that corrects tabs, and refuses any line longer than that.
-        It notes which files it was given."""
+        """The shop's own lint command, which finds its files itself. It
+        corrects tabs, and refuses any line longer than that."""
         self._script(self.room / "lint", f"""#!/usr/bin/env python3
 import pathlib, sys
-open({str(self.room / "linted")!r}, "a").write(" ".join(sys.argv[1:]) + "\\n")
-bad = 0
-for name in sys.argv[1:]:
-    text = pathlib.Path(name).read_text().replace("\\t", "  ")
-    pathlib.Path(name).write_text(text)
+open({str(self.room / "order")!r}, "a").write("lint\\n")
+bad = len(sys.argv) > 1
+for file in sorted([*pathlib.Path("checks").glob("*.sh"), *pathlib.Path("engine").glob("*.txt")]):
+    text = file.read_text()
+    if "\\t" in text:
+        text = text.replace("\\t", "  ")
+        file.write_text(text)
     for line in text.splitlines():
         if len(line) > {allowed}:
-            bad = print(name + ": line too long") or 1
+            bad = True
+            print(str(file) + ": line too long")
 sys.exit(bad)
 """)
         return str(self.room / "lint")
 
-    def linted(self):
-        """The files given to the linter, each time it ran."""
-        log = self.room / "linted"
-        return log.read_text().splitlines() if log.exists() else []
+    def order(self):
+        """Each time the linter or the suite ran, in order."""
+        return (self.room / "order").read_text().split()
 
     def suite_runs(self):
-        return len((self.room / "suite_runs").read_text().splitlines())
+        return self.order().count("suite")
 
     def refuse_commits(self, saying):
         self._script(self.checkout / ".git" / "hooks" / "commit-msg", f"#!/bin/sh\necho '{saying}' >&2\nexit 1\n")
