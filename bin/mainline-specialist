@@ -1,0 +1,104 @@
+#!/bin/sh
+# Runs one specialist on one job, in a container that is given only the
+# paths the job names.
+#
+#   mainline-specialist JOB_FILE     run from inside the checkout
+#
+# The job file comes from Mainline and is passed on unchanged. This script:
+#   1. asks the job's image which paths to mount and which folders to mask;
+#   2. reads your API key from the keychain and gives it to the specialist's
+#      container alone;
+#   3. starts that container itself, with those mounts and nothing more. The
+#      Docker socket is never mounted;
+#   4. checks what the run changed in the checkout against the job, and
+#      fails if anything else changed.
+#
+# The specialist's answer is the last line of output, as JSON.
+
+set -eu
+
+KEYCHAIN_SERVICE="anthropic-console"
+
+stop() {
+  echo "mainline-specialist: $1" >&2
+  exit "${2:-2}"
+}
+
+[ $# -eq 1 ] || stop "Usage: mainline-specialist JOB_FILE"
+[ -f "$1" ] || stop "$1 is not a file."
+job="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
+
+checkout="$(git rev-parse --show-toplevel 2>/dev/null)" || stop "Run this from inside the repository's checkout."
+command -v docker >/dev/null 2>&1 || stop "Docker is not installed, or not on the PATH."
+
+# The image is named in the job. It is read here only to ask that image
+# about the job; the image's own answer below must name the same one.
+image="$(sed -n 's/.*"image"[[:space:]]*:[[:space:]]*"\([A-Za-z0-9][A-Za-z0-9._\/:@-]*\)".*/\1/p' "$job" | head -1)"
+[ -n "$image" ] || stop "$1 names no image to run."
+
+room="$(mktemp -d)"
+trap 'rm -rf "$room"' EXIT
+
+# Everything in the checkout as one tree, without touching the developer's
+# own index: what differs between two of these is what a run changed.
+snapshot() {
+  cp "$(git -C "$checkout" rev-parse --git-path index)" "$room/index" 2>/dev/null || rm -f "$room/index"
+  GIT_INDEX_FILE="$room/index" git -C "$checkout" add -A >/dev/null 2>&1
+  GIT_INDEX_FILE="$room/index" git -C "$checkout" write-tree
+}
+
+# 1. What to mount. This container sees the checkout read-only, and has no
+#    network and no key.
+if ! docker run --rm --network none \
+    -v "$checkout:/repo:ro" -v "$job:/job.json:ro" \
+    "$image" mounts /job.json --checkout "$checkout" --seen-at /repo > "$room/plan"; then
+  cat "$room/plan" >&2
+  stop "The job was refused, so nothing ran."
+fi
+lines="$(wc -l < "$room/plan" | tr -d ' ')"
+[ "$lines" -ge 2 ] || stop "The image gave no plan for this job."
+capability="$(tail -1 "$room/plan")"
+named="$(tail -2 "$room/plan" | head -1)"
+[ "$named" = "$image" ] || stop "The job names the image '$named', and '$image' was read from it."
+
+set --
+count=0
+while IFS= read -r line; do
+  count=$((count + 1))
+  [ "$count" -le $((lines - 2)) ] && set -- "$@" "$line"
+done < "$room/plan"
+
+# 2. The key, from the keychain. It is never printed, and never on a
+#    command line.
+if command -v security >/dev/null 2>&1; then
+  key="$(security find-generic-password -s "$KEYCHAIN_SERVICE" -w 2>/dev/null)" || key=""
+elif command -v secret-tool >/dev/null 2>&1; then
+  key="$(secret-tool lookup service "$KEYCHAIN_SERVICE" 2>/dev/null)" || key=""
+else
+  key=""
+fi
+[ -n "$key" ] || stop "No API key under '$KEYCHAIN_SERVICE' in your keychain, so nothing ran."
+
+before="$(snapshot)"
+
+# 3. The specialist. Its container is given the job's mounts, the job and
+#    the key.
+status=0
+ANTHROPIC_API_KEY="$key" docker run --rm \
+  --cap-drop ALL --security-opt no-new-privileges \
+  -e ANTHROPIC_API_KEY \
+  "$@" -v "$job:/job.json:ro" \
+  "$image" "$capability" /job.json > "$room/answer" || status=$?
+key=""
+
+# 4. What it changed, checked against the job.
+after="$(snapshot)"
+git -C "$checkout" -c core.quotepath=off diff --name-only "$before" "$after" > "$room/changed"
+if ! docker run --rm -i --network none -v "$job:/job.json:ro" "$image" check /job.json < "$room/changed" > "$room/check"; then
+  cat "$room/answer"
+  cat "$room/check" >&2
+  stop "The run changed something its job does not allow. Look at the checkout before going on." 1
+fi
+
+cat "$room/answer"
+exit "$status"

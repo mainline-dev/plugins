@@ -1,0 +1,151 @@
+#!/bin/sh
+# Tests for bin/mainline-specialist, the launcher. Docker and the keychain
+# are stood in for by scripts on the PATH that note how they were called.
+#
+#   sh tests/launcher     run every test; exit 1 if any fails
+
+set -u
+
+launcher="$(cd "$(dirname "$0")/.." && pwd)/bin/mainline-specialist"
+failures=0
+room=
+
+fail() {
+  echo "FAILED $current: $1" >&2
+  failures=$((failures + 1))
+}
+
+# A fresh checkout with one commit, a job file outside it, and stand-ins
+# for docker and the keychain.
+setup() {
+  current="$1"
+  room="$(mktemp -d)"
+  mkdir -p "$room/bin" "$room/checkout/checks" "$room/checkout/engine"
+  echo '{"capability": "tester", "image": "mainline/specialist:0.3.1"}' > "$room/job.json"
+  (
+    cd "$room/checkout" || exit 1
+    git init -q -b master
+    git config user.email launcher@example.com
+    git config user.name Launcher
+    echo "pays by card" > checks/pay_check.txt
+    echo "takes the money" > engine/pay.txt
+    git add -A
+    git commit -q -m start
+  )
+  cat > "$room/bin/security" <<'FAKE'
+#!/bin/sh
+[ -f "$ROOM/no_key" ] && exit 44
+echo "sk-ant-secret-key"
+FAKE
+  # The stand-in docker notes each call on one line: the step, whether it
+  # was given the key, then its arguments.
+  cat > "$room/bin/docker" <<'FAKE'
+#!/bin/sh
+step=other
+for word in "$@"; do
+  case "$word" in mounts|check|tester|builder|reviewer) step="$word"; break ;; esac
+done
+echo "$step key=${ANTHROPIC_API_KEY:-none} $*" >> "$ROOM/docker.log"
+case "$step" in
+  mounts)
+    [ -f "$ROOM/bad_job" ] && { echo "job.json is not a whole job"; exit 2; }
+    echo "--mount"
+    echo "type=bind,source=$ROOM/checkout/checks,target=/work/checks"
+    echo "--tmpfs"
+    echo "/work/checks/wiring:ro"
+    echo "mainline/specialist:0.3.1"
+    echo "tester"
+    ;;
+  tester)
+    [ -f "$ROOM/specialist_does" ] && (cd "$ROOM/checkout" && sh "$ROOM/specialist_does")
+    echo "  tester: Done."
+    echo '{"outcome": "finished"}'
+    ;;
+  check)
+    cat > "$ROOM/changed"
+    [ -f "$ROOM/check_fails" ] && { echo "The tester may not change these, and did:"; exit 1; }
+    ;;
+esac
+exit 0
+FAKE
+  chmod +x "$room/bin/security" "$room/bin/docker"
+}
+
+launch() {
+  (cd "$room/checkout" && ROOM="$room" PATH="$room/bin:$PATH" "$launcher" "$@" > "$room/out" 2> "$room/err")
+  code=$?
+}
+
+calls() {
+  if [ -f "$room/docker.log" ]; then grep -c "^$1 " "$room/docker.log" || true; else echo 0; fi
+}
+call() { grep "^$1 " "$room/docker.log" 2>/dev/null; }
+
+setup "the specialist's container gets the job's mounts and nothing more"
+launch "$room/job.json"
+[ "$code" = 0 ] || fail "exit $code"
+call tester | grep -q -- "--mount type=bind,source=$room/checkout/checks,target=/work/checks" || fail "the mount is missing"
+call tester | grep -q -- "--tmpfs /work/checks/wiring:ro" || fail "the mask is missing"
+call tester | grep -q "mainline/specialist:0.3.1 tester /job.json" || fail "the image or capability is wrong"
+call tester | grep -q "docker.sock" && fail "the Docker socket was mounted"
+call tester | grep -q "$room/checkout:" && fail "the whole checkout was mounted"
+
+setup "the key goes to the specialist's container and to nothing else"
+launch "$room/job.json"
+call tester | grep -q "^tester key=sk-ant-secret-key " || fail "the specialist was not given the key"
+call mounts | grep -q "key=none" || fail "the mounts step was given the key"
+call check | grep -q "key=none" || fail "the check step was given the key"
+grep -q "sk-ant-secret-key" "$room/out" "$room/err" && fail "the key was printed"
+sed 's/^[a-z]* key=[^ ]* //' "$room/docker.log" | grep -q "sk-ant-secret-key" && fail "the key was on a command line"
+
+setup "no run starts without a key in the keychain"
+touch "$room/no_key"
+launch "$room/job.json"
+[ "$code" != 0 ] || fail "exit 0"
+[ "$(calls tester)" = 0 ] || fail "the specialist ran"
+
+setup "the specialist's answer comes back as the last line"
+launch "$room/job.json"
+[ "$(tail -1 "$room/out")" = '{"outcome": "finished"}' ] || fail "last line was: $(tail -1 "$room/out")"
+
+setup "what the run changed is checked against the job"
+echo "half written" > "$room/checkout/notes.txt"
+cat > "$room/specialist_does" <<'DOES'
+echo "pays by card, checked" > checks/pay_by_card_check.txt
+echo "takes more money" >> engine/pay.txt
+DOES
+launch "$room/job.json"
+[ "$(sort "$room/changed" | tr '\n' ' ')" = "checks/pay_by_card_check.txt engine/pay.txt " ] \
+  || fail "the check was given: $(tr '\n' ' ' < "$room/changed")"
+
+setup "a run that changed something it may not fails"
+touch "$room/check_fails"
+launch "$room/job.json"
+[ "$code" = 1 ] || fail "exit $code"
+grep -q "may not change" "$room/out" "$room/err" || fail "the reason was not passed on"
+
+setup "a job the image refuses starts no run"
+touch "$room/bad_job"
+launch "$room/job.json"
+[ "$code" != 0 ] || fail "exit 0"
+[ "$(calls tester)" = 0 ] || fail "the specialist ran"
+grep -q "not a whole job" "$room/out" "$room/err" || fail "the reason was not passed on"
+
+setup "a job file that is not there starts nothing"
+launch "$room/missing.json"
+[ "$code" != 0 ] || fail "exit 0"
+[ "$(calls mounts)" = 0 ] || fail "docker ran"
+
+setup "it runs only inside a checkout"
+(cd "$room" && ROOM="$room" PATH="$room/bin:$PATH" "$launcher" "$room/job.json" > "$room/out" 2> "$room/err")
+[ $? != 0 ] || fail "exit 0"
+[ "$(calls tester)" = 0 ] || fail "the specialist ran"
+
+setup "the developer's own index is left as it was"
+echo "staged" > "$room/checkout/checks/staged.txt"
+(cd "$room/checkout" && git add checks/staged.txt)
+before="$(cd "$room/checkout" && git status --porcelain)"
+launch "$room/job.json"
+[ "$(cd "$room/checkout" && git status --porcelain)" = "$before" ] || fail "git status changed"
+
+if [ "$failures" = 0 ]; then echo "All launcher tests passed."; else echo "$failures failed." >&2; exit 1; fi
