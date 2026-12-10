@@ -15,6 +15,9 @@
 #   4. checks what the run changed in the checkout against the job, and
 #      fails if anything else changed.
 #
+# A reviewer is also given the diff of its story's commits, on standard input.
+# Their messages are left out: they are the builder's account of its own work.
+#
 # The specialist's answer is the last line of output, as JSON.
 
 set -eu
@@ -77,6 +80,22 @@ while IFS= read -r line; do
 done < "$room/plan"
 [ -z "$note" ] || set -- "$@" --mount "type=bind,source=$note,target=/note.txt,readonly"
 
+# A reviewer says which line of which file it means, so the checkout has to be
+# the commit it says it read.
+: > "$room/diff"
+if [ "$capability" = reviewer ]; then
+  git -C "$checkout" diff --quiet HEAD -- || stop "The checkout has changes not committed, so nothing was reviewed."
+  if ! docker run --rm --network none --mount "type=bind,source=$job,target=/job.json,readonly" \
+      "$image" commits /job.json > "$room/commits"; then
+    cat "$room/commits" >&2
+    stop "The job was refused, so nothing ran."
+  fi
+  while IFS= read -r commit; do
+    git -C "$checkout" show --format= --patch --no-color --no-ext-diff --no-textconv "$commit" -- >> "$room/diff" 2>/dev/null \
+      || stop "The checkout has no commit $commit, so nothing was reviewed."
+  done < "$room/commits"
+fi
+
 # 2. The key, from the keychain. It is never printed, and never on a
 #    command line.
 if command -v security >/dev/null 2>&1; then
@@ -93,11 +112,13 @@ before="$(snapshot)"
 # 3. The specialist. Its container is given the job's mounts, the job, the
 #    note if there is one, and the key.
 status=0
-ANTHROPIC_API_KEY="$key" docker run --rm \
+at=""
+[ "$capability" != reviewer ] || at="$(git -C "$checkout" rev-parse HEAD)"
+ANTHROPIC_API_KEY="$key" docker run --rm -i \
   --cap-drop ALL --security-opt no-new-privileges \
   -e ANTHROPIC_API_KEY \
   "$@" --mount "type=bind,source=$job,target=/job.json,readonly" \
-  "$image" "$capability" /job.json ${note:+--note /note.txt} > "$room/answer" || status=$?
+  "$image" "$capability" /job.json ${note:+--note /note.txt} ${at:+--at "$at"} < "$room/diff" > "$room/answer" || status=$?
 key=""
 
 # 4. What it changed, checked against the job.

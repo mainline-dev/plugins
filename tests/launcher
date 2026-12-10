@@ -43,7 +43,7 @@ FAKE
 #!/bin/sh
 step=other
 for word in "$@"; do
-  case "$word" in mounts|check|tester|builder|reviewer) step="$word"; break ;; esac
+  case "$word" in mounts|commits|check|tester|builder|reviewer) step="$word"; break ;; esac
 done
 echo "$step key=${ANTHROPIC_API_KEY:-none} $*" >> "$ROOM/docker.log"
 case "$step" in
@@ -56,6 +56,13 @@ case "$step" in
     echo "/work/checks/wiring:ro"
     echo "mainline/specialist:0.3.1"
     echo "tester"
+    ;;
+  commits)
+    cat "$ROOM/commits"
+    ;;
+  reviewer)
+    cat > "$ROOM/diff"
+    echo '{"outcome": "finished"}'
     ;;
   tester|builder)
     [ -f "$ROOM/specialist_does" ] && (cd "$ROOM/checkout" && sh "$ROOM/specialist_does")
@@ -73,7 +80,7 @@ FAKE
 }
 
 launch() {
-  (cd "$room/checkout" && ROOM="$room" PATH="$room/bin:$PATH" "$launcher" "$@" > "$room/out" 2> "$room/err")
+  (cd "$room/checkout" && ROOM="$room" PATH="$room/bin:$PATH" "$launcher" "$@" < /dev/null > "$room/out" 2> "$room/err")
   code=$?
 }
 
@@ -128,6 +135,56 @@ launch "$room/job.json" "$room/missing.txt"
 [ "$code" != 0 ] || fail "exit 0"
 [ "$(calls mounts)" = 0 ] || fail "docker ran"
 grep -q "missing.txt is not a file" "$room/err" || fail "the reason was not given"
+
+# A reviewer's job, on a checkout with two commits for its story and one
+# between them for another.
+setup_review() {
+  setup "$1"
+  echo '{"capability": "reviewer", "image": "mainline/specialist:0.3.1"}' > "$room/job.json"
+  cat > "$room/plan" <<PLAN
+--mount
+type=bind,source=$room/checkout/.,target=/work/.,readonly
+mainline/specialist:0.3.1
+reviewer
+PLAN
+  (
+    cd "$room/checkout" || exit 1
+    echo "takes cards" >> engine/pay.txt && git commit -qam "the best way to take cards"
+    git rev-parse HEAD > "$room/commits"
+    echo "rings a bell" > engine/bell.txt && git add -A && git commit -qm "a bell"
+    echo "takes invoices" >> engine/pay.txt && git commit -qam "the best way to take invoices"
+    git rev-parse HEAD >> "$room/commits"
+  )
+}
+
+setup_review "the reviewer is given the diff of its story's commits"
+launch "$room/job.json"
+[ "$code" = 0 ] || fail "exit $code"
+grep -q "^+takes cards" "$room/diff" || fail "the first commit is missing"
+grep -q "^+takes invoices" "$room/diff" || fail "the second commit is missing"
+grep -q "rings a bell" "$room/diff" && fail "another story's commit is in the diff"
+grep -q "the best way" "$room/diff" && fail "a commit's message is in the diff"
+call reviewer | grep -q "/job.json --at $(tail -1 "$room/commits")\$" || fail "the reviewer was not told where the checkout is"
+call commits | grep -q "key=none" || fail "the commits step was given the key"
+
+setup_review "a checkout with changes not committed is not reviewed"
+echo "half written" >> "$room/checkout/engine/pay.txt"
+launch "$room/job.json"
+[ "$code" != 0 ] || fail "exit 0"
+[ "$(calls reviewer)" = 0 ] || fail "the reviewer ran"
+grep -q "not committed" "$room/err" || fail "the reason was not given"
+
+setup_review "a commit the checkout does not have is not reviewed"
+echo "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" >> "$room/commits"
+launch "$room/job.json"
+[ "$code" != 0 ] || fail "exit 0"
+[ "$(calls reviewer)" = 0 ] || fail "the reviewer ran"
+grep -q "aaaaaaaa" "$room/err" || fail "the commit was not named"
+
+setup "only the reviewer is given a diff"
+launch "$room/job.json"
+[ "$(calls commits)" = 0 ] || fail "the tester's commits were asked for"
+call tester | grep -q -- "--at" && fail "the tester was told where the checkout is"
 
 setup "Docker is never left to make a folder it cannot see"
 launch "$room/job.json"
