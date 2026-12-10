@@ -48,6 +48,7 @@ done
 echo "$step key=${ANTHROPIC_API_KEY:-none} $*" >> "$ROOM/docker.log"
 case "$step" in
   mounts)
+    tr '\0' '\n' > "$ROOM/untracked"
     [ -f "$ROOM/bad_job" ] && { echo "job.json is not a whole job"; exit 2; }
     [ -f "$ROOM/plan" ] && { cat "$ROOM/plan"; exit 0; }
     echo "--mount"
@@ -235,6 +236,43 @@ touch "$room/no_key"
 launch "$room/job.json"
 [ "$code" != 0 ] || fail "exit 0"
 [ "$(calls tester)" = 0 ] || fail "the specialist ran"
+
+# A checkout with files git ignores, one it was never told about, one staged
+# and one changed.
+setup_untracked() {
+  setup "$1"
+  (
+    cd "$room/checkout" || exit 1
+    printf '.env\ntmp/\n' > .gitignore && git add .gitignore && git commit -qm ignore
+    echo "a secret" > .env
+    mkdir tmp && echo "a dump" > tmp/dump.txt
+    echo "half an idea" > "my notes.txt"
+    echo "pays by invoice" > checks/invoice_check.txt && git add checks/invoice_check.txt
+    echo "more" >> engine/pay.txt
+  )
+}
+
+setup_untracked "the image is told what git does not track, so it can hide it"
+launch "$room/job.json"
+[ "$code" = 0 ] || fail "exit $code"
+[ "$(sort "$room/untracked" | tr '\n' '|')" = "$(printf '.env\nmy notes.txt\ntmp/\n' | sort | tr '\n' '|')" ] \
+  || fail "the image was told: $(tr '\n' '|' < "$room/untracked")"
+call mounts | grep -q -- " --hide-untracked\$" || fail "the image was not asked to hide them"
+call mounts | grep -q -- "run --rm -i " || fail "the list could not reach the container"
+
+setup_untracked "it is told the same from a folder inside the checkout"
+(cd "$room/checkout/engine" && ROOM="$room" PATH="$room/bin:$PATH" "$launcher" "$room/job.json" < /dev/null > "$room/out" 2> "$room/err")
+grep -q "^\.env\$" "$room/untracked" || fail "the image was told: $(tr '\n' '|' < "$room/untracked")"
+
+setup_untracked "the developer is told which files were hidden that git does not ignore"
+launch "$room/job.json"
+grep -q "my notes.txt" "$room/err" || fail "the file was not named"
+grep -q "git add" "$room/err" || fail "the way to show it was not given"
+grep -qE "\.env|tmp/|invoice_check" "$room/err" && fail "a file ignored or staged was named"
+
+setup "nothing is said when nothing is hidden but what git ignores"
+launch "$room/job.json"
+[ -s "$room/err" ] && fail "it said: $(cat "$room/err")"
 
 setup "the specialist's answer comes back as the last line"
 launch "$room/job.json"

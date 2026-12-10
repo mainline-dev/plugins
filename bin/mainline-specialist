@@ -7,7 +7,9 @@
 # The job file comes from Mainline and is passed on unchanged. The note is for
 # the builder, such as the failing test's output, or is the refactoring a
 # developer picked: the specialist refuses one for anybody else. This script:
-#   1. asks the job's image which paths to mount and which folders to mask;
+#   1. asks the job's image which paths to mount and which to cover with
+#      something empty: the folders held back, and whatever git doesn't
+#      track, such as a .env. What you `git add` is tracked;
 #   2. reads your API key from the keychain and gives it to the specialist's
 #      container alone;
 #   3. starts that container itself, with those mounts and nothing more. The
@@ -57,13 +59,18 @@ snapshot() {
   GIT_INDEX_FILE="$room/index" git -C "$checkout" write-tree
 }
 
+# What git doesn't track, ignored or not. A folder it tracks nothing in is
+# one entry, ending in a slash.
+untracked() { git -C "$checkout" ls-files -z --others --directory --no-empty-directory "$@"; }
+untracked > "$room/untracked" || stop "Git can't say which files it tracks, so nothing ran."
+
 # 1. What to mount. This container sees the checkout read-only, and has no
 #    network and no key. Every mount is a strict bind: Docker refuses a path
 #    it cannot see, where -v would quietly make an empty folder in its place.
-if ! docker run --rm --network none \
+if ! docker run --rm -i --network none \
     --mount "type=bind,source=$checkout,target=/repo,readonly" \
     --mount "type=bind,source=$job,target=/job.json,readonly" \
-    "$image" mounts /job.json --checkout "$checkout" --seen-at /repo > "$room/plan"; then
+    "$image" mounts /job.json --checkout "$checkout" --seen-at /repo --hide-untracked < "$room/untracked" > "$room/plan"; then
   cat "$room/plan" >&2
   stop "The job was refused, so nothing ran."
 fi
@@ -111,6 +118,13 @@ else
   key=""
 fi
 [ -n "$key" ] || stop "No API key under '$KEYCHAIN_SERVICE' in your keychain, so nothing ran."
+
+# A file just written and not yet added is hidden too, which may surprise.
+untracked --exclude-standard | tr '\0' '\n' > "$room/hidden"
+if [ -s "$room/hidden" ]; then
+  echo "mainline-specialist: git doesn't track these, so the specialist can't see what's in them. To show one, git add it." >&2
+  sed 's/^/  /' "$room/hidden" >&2
+fi
 
 before="$(snapshot)"
 
