@@ -3,11 +3,13 @@
 The main agent runs each step, and this script holds the rules, so none of
 them depends on what the main agent is told.
 
-  mainline-cycle start TESTER_JOB --suite COMMAND [--lint COMMAND]
-                       [--migrations PATH]...
+  mainline-cycle start TESTER_JOB --suite COMMAND [--reports PATHS]
+                       [--lint COMMAND] [--migrations PATH]...
       begin the story that job is for, from a commit the linter and the whole
       suite pass on. Both are the repository's usual commands, run as they
-      are. The linter may correct files
+      are. The linter may correct files. What failed is read from the JUnit
+      reports the suite writes, such as 'tmp/junit/*.xml', or from minitest's
+      own summary
   mainline-cycle red TESTER_JOB
       run the tester on one scenario, and see its test fail. Run it again to
       throw that test away and have another written
@@ -44,21 +46,28 @@ other way stops the cycle.
 It needs git and Python 3.9 or later, and nothing else."""
 
 import argparse
+import glob
 import json
 import os
 import pathlib
 import re
 import subprocess
 import sys
+import xml.etree.ElementTree
 
 LAUNCHER = pathlib.Path(__file__).resolve().parent / "mainline-specialist"
-SHOWN = 60  # lines of a failure printed for the main agent
-NOTED = 300  # lines of it given to the builder
+SHOWN = 60  # lines printed for the main agent, of output nothing better can be read from
+NOTED = 300  # lines of it given to the specialist
+MOST_FAILURES = 20  # told in full, and the rest by name
+MOST_LINES = 40  # of any one failure
 TRIES = 3  # the builder's, on one scenario
 TRAILER = "Mainline-Agent: claude-code"
 MOST_SHOWN = 4000  # characters of a migration in the question to the developer
 THEIRS = re.compile(r"mainline-cycle['\"]?\s+(start|agree|again|drop|stop)\b")
 
+# How minitest lists what failed, after its tests and before it counts them.
+MINITEST = re.compile(r"^ +\d+\) (?:Failure|Error):$")
+MINITEST_COUNTS = re.compile(r"^\d+ (?:runs|tests), \d+ assertions, ")
 
 STUCK = """The builder has had three tries, and nothing is committed. Ask the developer which they want:
   give it three more, with anything they can tell it: mainline-cycle again, then green with --say
@@ -72,6 +81,52 @@ class Stop(Exception):
 
 def inside(path, folders):
     return any(path == each or path.startswith(each + "/") for each in map(os.path.normpath, folders))
+
+
+def in_summary(said):
+    """Each failure in minitest's summaries, as its lines. Workers run side by
+    side, and each prints a summary of its own."""
+    failures, reading = [], False
+    for line in said:
+        if MINITEST.match(line):
+            failures.append([])
+            reading = True
+        elif MINITEST_COUNTS.match(line):
+            reading = False
+        elif reading:
+            failures[-1].append(line)
+    return failures
+
+
+def written(paths):
+    """Each report there, and when it was last written."""
+    return {path: os.stat(path).st_mtime_ns for path in sorted(glob.glob(paths, recursive=True))}
+
+
+def in_reports(paths):
+    """Each failure in those JUnit reports, as its lines."""
+    failures = []
+    for path in paths:
+        try:
+            cases = list(xml.etree.ElementTree.parse(path).iter("testcase"))
+        except xml.etree.ElementTree.ParseError:
+            continue
+        for case in cases:
+            for why in (*case.findall("failure"), *case.findall("error")):
+                name = " ".join(filter(None, (case.get("classname"), case.get("name"))))
+                where = f" [{case.get('file')}]" if case.get("file") else ""
+                failures.append([f"{name}{where}:", *(why.get("message") or "").splitlines(),
+                                 *(why.text or "").splitlines()])
+    return failures
+
+
+def told(failures):
+    """The failures as lines to show, with a limit to each and to them all."""
+    lines = []
+    for failure in failures[:MOST_FAILURES]:
+        lines += [*failure[:MOST_LINES], *(["..."] if len(failure) > MOST_LINES else []), ""]
+    rest = failures[MOST_FAILURES:]
+    return lines + ([f"{len(rest)} more failed:", *(failure[0] for failure in rest if failure)] if rest else [])
 
 
 class Checkout:
@@ -190,11 +245,25 @@ class Story:
 
     def run(self, command, name):
         """Runs one of the repository's own commands. Whether it passed, and
-        the end of what it said."""
+        what it said."""
         print(f"Running the {name}: {command}", flush=True)
         ran = subprocess.run(command, shell=True, check=False, cwd=self.checkout.root, stdin=subprocess.DEVNULL,
                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
         return ran.returncode == 0, ran.stdout.splitlines()
+
+    def test(self, suite, reports):
+        """Runs the suite, and prints what failed. Whether it passed, and what
+        to tell the builder. When what failed can't be read, both are the end
+        of what the suite said. A report from an earlier run is never read."""
+        paths = os.path.join(glob.escape(str(self.checkout.root)), reports) if reports else ""
+        before = written(paths)
+        passed, said = self.run(suite, "suite")
+        if passed:
+            return True, []
+        failures = in_reports([path for path, when in written(paths).items() if before.get(path) != when])
+        failures = told(failures or in_summary(said))
+        show(failures or said[-SHOWN:])
+        return False, failures or said[-NOTED:]
 
     def lint(self):
         """Runs the repository's linter, if it has one, and stages what it
@@ -246,14 +315,13 @@ def start(story, args):
         corrected = story.checkout.between(before, story.checkout.snapshot())
         story.checkout.put_back(before)
         if not passed or corrected:
-            show([*said, *(f"corrected {path}" for path in corrected)])
+            show([*said[-SHOWN:], *(f"corrected {path}" for path in corrected)])
             raise Stop("The linter finds fault before any work, and a specialist would be blamed for it. Put it right "
                        "first.")
-    passed, said = story.run(args.suite, "suite")
+    passed, _ = story.test(args.suite, args.reports)
     if not passed:
-        show(said)
         raise Stop("The suite fails before any work, so a new test's failure would mean nothing. Repair it first.")
-    story.keep(story=name, suite=args.suite, lint=args.lint,
+    story.keep(story=name, suite=args.suite, reports=args.reports, lint=args.lint,
                migrations=args.migrations, commits=[], suggested=[],
                testers=[job.get("may_edit", []), job.get("may_not_read", [])])
     story.committed()
@@ -281,16 +349,15 @@ def red(story, args):
     passed, said = story.lint()
     if not passed:
         story.keep(step="unlinted", scenario=scenario, failure=said[-NOTED:])
-        show(said)
+        show(said[-SHOWN:])
         raise Stop("The linter refuses the new test. Run the tester again: it's given what the linter said.")
-    passed, said = story.run(story.known["suite"], "suite")
+    passed, said = story.test(story.known["suite"], story.known["reports"])
     if passed:
         story.checkout.put_back(story.known["base"])
         story.keep(step="ready")
         raise Stop("The tester's test already passes, so it shows nothing is missing. It was taken back. Run the "
                    "tester again, or ask the developer whether the scenario is already built.")
-    story.keep(step="red", scenario=scenario, failure=said[-NOTED:])
-    show(said)
+    story.keep(step="red", scenario=scenario, failure=said)
     print("The suite fails with the new test. Check that it fails because the behaviour is missing. If so, next: the "
           "builder. If it's a typo or broken setup, run the tester again.")
 
@@ -315,8 +382,8 @@ def green(story, args):
         still_red(story, str(why))
     passed, said = story.lint()
     if not passed:
-        show(said)
-        still_red(story, "The linter refuses that.", said)
+        show(said[-SHOWN:])
+        still_red(story, "The linter refuses that.", said[-NOTED:])
     migrations = story.migrations()
     if migrations:
         story.keep(step="migration")
@@ -327,9 +394,8 @@ def green(story, args):
 
 
 def run_suite(story):
-    passed, said = story.run(story.known["suite"], "suite")
+    passed, said = story.test(story.known["suite"], story.known["reports"])
     if not passed:
-        show(said)
         still_red(story, "The suite still fails.", said)
     story.keep(step="passed", trailer=TRAILER)
     print("The linter and the suite pass. Next: commit the scenario.")
@@ -340,7 +406,7 @@ def shown(story, migrations):
 
 
 def still_red(story, why, said=None):
-    story.keep(step="red", **({"failure": said[-NOTED:]} if said else {}))
+    story.keep(step="red", **({"failure": said} if said else {}))
     left = TRIES - story.known["tries"]
     raise Stop(f"{why} {STUCK if left <= 0 else f'Run the builder again: it is given the failure. Tries left: {left}.'}")
 
@@ -431,13 +497,11 @@ def tidy(story, args):
     elif story.migrations():
         why = "The refactoring changed a migration."
     else:
-        for passes in (lambda: story.lint(),
-                       lambda: story.run(story.known["suite"], "suite")):
-            passed, said = passes()
-            if not passed:
-                show(said)
-                why = "The linter or the suite refuses the refactoring."
-                break
+        passed, said = story.lint()
+        if not passed:
+            show(said[-SHOWN:])
+        if not passed or not story.test(story.known["suite"], story.known["reports"])[0]:
+            why = "The linter or the suite refuses the refactoring."
     if why:
         story.checkout.put_back(story.known["base"])
         story.keep()
@@ -511,7 +575,7 @@ def answer_hook():
 
 
 def show(said):
-    print("\n".join(said[-SHOWN:]))
+    print("\n".join(said))
 
 
 def main():
@@ -520,6 +584,7 @@ def main():
     step = steps.add_parser("start")
     step.add_argument("job")
     step.add_argument("--suite", required=True, help="the command that runs the whole suite")
+    step.add_argument("--reports", metavar="PATHS", help="the JUnit reports the suite writes, such as 'tmp/junit/*.xml'")
     step.add_argument("--lint", help="the command that lints the repository, correcting what it can")
     step.add_argument("--migrations", action="append", default=[], metavar="PATH",
                       help="where migrations are: the developer sees each one before it runs")

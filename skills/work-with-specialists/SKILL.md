@@ -17,7 +17,7 @@ Each specialist run is paid for with the developer's own API key. Follow what th
 2. Read the repo's own instructions for three things: the command that runs the whole suite, the command that lints it, and where migrations are kept. If the linter has a way to correct what it safely can, use that. Ask the person for any you can't find. Never guess the suite command.
 3. Call `get_job` for the tester on the first scenario, with the output of `git remote get-url origin`. If Mainline refuses, pass on what it says and stop.
 4. Save the job unchanged to a file outside the checkout, in a folder Docker can see.
-5. Run `mainline-cycle start JOB --suite "COMMAND" --lint "COMMAND" --migrations PATH`. The person is asked to confirm these. Leave out `--lint` or `--migrations` only if the repo has none.
+5. Run `mainline-cycle start JOB --suite "COMMAND" --lint "COMMAND" --migrations PATH`. If the suite can write JUnit reports, add `--reports "PATHS"`, such as `"tmp/junit/*.xml"`: what failed is then read from them. Without them it is read from minitest's summary, or failing that from the end of the output. The person is asked to confirm these. Leave out `--lint` or `--migrations` only if the repo has none.
 
 A suite can outlast a foreground command, so run these steps in the background and wait for them to end.
 

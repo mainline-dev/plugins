@@ -48,6 +48,34 @@ for check in checks/*.sh; do sh "$check" || { echo "FAILED $check"; exit 1; }; d
 echo "all passed"
 """
 
+# Runs every check, says which failed the way its runner does, then goes on
+# about others that passed for longer than anyone is shown.
+LOUD_SUITE = """#!/usr/bin/env python3
+import os, pathlib, subprocess, sys
+from xml.sax.saxutils import quoteattr, escape
+room = pathlib.Path(os.environ["ROOM"])
+open(room / "order", "a").write("suite\\n")
+failed = []
+checks = sorted(pathlib.Path("checks").glob("*.sh"))
+for check in checks:
+    ran = subprocess.run(["sh", str(check)], capture_output=True, text=True)
+    if ran.returncode:
+        failed.append((check, (ran.stdout + ran.stderr).strip() or "no"))
+if "RUNNER" == "minitest":
+    for number, (check, why) in enumerate(failed, 1):
+        print(f"  {number}) Failure:\\nTill#test_0001_{check.stem} [{check}:1]:\\n{why}\\n")
+    print(f"{len(checks)} runs, {len(checks)} assertions, {len(failed)} failures, 0 errors, 0 skips")
+if "RUNNER" == "junit" and not (room / "no report").exists():
+    cases = "".join(f"<testcase classname='Till' name={quoteattr(c.stem)} file={quoteattr(str(c))}>"
+                    f"<failure message='refused'>{escape(why)}</failure></testcase>" for c, why in failed)
+    (room / "reports").mkdir(exist_ok=True)
+    (room / "reports" / "till.xml").write_text(
+        f"<testsuites><testsuite><testcase classname='Till' name='fine'/>{cases}</testsuite></testsuites>")
+for number in range(400):
+    print(f"worker 2 passed test {number}")
+sys.exit(bool(failed))
+"""
+
 
 class Shop:
     """A developer's checkout, and a story worked in it."""
@@ -90,6 +118,17 @@ class Shop:
     def git(self, *arguments):
         return subprocess.run(["git", "-C", str(self.checkout), *arguments], check=True, capture_output=True,
                               text=True).stdout
+
+    def suite_is_loud(self, runner):
+        """The shop's suite says what failed as that runner does, minitest in
+        its output or junit in a report, and then 400 lines about the rest."""
+        self._script(self.checkout / "suite", LOUD_SUITE.replace("RUNNER", runner))
+        self.git("commit", "-q", "-a", "-m", "loud")
+        self.first = self.head()
+
+    def suite_stops_reporting(self):
+        """The next runs write no report, and leave the last one there."""
+        (self.room / "no report").touch()
 
     def linter_wants(self, allowed):
         """The shop's own lint command, which finds its files itself. It
@@ -161,9 +200,10 @@ sys.exit(bad)
         self.code, self.output = ran.returncode, ran.stdout + ran.stderr
         return self.code
 
-    def start(self, story="ABC12345", suite="./suite", lint=None, migrations=()):
+    def start(self, story="ABC12345", suite="./suite", lint=None, migrations=(), reports=False):
         """Begins the story, from the tester's job on its first scenario."""
         more = [] if lint is None else ["--lint", lint]
+        more += ["--reports", str(self.room / "reports" / "*.xml")] if reports else []
         for path in migrations:
             more += ["--migrations", path]
         return self._run("start", self._scenario_job("tester", "Pay by card", story), "--suite", suite, *more)
