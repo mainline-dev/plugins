@@ -111,6 +111,24 @@ call builder | grep -q -- "--tmpfs /work/.git:ro" || fail "the git history is no
 call builder | grep -q "mainline/specialist:0.3.1 builder /job.json" || fail "the image or capability is wrong"
 [ "$(calls tester)" = 0 ] || fail "the tester ran"
 
+setup "a note goes to the specialist's container beside its job"
+echo "the till stays shut" > "$room/note.txt"
+launch "$room/job.json" "$room/note.txt"
+[ "$code" = 0 ] || fail "exit $code"
+call tester | grep -q -- "--mount type=bind,source=$room/note.txt,target=/note.txt,readonly " || fail "the note was not mounted"
+call tester | grep -q "/job.json --note /note.txt\$" || fail "the specialist was not given the note"
+call mounts | grep -q "note.txt" && fail "the mounts step was given the note"
+
+setup "a job with no note gives the specialist none"
+launch "$room/job.json"
+call tester | grep -q "note" && fail "a note was given"
+
+setup "a note that is not there starts nothing"
+launch "$room/job.json" "$room/missing.txt"
+[ "$code" != 0 ] || fail "exit 0"
+[ "$(calls mounts)" = 0 ] || fail "docker ran"
+grep -q "missing.txt is not a file" "$room/err" || fail "the reason was not given"
+
 setup "Docker is never left to make a folder it cannot see"
 launch "$room/job.json"
 call mounts | grep -q -- "--mount type=bind,source=$room/checkout,target=/repo,readonly" || fail "the checkout was not bound strictly"

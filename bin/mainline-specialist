@@ -2,9 +2,11 @@
 # Runs one specialist on one job, in a container that is given only the
 # paths the job names.
 #
-#   mainline-specialist JOB_FILE     run from inside the checkout
+#   mainline-specialist JOB_FILE [NOTE_FILE]     run from inside the checkout
 #
-# The job file comes from Mainline and is passed on unchanged. This script:
+# The job file comes from Mainline and is passed on unchanged. The note is for
+# the builder, such as the failing test's output: the specialist refuses one
+# for anybody else. This script:
 #   1. asks the job's image which paths to mount and which folders to mask;
 #   2. reads your API key from the keychain and gives it to the specialist's
 #      container alone;
@@ -24,9 +26,13 @@ stop() {
   exit "${2:-2}"
 }
 
-[ $# -eq 1 ] || stop "Usage: mainline-specialist JOB_FILE"
-[ -f "$1" ] || stop "$1 is not a file."
-job="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
+full_path() { echo "$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"; }
+
+[ $# -eq 1 ] || [ $# -eq 2 ] || stop "Usage: mainline-specialist JOB_FILE [NOTE_FILE]"
+for given in "$@"; do [ -f "$given" ] || stop "$given is not a file."; done
+job="$(full_path "$1")"
+note=""
+[ $# -eq 1 ] || note="$(full_path "$2")"
 
 checkout="$(git rev-parse --show-toplevel 2>/dev/null)" || stop "Run this from inside the repository's checkout."
 command -v docker >/dev/null 2>&1 || stop "Docker is not installed, or not on the PATH."
@@ -69,6 +75,7 @@ while IFS= read -r line; do
   count=$((count + 1))
   [ "$count" -le $((lines - 2)) ] && set -- "$@" "$line"
 done < "$room/plan"
+[ -z "$note" ] || set -- "$@" --mount "type=bind,source=$note,target=/note.txt,readonly"
 
 # 2. The key, from the keychain. It is never printed, and never on a
 #    command line.
@@ -83,14 +90,14 @@ fi
 
 before="$(snapshot)"
 
-# 3. The specialist. Its container is given the job's mounts, the job and
-#    the key.
+# 3. The specialist. Its container is given the job's mounts, the job, the
+#    note if there is one, and the key.
 status=0
 ANTHROPIC_API_KEY="$key" docker run --rm \
   --cap-drop ALL --security-opt no-new-privileges \
   -e ANTHROPIC_API_KEY \
   "$@" --mount "type=bind,source=$job,target=/job.json,readonly" \
-  "$image" "$capability" /job.json > "$room/answer" || status=$?
+  "$image" "$capability" /job.json ${note:+--note /note.txt} > "$room/answer" || status=$?
 key=""
 
 # 4. What it changed, checked against the job.
