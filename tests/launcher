@@ -49,6 +49,7 @@ echo "$step key=${ANTHROPIC_API_KEY:-none} $*" >> "$ROOM/docker.log"
 case "$step" in
   mounts)
     [ -f "$ROOM/bad_job" ] && { echo "job.json is not a whole job"; exit 2; }
+    [ -f "$ROOM/plan" ] && { cat "$ROOM/plan"; exit 0; }
     echo "--mount"
     echo "type=bind,source=$ROOM/checkout/checks,target=/work/checks"
     echo "--tmpfs"
@@ -56,7 +57,7 @@ case "$step" in
     echo "mainline/specialist:0.3.1"
     echo "tester"
     ;;
-  tester)
+  tester|builder)
     [ -f "$ROOM/specialist_does" ] && (cd "$ROOM/checkout" && sh "$ROOM/specialist_does")
     echo "  tester: Done."
     echo '{"outcome": "finished"}'
@@ -89,6 +90,26 @@ call tester | grep -q -- "--tmpfs /work/checks/wiring:ro" || fail "the mask is m
 call tester | grep -q "mainline/specialist:0.3.1 tester /job.json" || fail "the image or capability is wrong"
 call tester | grep -q "docker.sock" && fail "the Docker socket was mounted"
 call tester | grep -q "$room/checkout:" && fail "the whole checkout was mounted"
+
+setup "the builder's container gets the checkout with the tests locked"
+echo '{"capability": "builder", "image": "mainline/specialist:0.3.1"}' > "$room/job.json"
+cat > "$room/plan" <<PLAN
+--mount
+type=bind,source=$room/checkout/.,target=/work/.,readonly
+--mount
+type=bind,source=$room/checkout/engine,target=/work/engine
+--tmpfs
+/work/.git:ro
+mainline/specialist:0.3.1
+builder
+PLAN
+launch "$room/job.json"
+[ "$code" = 0 ] || fail "exit $code"
+call builder | grep -q -- "--mount type=bind,source=$room/checkout/.,target=/work/.,readonly " || fail "the checkout is not read-only"
+call builder | grep -q -- "--mount type=bind,source=$room/checkout/engine,target=/work/engine " || fail "the code can't be written"
+call builder | grep -q -- "--tmpfs /work/.git:ro" || fail "the git history is not masked"
+call builder | grep -q "mainline/specialist:0.3.1 builder /job.json" || fail "the image or capability is wrong"
+[ "$(calls tester)" = 0 ] || fail "the tester ran"
 
 setup "Docker is never left to make a folder it cannot see"
 launch "$room/job.json"
