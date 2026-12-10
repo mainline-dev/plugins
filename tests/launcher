@@ -43,7 +43,7 @@ FAKE
 #!/bin/sh
 step=other
 for word in "$@"; do
-  case "$word" in mounts|commits|check|tester|builder|reviewer) step="$word"; break ;; esac
+  case "$word" in mounts|commits|check|tester|builder|reviewer|refactorer) step="$word"; break ;; esac
 done
 echo "$step key=${ANTHROPIC_API_KEY:-none} $*" >> "$ROOM/docker.log"
 case "$step" in
@@ -60,7 +60,7 @@ case "$step" in
   commits)
     cat "$ROOM/commits"
     ;;
-  reviewer)
+  reviewer|refactorer)
     cat > "$ROOM/diff"
     echo '{"outcome": "finished"}'
     ;;
@@ -181,7 +181,38 @@ launch "$room/job.json"
 [ "$(calls reviewer)" = 0 ] || fail "the reviewer ran"
 grep -q "aaaaaaaa" "$room/err" || fail "the commit was not named"
 
-setup "only the reviewer is given a diff"
+# The refactorer's job, on the reviewer's checkout.
+setup_refactoring() {
+  setup_review "$1"
+  sed 's/reviewer/refactorer/' "$room/job.json" > "$room/job" && mv "$room/job" "$room/job.json"
+  sed 's/^reviewer$/refactorer/' "$room/plan" > "$room/job" && mv "$room/job" "$room/plan"
+}
+
+setup_refactoring "a refactorer that suggests is given the diff of its story's commits"
+launch "$room/job.json"
+[ "$code" = 0 ] || fail "exit $code"
+grep -q "^+takes cards" "$room/diff" || fail "the first commit is missing"
+grep -q "^+takes invoices" "$room/diff" || fail "the second commit is missing"
+grep -q "the best way" "$room/diff" && fail "a commit's message is in the diff"
+
+setup_refactoring "a refactorer is given the developer's pick, and no diff"
+: > "$room/commits"
+echo '{"refactoring": "Extract Function"}' > "$room/pick.json"
+launch "$room/job.json" "$room/pick.json"
+[ "$code" = 0 ] || fail "exit $code"
+call refactorer | grep -q -- "--mount type=bind,source=$room/pick.json,target=/note.txt,readonly " || fail "the pick was not mounted"
+[ -s "$room/diff" ] && fail "a diff was given"
+
+setup_refactoring "nothing is refactored over changes not committed"
+: > "$room/commits"
+echo "half written" >> "$room/checkout/engine/pay.txt"
+echo '{"refactoring": "Extract Function"}' > "$room/pick.json"
+launch "$room/job.json" "$room/pick.json"
+[ "$code" != 0 ] || fail "exit 0"
+[ "$(calls refactorer)" = 0 ] || fail "the refactorer ran"
+grep -q "not committed" "$room/err" || fail "the reason was not given"
+
+setup "a tester or a builder is given no diff"
 launch "$room/job.json"
 [ "$(calls commits)" = 0 ] || fail "the tester's commits were asked for"
 call tester | grep -q -- "--at" && fail "the tester was told where the checkout is"

@@ -5,8 +5,8 @@
 #   mainline-specialist JOB_FILE [NOTE_FILE]     run from inside the checkout
 #
 # The job file comes from Mainline and is passed on unchanged. The note is for
-# the builder, such as the failing test's output: the specialist refuses one
-# for anybody else. This script:
+# the builder, such as the failing test's output, or is the refactoring a
+# developer picked: the specialist refuses one for anybody else. This script:
 #   1. asks the job's image which paths to mount and which folders to mask;
 #   2. reads your API key from the keychain and gives it to the specialist's
 #      container alone;
@@ -15,8 +15,9 @@
 #   4. checks what the run changed in the checkout against the job, and
 #      fails if anything else changed.
 #
-# A reviewer is also given the diff of its story's commits, on standard input.
-# Their messages are left out: they are the builder's account of its own work.
+# A reviewer, and a refactorer that suggests, are also given the diff of the
+# story's commits, on standard input. Their messages are left out: they are the
+# builder's account of its own work.
 #
 # The specialist's answer is the last line of output, as JSON.
 
@@ -80,11 +81,14 @@ while IFS= read -r line; do
 done < "$room/plan"
 [ -z "$note" ] || set -- "$@" --mount "type=bind,source=$note,target=/note.txt,readonly"
 
-# A reviewer says which line of which file it means, so the checkout has to be
-# the commit it says it read.
+# A reviewer or a refactorer says which line of which file it means, so the
+# checkout has to be the commit it says it read. A refactoring may have to be
+# undone, too, and that must not take anybody's own work with it.
 : > "$room/diff"
-if [ "$capability" = reviewer ]; then
-  git -C "$checkout" diff --quiet HEAD -- || stop "The checkout has changes not committed, so nothing was reviewed."
+at=""
+case "$capability" in reviewer|refactorer)
+  git -C "$checkout" diff --quiet HEAD -- || stop "The checkout has changes not committed, so nothing ran."
+  at="$(git -C "$checkout" rev-parse HEAD)"
   if ! docker run --rm --network none --mount "type=bind,source=$job,target=/job.json,readonly" \
       "$image" commits /job.json > "$room/commits"; then
     cat "$room/commits" >&2
@@ -92,9 +96,10 @@ if [ "$capability" = reviewer ]; then
   fi
   while IFS= read -r commit; do
     git -C "$checkout" show --format= --patch --no-color --no-ext-diff --no-textconv "$commit" -- >> "$room/diff" 2>/dev/null \
-      || stop "The checkout has no commit $commit, so nothing was reviewed."
+      || stop "The checkout has no commit $commit, so nothing ran."
   done < "$room/commits"
-fi
+  ;;
+esac
 
 # 2. The key, from the keychain. It is never printed, and never on a
 #    command line.
@@ -112,8 +117,6 @@ before="$(snapshot)"
 # 3. The specialist. Its container is given the job's mounts, the job, the
 #    note if there is one, and the key.
 status=0
-at=""
-[ "$capability" != reviewer ] || at="$(git -C "$checkout" rev-parse HEAD)"
 ANTHROPIC_API_KEY="$key" docker run --rm -i \
   --cap-drop ALL --security-opt no-new-privileges \
   -e ANTHROPIC_API_KEY \
