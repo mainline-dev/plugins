@@ -1,7 +1,7 @@
 {
   "name": "mainline",
   "displayName": "Mainline",
-  "version": "0.4.3",
+  "version": "0.4.4",
   "description": "Work from your team's Mainline stories: tests from the acceptance scenarios first, small steps, then a walkthrough.",
   "author": {
     "name": "Kipple Pty Ltd"

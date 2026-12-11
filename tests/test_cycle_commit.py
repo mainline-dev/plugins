@@ -14,13 +14,18 @@ class AGreenScenarioIsCommitted(unittest.TestCase):
     def test_a_scenario_is_committed_once_the_suite_passes(self):
         self.shop.start()
         self.shop.scenario_is_red("cards")
+        run = self.shop.tester_run()
         self.shop.builder_will_add("cards")
 
         self.assertEqual(self.shop.green(), 0)
         self.assertEqual(self.shop.commit("take cards"), 0)
 
-        self.assertEqual(self.shop.commits(), ["[ABC12345] take cards\n\nMainline-Agent: claude-code"])
-        self.assertEqual(self.shop.git("show", "--name-only", "--format=").split(), ["checks/cards.sh", "engine/pay.txt"])
+        self.assertEqual(self.shop.commits(), [
+            f"[ABC12345] test for take cards\n\nMainline-Agent: claude-code\nMainline-Tester-Run: {run}",
+            "[ABC12345] take cards\n\nMainline-Agent: claude-code"])
+        tests, code = self.shop.all_commits()
+        self.assertEqual(self.shop.git("show", "--name-only", "--format=", tests).split(), ["checks/cards.sh"])
+        self.assertEqual(self.shop.git("show", "--name-only", "--format=", code).split(), ["engine/pay.txt"])
         self.assertEqual(self.shop.changed(), [])
 
     def test_each_scenario_has_a_commit_of_its_own(self):
@@ -32,7 +37,8 @@ class AGreenScenarioIsCommitted(unittest.TestCase):
             self.shop.commit(f"take {word}")
 
         self.assertEqual([message.splitlines()[0] for message in self.shop.commits()],
-                         ["[ABC12345] take cards", "[ABC12345] take invoices"])
+                         ["[ABC12345] test for take cards", "[ABC12345] take cards",
+                          "[ABC12345] test for take invoices", "[ABC12345] take invoices"])
 
     def test_the_next_scenario_waits_for_the_commit(self):
         self.shop.start()

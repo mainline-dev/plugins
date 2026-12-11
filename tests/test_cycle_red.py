@@ -118,7 +118,7 @@ class TheBuilderStartsFromAFailingTest(unittest.TestCase):
         self.shop.start()
         self.shop.tester_will_test_for("cards")
         self.shop.red()
-        self.shop.git("commit", "-q", "-m", "sneaked in")
+        self.shop.git("commit", "-q", "--no-verify", "-m", "sneaked in")
 
         self.assertNotEqual(self.shop.green(), 0)
         self.assertEqual(self.shop.runs("builder"), [])

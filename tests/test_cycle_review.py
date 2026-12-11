@@ -26,7 +26,7 @@ class TheWholeStoryIsReviewedAndTidied(unittest.TestCase):
         self.suggested("Extract Function", "Rename Variable")
         self.assertTrue(self.shop.said("1. Extract Function"))
         self.assertTrue(self.shop.said("2. Rename Variable"))
-        self.assertEqual(len(self.shop.all_commits()), 1)
+        self.assertEqual(len(self.shop.all_commits()), 2)
 
     def test_only_the_refactoring_picked_is_made(self):
         self.suggested("Extract Function", "Rename Variable")
@@ -38,7 +38,7 @@ class TheWholeStoryIsReviewedAndTidied(unittest.TestCase):
         self.assertIn('"Rename Variable"', self.shop.runs("refactorer")[1]["note"])
         self.assertNotIn("Extract Function", self.shop.runs("refactorer")[1]["note"])
         self.assertEqual(len(self.shop.runs("refactorer")), 2)
-        self.assertEqual(self.shop.commits()[1], "[ABC12345] rename variable")
+        self.assertEqual(self.shop.commits()[-1], "[ABC12345] rename variable")
 
     def test_one_that_was_not_suggested_is_not_made(self):
         self.assertNotEqual(self.shop.tidy(1), 0)

@@ -7,6 +7,7 @@ them with ./suite, which passes when every check does."""
 import json
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
@@ -306,6 +307,45 @@ sys.exit(bad)
 
     def commit(self, message="pay by card"):
         return self._run("commit", "--message", message)
+
+    # What a person, or the main agent, does with git itself.
+
+    def commits_by_hand(self, message, files, trailer=None):
+        """Writes the files, stages only them and commits, with the repo's
+        hooks. Whether git took the commit."""
+        for path, text in files.items():
+            self.write(path, text)
+        self.git("add", "--", *files)
+        more = [] if trailer is None else ["-m", trailer]
+        ran = subprocess.run(["git", "-C", str(self.checkout), "commit", "-q", "-m", message, *more], check=False,
+                             capture_output=True, text=True, env={**os.environ, "ROOM": str(self.room)})
+        self.code, self.output = ran.returncode, ran.stdout + ran.stderr
+        return self.code
+
+    def tester_run(self):
+        """The run the tester's last test came from, as the cycle named it."""
+        named = re.findall(r"^Tester's run: (\S+)$", self.output, re.MULTILINE)
+        return named[-1] if named else None
+
+    def has_hooks_of_its_own(self):
+        """The repo keeps its hooks in a folder it tracks, as mainline does,
+        and each one says it ran."""
+        (self.checkout / "hooks").mkdir()
+        for name in ("pre-commit", "commit-msg", "pre-push"):
+            self._script(self.checkout / "hooks" / name, f'#!/bin/sh\necho {name} >> "$ROOM/hooks ran"\n')
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "hooks")
+        self.git("config", "core.hooksPath", "hooks")
+        self.first = self.head()
+
+    def hooks_ran(self):
+        ran = self.room / "hooks ran"
+        return ran.read_text().split() if ran.exists() else []
+
+    def hooks_path(self):
+        found = subprocess.run(["git", "-C", str(self.checkout), "config", "--get", "core.hooksPath"], check=False,
+                               capture_output=True, text=True)
+        return found.stdout.strip() or None
 
     def scenario_is_red(self, word="cards", scenario="Pay by card"):
         """A scenario whose test has been seen to fail."""
