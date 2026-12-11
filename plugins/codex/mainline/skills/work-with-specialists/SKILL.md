@@ -29,7 +29,9 @@ A suite can outlast a foreground command, so run these steps in the background a
 4. **After the third try** the script stops. Show the person the failure and ask what they want: three more tries, the scenario started afresh, or to take over by hand.
 5. **Commit.** Run `mainline-cycle commit --message "MESSAGE"`. Follow the repo's style for messages. The script adds the story's ID.
 
-After every specialist run, call `record_run` with the figures on the last line of its output.
+Just before every specialist run, call `record_run_start` with the specialist and the scenario it runs on, or the refactoring it makes. After the run, call `record_run` with the figures on the last line of its output. The story's history then shows each run as it starts and ends.
+
+Whenever you stop to ask the person something, such as a migration to agree, the third try failing, a scenario that can't be tested or which refactorings to make, first call `wait_for_person` with what you need to know and why you stopped. The story's history shows the agent is waiting, and the person can answer there or here.
 
 Use `--say` only for what the person has told you. Don't send the builder your own design.
 
