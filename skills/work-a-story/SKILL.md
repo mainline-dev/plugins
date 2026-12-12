@@ -35,6 +35,8 @@ Take the scenarios one at a time, and finish each one before you start the next:
 
 Then move on to the next scenario. Tidy the code only while the suite is passing, and run it again afterwards.
 
+Writing the test is the tester's job in the story's cycle, and passing it is the builder's. You do both yourself, so record them the same way a specialist's runs are recorded, with `done_by` set to `agent`. Just before step 1, call `record_run_start` for the tester on this scenario, and once the test fails for the right reason, call `record_run` with the outcome `fails_as_it_should`. Just before step 3, call `record_run_start` for the builder on this scenario, and once the whole suite passes, call `record_run` with the outcome `green`. If those tools are not available, carry on without them.
+
 ## 4. Protect existing tests
 
 - Never weaken, skip, disable or delete an existing test to get a pass.
