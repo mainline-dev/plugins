@@ -1,11 +1,11 @@
 ---
 name: propose-stories
-description: Turn a specification, plan or research document into proposed Mainline stories, written as an import file in the format Mainline asks for, for people to review in the Ticket Museum. Use when the person asks to propose, draft or import Mainline stories from a document. Do not use for writing code, or for tickets in trackers other than Mainline.
+description: Turn a specification, plan or research document into proposed Mainline stories, written as an import file in the format Mainline asks for, for people to review in the Inbox. Use when the person asks to propose, draft or import Mainline stories from a document. Do not use for writing code, or for tickets in trackers other than Mainline.
 ---
 
 # Propose stories
 
-Turn a document the person gives you into proposed stories. You are proposing, not deciding. Each proposal waits in the Ticket Museum for a person to read, edit and promote it. Nothing becomes a story until then.
+Turn a document the person gives you into proposed stories. You are proposing, not deciding. Each proposal waits in the Inbox for a person to read, edit and add to the map. Nothing becomes a story until then.
 
 ## 1. Get the document
 
@@ -27,4 +27,4 @@ Turn a document the person gives you into proposed stories. You are proposing, n
 
 - Write the file. Use the file name the format suggests, or `mainline-proposals` with the format's extension if it suggests none. If that file already exists, ask before overwriting it.
 - Run nothing else: no scripts, tests, commits or uploads.
-- Tell the person where the file is, and to upload it to the Ticket Museum in Mainline, where each proposal waits for a person to read, edit and promote it. Nothing becomes a story until then. List anything from the document you left out, and why.
+- Tell the person where the file is, and to upload it to the Inbox in Mainline, where each proposal waits for a person to read, edit and add to the map. Nothing becomes a story until then. List anything from the document you left out, and why.
