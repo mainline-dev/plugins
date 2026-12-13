@@ -63,8 +63,11 @@ from xml.sax.saxutils import quoteattr, escape
 room = pathlib.Path(os.environ["ROOM"])
 open(room / "order", "a").write("suite\\n")
 failed = []
-checks = sorted(pathlib.Path("checks").glob("*.sh"))
+checks = sorted(check for check in pathlib.Path("checks").glob("*.sh") if check.stem != "LEFT_OUT")
+skipped = [check for check in checks if check.stem == "SKIPPED"]
 for check in checks:
+    if check in skipped:
+        continue
     ran = subprocess.run(["sh", str(check)], capture_output=True, text=True)
     if ran.returncode:
         failed.append((check, (ran.stdout + ran.stderr).strip() or "no"))
@@ -75,6 +78,9 @@ if "RUNNER" == "minitest":
 if "RUNNER" == "junit" and not (room / "no report").exists():
     cases = "".join(f"<testcase classname='Till' name={quoteattr(c.stem)} file={quoteattr(str(c))}>"
                     f"<failure message='refused'>{escape(why)}</failure></testcase>" for c, why in failed)
+    cases += "".join(f"<testcase classname='Till' name={quoteattr(c.stem)}><skipped/></testcase>" for c in skipped)
+    cases += "".join(f"<testcase classname='Till' name={quoteattr(c.stem)}/>" for c in checks
+                     if c not in skipped and c not in [check for check, why in failed])
     (room / "reports").mkdir(exist_ok=True)
     (room / "reports" / "till.xml").write_text(
         f"<testsuites><testsuite><testcase classname='Till' name='fine'/>{cases}</testsuite></testsuites>")
@@ -129,9 +135,21 @@ class Shop:
     def suite_is_loud(self, runner):
         """The shop's suite says what failed as that runner does, minitest in
         its output or junit in a report, and then 400 lines about the rest."""
-        self._script(self.checkout / "suite", LOUD_SUITE.replace("RUNNER", runner))
+        self._script(self.checkout / "suite", self._loud_suite(runner))
         self.git("commit", "-q", "-a", "-m", "loud")
         self.first = self.head()
+
+    def _loud_suite(self, runner="junit", leaves_out="", skips=""):
+        return LOUD_SUITE.replace("RUNNER", runner).replace("LEFT_OUT", leaves_out).replace("SKIPPED", skips)
+
+    def suite_is_changed(self, leaves_out="", skips=""):
+        """The main agent changes what the suite runs: it leaves that check
+        out, or skips it and says so in its report."""
+        self._script(self.checkout / "suite", self._loud_suite(leaves_out=leaves_out, skips=skips))
+
+    def builder_will_change_the_suite(self, leaves_out):
+        self._script(self.room / "another suite", self._loud_suite(leaves_out=leaves_out))
+        self._will("builder", 'cp "$ROOM/another suite" suite')
 
     def suite_stops_reporting(self):
         """The next runs write no report, and leave the last one there."""

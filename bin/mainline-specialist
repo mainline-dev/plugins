@@ -8,7 +8,9 @@
 #   ... --linter COMMAND                         with either: the repository's
 #                                                own linter, run in the
 #                                                checkout once the specialist
-#                                                is done
+#                                                is done, on the paths the
+#                                                job may change: they are
+#                                                added to the command's end
 #
 # The job file comes from Mainline and is passed on unchanged. The note is for
 # the builder, such as the failing test's output, or is the refactoring a
@@ -20,16 +22,19 @@
 #      container alone;
 #   3. starts that container itself, with those mounts and nothing more. The
 #      Docker socket is never mounted;
-#   4. runs the linter, if one was given, which may put the run's files
-#      right. This is part of the run: what the linter changes is the run's;
+#   4. runs the linter, if one was given, on the paths the job may change
+#      and on nothing else. It may put the run's files right. This is part
+#      of the run: what the linter changes is the run's;
 #   5. checks what the run changed in the checkout against the job, and
 #      fails if anything else changed;
 #   6. tells Mainline what the run cost, the model that served it and each
 #      file it left, with the pass Mainline put in the job. Your coding agent
 #      is never asked for these. A run that failed the check is told as
-#      refused. A job with no pass records nothing. The run goes to
-#      Mainline's own address and to no other, whatever the job says, and no
-#      container is given the pass: each sees a copy of the job without it.
+#      refused. A job with no pass records nothing. The run goes to the
+#      address the job names, the Mainline that made it, and only when that
+#      is mainline.dev or dev.mainline.dev: to any other address nothing is
+#      sent. No container is given the pass: each sees a copy of the job
+#      without it.
 #
 # A reviewer, and a refactorer that suggests, are also given the diff of the
 # story's commits, on standard input. Their messages are left out: they are the
@@ -40,8 +45,9 @@
 set -eu
 
 KEYCHAIN_SERVICE="anthropic-console"
-# Where a run is told to Mainline. A job can't name another.
-MAINLINE_RUNS="https://mainline.dev/api/runs"
+# Where a run may be told to Mainline. A job names one of these, or its run
+# is told to nobody.
+MAINLINE_RUNS="https://mainline.dev/api/runs https://dev.mainline.dev/api/runs"
 
 stop() {
   echo "mainline-specialist: $1" >&2
@@ -184,9 +190,41 @@ ANTHROPIC_API_KEY="$key" docker run --rm -i \
 key=""
 
 # 4. The repository's linter, on what the specialist left. It may put files
-#    right, and the files are fingerprinted as it leaves them.
+#    right, and the files are fingerprinted as it leaves them. It is given
+#    the paths the job may change, those that are there, and so lints nothing
+#    else. A job that may change nothing has no linter run.
+lint_paths() {
+  python3 - "$given" <<'PATHS'
+import json
+import sys
+
+try:
+    with open(sys.argv[1]) as job:
+        paths = json.load(job).get("may_edit") or []
+except (OSError, ValueError, AttributeError):
+    paths = []
+for path in paths if isinstance(paths, list) else []:
+    inside = isinstance(path, str) and path and not path.startswith(("-", "/")) and ".." not in path.split("/")
+    if inside and "\n" not in path:
+        print(path)
+PATHS
+}
 if [ -n "$linter" ] && [ "$status" = 0 ]; then
-  if ! (cd "$checkout" && sh -c "$linter") > "$room/lint" 2>&1 < /dev/null; then
+  : > "$room/paths"
+  if ! command -v python3 >/dev/null 2>&1 || ! lint_paths > "$room/paths"; then
+    echo "mainline-specialist: the linter was not run: the job's paths could not be read. That needs python3." >&2
+    : > "$room/paths"
+  fi
+  linted=0
+  (
+    set --
+    while IFS= read -r path; do
+      if [ -e "$checkout/$path" ]; then set -- "$@" "$path"; fi
+    done < "$room/paths"
+    [ $# -gt 0 ] || exit 0
+    cd "$checkout" && sh -c "$linter \"\$@\"" linter "$@"
+  ) > "$room/lint" 2>&1 < /dev/null || linted=$?
+  if [ "$linted" != 0 ]; then
     echo "mainline-specialist: the linter refuses what the run left:" >&2
     tail -n 60 "$room/lint" | sed 's/^/  /' >&2
   fi
@@ -205,15 +243,21 @@ tell_mainline() {
 git -C "$checkout" diff --raw -z --no-abbrev --no-renames "$before" "$after" > "$room/raw"
 passed=0
 if command -v python3 >/dev/null 2>&1; then
-  python3 - "$given" "$room/answer" "$room/raw" "$status" "$room/run.json" "$room/pass" "${1:-}" <<'RUN' || passed=$?
+  python3 - "$given" "$room/answer" "$room/raw" "$status" "$room/run.json" "$room/pass" "${1:-}" \
+    "$room/address" "$MAINLINE_RUNS" <<'RUN' || passed=$?
 import json
 import sys
 
-job, answer, raw, status, run_file, pass_file, refused = sys.argv[1:8]
+job, answer, raw, status, run_file, pass_file, refused, address_file, mainlines = sys.argv[1:10]
 with open(job) as given:
     record = json.load(given).get("record") or {}
 if not (isinstance(record, dict) and isinstance(record.get("token"), str) and record["token"]):
     sys.exit(3)
+# The whole address must be one of Mainline's own, letter for letter.
+if record.get("url") not in mainlines.split():
+    sys.exit(4)
+with open(address_file, "w") as address:
+    address.write(record["url"])
 
 # The specialist's answer is the last line it printed, when it got that far.
 try:
@@ -249,8 +293,10 @@ fi
 
 if [ "$passed" = 0 ]; then
   took="$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 -X POST -H 'Content-Type: application/json' \
-    -H @"$room/pass" --data-binary @"$room/run.json" "$MAINLINE_RUNS" 2>/dev/null)" || took="no answer"
+    -H @"$room/pass" --data-binary @"$room/run.json" "$(cat "$room/address")" 2>/dev/null)" || took="no answer"
   [ "$took" = 201 ] || not_recorded "Mainline answered: $took"
+elif [ "$passed" = 4 ]; then
+  not_recorded "the job names an address that is not Mainline's, so nothing was sent"
 elif [ "$passed" != 3 ]; then
   not_recorded "the job's pass could not be read"
 fi

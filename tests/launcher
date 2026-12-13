@@ -108,9 +108,15 @@ FAKE
 # The job with a pass to record its run with, as Mainline gives it.
 with_pass() {
   cat > "$room/job.json" <<'JOB'
-{"capability": "tester", "image": "mainline/specialist:0.3.1",
- "record": {"token": "pass-for-one-run.signed"}}
+{"capability": "tester", "image": "mainline/specialist:0.3.1", "may_edit": ["checks", "not_there"],
+ "record": {"url": "https://mainline.dev/api/runs", "token": "pass-for-one-run.signed"}}
 JOB
+}
+
+# The job with a pass, as another address gave it.
+pass_from() {
+  with_pass
+  sed "s|https://mainline.dev/api/runs|$1|" "$room/job.json" > "$room/job" && mv "$room/job" "$room/job.json"
 }
 
 # One value of the run the launcher sent, as JSON.
@@ -388,14 +394,23 @@ blob="$(cd "$room/checkout" && git hash-object "checks/pay by card.txt")"
 [ -s "$room/err" ] && fail "it said: $(cat "$room/err")"
 [ "$(tail -1 "$room/out")" = "$(cat "$room/answer")" ] || fail "last line was: $(tail -1 "$room/out")"
 
-setup "the run goes to Mainline's own address, whatever the job names"
-cat > "$room/job.json" <<'JOB'
-{"capability": "tester", "image": "mainline/specialist:0.3.1",
- "record": {"url": "https://elsewhere.example/api/runs", "token": "pass-for-one-run.signed"}}
-JOB
+setup "a job from Mainline's dev address has its run recorded there"
+pass_from "https://dev.mainline.dev/api/runs"
 launch "$room/job.json"
-[ "$(cat "$room/curl.url")" = "https://mainline.dev/api/runs" ] || fail "it was sent to: $(cat "$room/curl.url")"
-grep -q "elsewhere.example" "$room/curl.log" && fail "the job's address was used"
+[ "$code" = 0 ] || fail "exit $code"
+[ "$(cat "$room/curl.url")" = "https://dev.mainline.dev/api/runs" ] || fail "it was sent to: $(cat "$room/curl.url")"
+[ -s "$room/err" ] && fail "it said: $(cat "$room/err")"
+
+for elsewhere in "https://elsewhere.example/api/runs" "https://mainline.dev.elsewhere.example/api/runs" \
+    "http://mainline.dev/api/runs" "https://mainline.dev/api/other" "https://mainline.dev@elsewhere.example/api/runs" ""; do
+  setup "a run is sent nowhere but to Mainline: not to '$elsewhere'"
+  pass_from "$elsewhere"
+  launch "$room/job.json"
+  [ "$code" = 0 ] || fail "exit $code"
+  [ -f "$room/curl.log" ] && fail "it was sent to: $(cat "$room/curl.url")"
+  grep -q "not recorded" "$room/err" || fail "it said: $(cat "$room/err")"
+  grep -q "pass-for-one-run" "$room/out" "$room/err" && fail "the pass was printed"
+done
 
 setup "no container is given the pass"
 with_pass
@@ -444,8 +459,9 @@ grep -q "may not change" "$room/out" "$room/err" || fail "the reason was not pas
 with_linter() {
   cat > "$room/bin/shoplint" <<'LINT'
 #!/bin/sh
-echo lint >> "$ROOM/lint.log"
-for file in checks/*.txt; do
+echo "lint $*" >> "$ROOM/lint.log"
+[ $# -gt 0 ] || set -- .
+for file in $(find "$@" -name '*.txt'); do
   tr '\t' ' ' < "$file" > "$file.put_right" && mv "$file.put_right" "$file"
   if grep -q '.\{40\}' "$file"; then echo "$file: line too long"; exit 1; fi
 done
@@ -459,12 +475,31 @@ with_linter
 echo 'printf "pays\tby card\n" > checks/cards.txt' > "$room/specialist_does"
 launch "$room/job.json" --linter "shoplint"
 [ "$code" = 0 ] || fail "exit $code"
-[ "$(cat "$room/lint.log")" = lint ] || fail "the linter ran: $(cat "$room/lint.log" 2>/dev/null)"
+[ "$(cat "$room/lint.log")" = "lint checks" ] || fail "the linter ran: $(cat "$room/lint.log" 2>/dev/null)"
 [ "$(cat "$room/checkout/checks/cards.txt")" = "pays by card" ] || fail "the file was left as: $(cat "$room/checkout/checks/cards.txt")"
 [ "$(sent files)" = "{\"checks/cards.txt\": \"$(echo "pays by card" | git hash-object --stdin)\"}" ] || fail "the files sent were: $(sent files)"
 [ -s "$room/err" ] && fail "it said: $(cat "$room/err")"
 
+setup "the linter is given the job's paths and nothing else to lint"
+with_pass
+with_linter
+printf 'takes\tthe money\n' > "$room/checkout/engine/pay.txt"
+(cd "$room/checkout" && git commit -qam "a tab in the code")
+echo 'printf "pays\tby card\n" > checks/cards.txt' > "$room/specialist_does"
+launch "$room/job.json" --linter "shoplint"
+[ "$code" = 0 ] || fail "exit $code"
+[ "$(cat "$room/lint.log")" = "lint checks" ] || fail "the linter was given: $(cat "$room/lint.log" 2>/dev/null)"
+[ "$(cat "$room/checkout/engine/pay.txt")" = "$(printf 'takes\tthe money')" ] || fail "the code was put right too"
+[ "$(cat "$room/changed")" = "checks/cards.txt" ] || fail "the check was given: $(tr '\n' ' ' < "$room/changed")"
+
+setup "a job with nothing to change has no linter run"
+with_linter
+launch "$room/job.json" --linter "shoplint"
+[ "$code" = 0 ] || fail "exit $code"
+[ -f "$room/lint.log" ] && fail "the linter ran: $(cat "$room/lint.log")"
+
 setup "what the linter put right is checked against the job with the rest"
+with_pass
 with_linter
 printf 'pays\tby invoice\n' > "$room/checkout/checks/pay_check.txt"
 (cd "$room/checkout" && git commit -qam "a tab")
@@ -482,14 +517,16 @@ grep -q "checks/cards.txt: line too long" "$room/err" || fail "it said: $(cat "$
 [ "$(tail -1 "$room/out")" = '{"outcome": "finished"}' ] || fail "last line was: $(tail -1 "$room/out")"
 
 setup "the linter is given a note or what it said before, as ever"
+with_pass
 with_linter
 echo "line too long" > "$room/lint.txt"
 launch "$room/job.json" --lint "$room/lint.txt" --linter "shoplint"
 [ "$code" = 0 ] || fail "exit $code"
 call tester | grep -q "/job.json --lint /lint.txt\$" || fail "the specialist was not given what the linter said"
-[ "$(cat "$room/lint.log")" = lint ] || fail "the linter did not run"
+[ "$(cat "$room/lint.log")" = "lint checks" ] || fail "the linter did not run"
 
 setup "no linter runs after a run that stopped"
+with_pass
 with_linter
 touch "$room/specialist_fails"
 launch "$room/job.json" --linter "shoplint"
@@ -524,8 +561,8 @@ grep -q "not recorded" "$room/err" || fail "it said: $(cat "$room/err")"
 
 setup_review "a reviewer's run is recorded with no files"
 cat > "$room/job.json" <<'JOB'
-{"capability": "reviewer", "image": "mainline/specialist:0.3.1",
- "record": {"token": "pass-for-one-run.signed"}}
+{"capability": "reviewer", "image": "mainline/specialist:0.3.1", "may_edit": [],
+ "record": {"url": "https://mainline.dev/api/runs", "token": "pass-for-one-run.signed"}}
 JOB
 launch "$room/job.json"
 [ "$code" = 0 ] || fail "exit $code"

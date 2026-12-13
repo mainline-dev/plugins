@@ -16,7 +16,11 @@ them depends on what the main agent is told.
   mainline-cycle green
       by default the main agent builds. Once the tester's test has been seen
       to fail it may change the code, never the tests, and this runs the
-      linter and the suite on what it changed. Run it again after each change
+      linter and the suite on what it changed. Run it again after each change.
+      A suite that exits 0 is not enough: its report must show that the test
+      the tester's run left failing ran and passed, so the story needs
+      --reports. A builder's work is held to the same wherever a report
+      named the failing test
   mainline-cycle green BUILDER_JOB [--say WORDS]
       for a team with a builder of its own: run the builder on that scenario,
       from the failure. Run it again if the linter or the suite still refuses
@@ -104,6 +108,12 @@ STUCK = """The builder has had three tries, and nothing is committed. Ask the de
   take over by hand from here: mainline-cycle stop"""
 
 
+NO_REPORT = """No report of the suite named the test that failed, so nothing can show later that it ran and passed. The
+main agent's own build can't be called green without that. To build it yourself, stop the cycle and start the story
+again with --reports PATHS, the JUnit reports the suite writes."""
+HIDDEN = "The suite passed, but its report doesn't show that the tester's test ran and passed:"
+
+
 class Stop(Exception):
     """Why the cycle can't go on."""
 
@@ -147,6 +157,24 @@ def in_reports(paths):
                 failures.append([f"{name}{where}:", *(why.get("message") or "").splitlines(),
                                  *(why.text or "").splitlines()])
     return failures
+
+
+def reported(paths):
+    """Each test in those JUnit reports, by its name, and how it ended:
+    passed, skipped or failed. A test reported more than once ended as its
+    worst."""
+    worse, tests = ("passed", "skipped", "failed"), {}
+    for path in paths:
+        try:
+            cases = list(xml.etree.ElementTree.parse(path).iter("testcase"))
+        except xml.etree.ElementTree.ParseError:
+            continue
+        for case in cases:
+            name = " ".join(filter(None, (case.get("classname"), case.get("name"))))
+            failed = case.find("failure") is not None or case.find("error") is not None
+            ended = "failed" if failed else "skipped" if case.find("skipped") is not None else "passed"
+            tests[name] = max(ended, tests.get(name, "passed"), key=worse.index)
+    return tests
 
 
 def told(failures):
@@ -327,12 +355,21 @@ class Story:
         paths = os.path.join(glob.escape(str(self.checkout.root)), reports) if reports else ""
         before = written(paths)
         passed, said = self.run(suite, "suite")
+        fresh = [path for path, when in written(paths).items() if before.get(path) != when]
+        self.reported = reported(fresh)
         if passed:
             return True, []
-        failures = in_reports([path for path, when in written(paths).items() if before.get(path) != when])
+        failures = in_reports(fresh)
         failures = told(failures or in_summary(said))
         show(failures or said[-SHOWN:])
         return False, failures or said[-NOTED:]
+
+    def hidden(self):
+        """Each test the tester's run left failing that the report of the
+        suite's last run doesn't show as run and passed, with how it ended
+        there."""
+        return [f"  {name}: {self.reported.get(name, 'not in the report')}" for name in self.known.get("failing") or []
+                if self.reported.get(name) != "passed"]
 
     def lint(self):
         """Runs the repository's linter, if it has one, and stages what it
@@ -501,8 +538,11 @@ def red(story, args):
                    "tester again, or ask the developer whether the scenario is already built.")
     run = story.remember_run(story.testers_paths(story.checkout.between(story.known["base"],
                                                                          story.checkout.snapshot())))
-    story.keep(step="red", scenario=scenario, failure=said, run=run)
+    failing = sorted(name for name, ended in story.reported.items() if ended == "failed")
+    story.keep(step="red", scenario=scenario, failure=said, run=run, failing=failing)
     print(f"Tester's run: {run}")
+    if not failing:
+        print(NO_REPORT)
     print("The suite fails with the new test. Check that it fails because the behaviour is missing. If so, next: the "
           "builder. If it's a typo or broken setup, run the tester again.")
 
@@ -514,6 +554,8 @@ def built(story):
     story.worked()
     if story.known["step"] not in BUILDING:
         raise Stop("No test is waiting to be built for. The tester goes first: mainline-cycle red.")
+    if not story.known.get("failing"):
+        raise Stop(NO_REPORT)
     changed = story.checkout.between(story.known["tree"], story.checkout.snapshot())
     theirs = story.testers_paths(changed)
     if theirs:
@@ -536,6 +578,10 @@ def built(story):
     if not passed:
         story.keep(failure=said)
         raise Stop("The suite still fails. Change the code, then run mainline-cycle green again.")
+    hidden = story.hidden()
+    if hidden:
+        story.keep(failure=[HIDDEN, *hidden])
+        raise Stop("\n".join([HIDDEN, *hidden, "Put right what the suite runs, then run mainline-cycle green again."]))
     story.keep(step="passed", trailer=TRAILER)
     print("The linter and the suite pass. Next: commit the scenario.")
 
@@ -577,6 +623,9 @@ def run_suite(story):
     passed, said = story.test(story.known["suite"], story.known["reports"])
     if not passed:
         still_red(story, "The suite still fails.", said)
+    hidden = story.hidden()
+    if hidden:
+        still_red(story, "\n".join([HIDDEN, *hidden]), [HIDDEN, *hidden])
     story.keep(step="passed", trailer=TRAILER)
     print("The linter and the suite pass. Next: commit the scenario.")
 
