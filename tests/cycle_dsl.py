@@ -20,10 +20,16 @@ import json, os, pathlib, subprocess, sys
 room = pathlib.Path(os.environ["ROOM"])
 job = json.load(open(sys.argv[1]))
 given = sys.argv[2:]
+linter = None
+if "--linter" in given:
+    at = given.index("--linter")
+    linter = given[at + 1]
+    del given[at:at + 2]
 lint = open(given[1]).read() if given[:1] == ["--lint"] else None
 note = open(given[0]).read() if given and lint is None else None
 with open(room / "runs.jsonl", "a") as runs:
-    runs.write(json.dumps({"capability": job["capability"], "job": job, "note": note, "lint": lint}) + "\\n")
+    runs.write(json.dumps({"capability": job["capability"], "job": job, "note": note, "lint": lint,
+                           "linter": linter}) + "\\n")
 broke = False
 waiting = sorted((room / "turns").glob(job["capability"] + "-*"))
 if waiting:
@@ -226,6 +232,10 @@ sys.exit(bad)
     def green(self, scenario="Pay by card", story="ABC12345", job_for="builder", says=None):
         more = [] if says is None else ["--say", says]
         return self._run("green", self._scenario_job(job_for, scenario, story), *more)
+
+    def built(self):
+        """The main agent says it has built the scenario itself."""
+        return self._run("green")
 
     def scenario_is_committed(self, word="cards"):
         self.scenario_is_red(word, f"Pay by {word}")

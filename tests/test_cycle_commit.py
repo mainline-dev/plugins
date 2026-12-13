@@ -102,6 +102,22 @@ class AGreenScenarioIsCommitted(unittest.TestCase):
 
         self.assertEqual(self.shop.order(), ["lint", "suite"] * 3)
 
+    def test_the_tester_is_given_the_linter_to_run_inside_its_run(self):
+        lint = self.shop.linter_wants(allowed=200)
+        self.shop.start(lint=lint)
+        self.shop.scenario_is_red("cards")
+        self.shop.builder_will_add("cards")
+        self.shop.green()
+
+        self.assertEqual(self.shop.runs("tester")[0]["linter"], lint)
+        self.assertIsNone(self.shop.runs("builder")[0]["linter"])
+
+    def test_a_story_with_no_linter_gives_the_tester_none(self):
+        self.shop.start()
+        self.shop.scenario_is_red("cards")
+
+        self.assertIsNone(self.shop.runs("tester")[0]["linter"])
+
     def test_a_story_starts_only_from_code_the_linter_passes(self):
         self.shop.write("engine/old.txt", "takes cheques " + "x" * 100)
         self.shop.git("add", "-A")

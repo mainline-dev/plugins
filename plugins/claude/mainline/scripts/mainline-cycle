@@ -13,10 +13,14 @@ them depends on what the main agent is told.
   mainline-cycle red TESTER_JOB
       run the tester on one scenario, and see its test fail. Run it again to
       throw that test away and have another written
+  mainline-cycle green
+      by default the main agent builds. Once the tester's test has been seen
+      to fail it may change the code, never the tests, and this runs the
+      linter and the suite on what it changed. Run it again after each change
   mainline-cycle green BUILDER_JOB [--say WORDS]
-      run the builder on that scenario, from the failure. Run it again if the
-      linter or the suite still refuses what it wrote. After the third try
-      it stops
+      for a team with a builder of its own: run the builder on that scenario,
+      from the failure. Run it again if the linter or the suite still refuses
+      what it wrote. After the third try it stops
   mainline-cycle commit --message MESSAGE
       commit the scenario, once both pass
   mainline-cycle review REVIEWER_JOB
@@ -35,7 +39,8 @@ Some steps are the developer's to decide, and Claude Code asks them first:
 
   mainline-cycle hook
       the plugin's hook: reads a tool call Claude Code is about to make. While
-      a story is being worked it blocks edits to the checkout. From the
+      a story is being worked it blocks edits to the checkout, but for the
+      main agent's own to the code once the tester's test has failed. From the
       story's start until it is ready for its walkthrough, it also writes each
       call down in .git/mainline-cycle/calls-STORY.jsonl, and sends it nowhere
 
@@ -74,6 +79,7 @@ NOTED = 300  # lines of it given to the specialist
 MOST_FAILURES = 20  # told in full, and the rest by name
 MOST_LINES = 40  # of any one failure
 TRIES = 3  # the builder's, on one scenario
+BUILDING = ("red", "migration", "passed")  # the steps in which the main agent may change the code
 TRAILER = "Mainline-Agent: claude-code"
 TESTERS_RUN = re.compile(r"^Mainline-Tester-Run: (\S+)\s*$", re.MULTILINE)
 # Git's hooks. While a story is worked, git runs the cycle's own copy of each,
@@ -277,13 +283,18 @@ class Story:
                 found[path] = self.checkout.git("rev-parse", f"{now}:{path}").strip()
         return {path: text for path, text in found.items() if self.known["agreed"].get(path) != text}
 
-    def ready(self):
-        """Stops unless a story is being worked and nothing has changed since
-        the last step."""
+    def worked(self):
+        """Stops unless a story is being worked, from the commit the last
+        step left."""
         if self.known is None:
             raise Stop("No story is being worked here. Begin one with mainline-cycle start.")
         if self.checkout.head() != self.known["head"]:
             raise Stop("There is a commit here that the cycle didn't make. Ask the developer what to do.")
+
+    def ready(self):
+        """Stops unless a story is being worked and nothing has changed since
+        the last step."""
+        self.worked()
         changed = self.checkout.between(self.known["tree"], self.checkout.snapshot())
         if changed:
             raise Stop("These changed since the last step, and no specialist changed them. Ask the developer what to "
@@ -333,11 +344,15 @@ class Story:
         self.checkout.stage(self.checkout.between(before, self.checkout.snapshot()))
         return passed, said
 
-    def specialist(self, job_file, note=None, lint=None):
+    def specialist(self, job_file, note=None, lint=None, linter=None):
         """Runs a specialist and stages what it changed. Its answer, and the
-        paths. A run that fails is taken back."""
+        paths. A run that fails is taken back. Given the repository's linter,
+        the launcher runs it inside the run, so the files Mainline is told
+        of are as the linter left them."""
         before = self.checkout.snapshot()
         words = [str(LAUNCHER), os.path.abspath(job_file)]
+        if linter:
+            words += ["--linter", linter]
         for flag, text in (([], note), (["--lint"], lint)):
             if text is not None:
                 (self.checkout.kept / "note.txt").write_text(text)
@@ -470,7 +485,7 @@ def red(story, args):
     elif story.known["step"] != "ready":
         story.checkout.put_back(story.known["base"])
         story.keep(step="ready")
-    answer, changed = story.specialist(args.job, lint=lint)
+    answer, changed = story.specialist(args.job, lint=lint, linter=story.known["lint"])
     if not changed:
         raise Stop(f"The tester wrote nothing. It said: {answer.get('said', '')}")
     passed, said = story.lint()
@@ -492,7 +507,42 @@ def red(story, args):
           "builder. If it's a typo or broken setup, run the tester again.")
 
 
+def built(story):
+    """The main agent built the scenario itself, as it does by default: the
+    linter and the suite run on what it changed since the tester's test
+    failed. The tests are still only the tester's."""
+    story.worked()
+    if story.known["step"] not in BUILDING:
+        raise Stop("No test is waiting to be built for. The tester goes first: mainline-cycle red.")
+    changed = story.checkout.between(story.known["tree"], story.checkout.snapshot())
+    theirs = story.testers_paths(changed)
+    if theirs:
+        raise Stop("Only the tester changes these, and they changed since its run. Put them back as it left them:\n"
+                   + "\n".join(f"  {path}" for path in theirs))
+    story.checkout.stage(changed)
+    story.keep(step="red")
+    passed, said = story.lint()
+    if not passed:
+        show(said[-SHOWN:])
+        story.keep()
+        raise Stop("The linter refuses that. Put it right, then run mainline-cycle green again.")
+    migrations = story.migrations()
+    if migrations:
+        story.keep(step="migration")
+        print(shown(story, migrations))
+        raise Stop("There is a migration, and nothing has run it yet. Show it to the developer. If they agree: "
+                   "mainline-cycle agree. If not, change it, then run mainline-cycle green again.")
+    passed, said = story.test(story.known["suite"], story.known["reports"])
+    if not passed:
+        story.keep(failure=said)
+        raise Stop("The suite still fails. Change the code, then run mainline-cycle green again.")
+    story.keep(step="passed", trailer=TRAILER)
+    print("The linter and the suite pass. Next: commit the scenario.")
+
+
 def green(story, args):
+    if args.job is None:
+        return built(story)
     story.ready()
     job = story.job(args.job, "builder")
     if story.known["step"] not in ("red", "migration"):
@@ -665,7 +715,11 @@ def hook(asked):
     if name.split("/")[0] != ".git" and story.checkout.ignores(name):
         return None
     tests, hidden = story.known["testers"]
-    who, step = ("tester", "red") if inside(name, tests) and not inside(name, hidden) else ("builder", "green")
+    testers = inside(name, tests) and not inside(name, hidden)
+    # By default the main agent builds, once the tester's test has failed.
+    if not testers and name.split("/")[0] != ".git" and story.known["step"] in BUILDING:
+        return None
+    who, step = ("tester", "red") if testers else ("builder", "green")
     return "deny", (f"{story.known['story']} is being worked through its specialists, so nothing else edits this "
                     f"checkout. {name} is the {who}'s to change: run mainline-cycle {step}.")
 
@@ -757,7 +811,7 @@ def main():
     step.add_argument("job")
     step.set_defaults(do=red)
     step = steps.add_parser("green")
-    step.add_argument("job")
+    step.add_argument("job", nargs="?", help="a builder's job, for a team with one; none when the main agent built")
     step.add_argument("--say", metavar="WORDS", help="what the developer wants the builder told")
     step.set_defaults(do=green)
     step = steps.add_parser("commit")

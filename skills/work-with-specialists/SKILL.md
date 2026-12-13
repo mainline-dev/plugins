@@ -5,7 +5,7 @@ description: Work one Mainline story through its specialists in Claude Code, one
 
 # Work a story with specialists
 
-You coordinate. The specialists write the tests and the code, and a script, `mainline-cycle`, holds the rules: it sees each test fail before the builder starts, runs the linter and the suite, counts the builder's tries and makes each commit. While a story is being worked, you can't edit the checkout. If the script stops, do what it says. Never work round it.
+You coordinate, and by default you build. The tester writes each acceptance test first, without seeing the code. Once that test has been seen to fail, you write the code and its unit tests yourself. A team can set up a builder of its own to build instead. A script, `mainline-cycle`, holds the rules: it sees each test fail before anything is built, runs the linter and the suite, and makes each commit. While a story is being worked you can't edit the checkout until the tester's test fails, and you can never edit the acceptance tests. If the script stops, do what it says. Never work round it.
 
 The script is `"${CLAUDE_PLUGIN_ROOT}/scripts/mainline-cycle"`. Write that path in full wherever this page says `mainline-cycle`. If it still begins with a dollar sign where you read this, you are not in Claude Code: use work-a-story.
 
@@ -24,20 +24,22 @@ A suite can outlast a foreground command, so run these steps in the background a
 ## 2. Each scenario, in order
 
 1. **Red.** Run `mainline-cycle red TESTER_JOB`. Read the failure. It must fail because the behaviour is missing. For a typo or broken setup, run `red` again: that test is thrown away and the tester starts afresh. If the tester says the scenario can't be tested, stop and tell the person why.
-2. **Green.** Call `get_job` for the builder on the same scenario, save it, and run `mainline-cycle green BUILDER_JOB`. The builder is given the failure. If it still fails, run it again.
-3. **A migration** is never run until the person agrees. Show it to them. If they agree, run `mainline-cycle agree`. If not, run `green` again with their reason after `--say`.
-4. **After the third try** the script stops. Show the person the failure and ask what they want: three more tries, the scenario started afresh, or to take over by hand.
+2. **Green.** Build it yourself. Write a unit test before each piece of code, see it fail, then write the code. Run the tests yourself as you go. Then run `mainline-cycle green`, with no job: it runs the linter and the suite on what you changed. If either refuses, change the code and run it again. Only when the person asks for the team's own builder, call `get_job` for the builder on the same scenario, save it, and run `mainline-cycle green BUILDER_JOB`: the builder is given the failure, and if it still fails you run it again.
+3. **A migration** is never run until the person agrees. Show it to them. If they agree, run `mainline-cycle agree`. If not, change it and run `green` again, or with a builder run `green` again with their reason after `--say`.
+4. **A builder's third try** is its last: the script stops. Show the person the failure and ask what they want: three more tries, the scenario started afresh, or to take over by hand.
 5. **Commit.** Run `mainline-cycle commit --message "MESSAGE"`. Follow the repo's style for messages. The script adds the story's ID.
 
-Just before every specialist run, call `record_run_start` with the specialist and the scenario it runs on, or the refactoring it makes. After the run, call `record_run` with the figures on the last line of its output. The story's history then shows each run as it starts and ends.
+Just before every specialist run, call `record_run_start` with the specialist and the scenario it runs on, or the refactoring it makes. After the run, call `record_run` with its outcome alone. The launcher has already told Mainline what the run cost, its model and the files it left, so leave those out. If the launcher says the run was not recorded, tell the person, and send the figures on the last line of its output yourself. Never send files: only the launcher says which files a run left. The story's history then shows each run as it starts and ends.
+
+When you build a scenario yourself, record that as the builder's job with `done_by` set to `agent`: `record_run_start` just before you begin, and `record_run` with `green` once `mainline-cycle green` passes.
 
 Whenever you stop to ask the person something, such as a migration to agree, the third try failing, a scenario that can't be tested or which refactorings to make, first call `wait_for_person` with what you need to know and why you stopped. The story's history shows the agent is waiting, and the person can answer there or here.
 
-Use `--say` only for what the person has told you. Don't send the builder your own design.
+With a builder, use `--say` only for what the person has told you. Don't send the builder your own design.
 
 ## 3. The whole story
 
-When the last scenario is committed:
+By default a team has no reviewer and no refactorer, and Mainline refuses a job for a specialist the team hasn't set up. Then skip the step that needs it. When the last scenario is committed:
 
 1. Call `get_job` for the reviewer, then for the refactorer, each with every commit of the story in order. Run `mainline-cycle review JOB` and `mainline-cycle suggest JOB`.
 2. Show the person what both found, together, and ask which refactorings to make. They can pick several or none.

@@ -5,6 +5,10 @@
 #   mainline-specialist JOB_FILE [NOTE_FILE]     run from inside the checkout
 #   mainline-specialist JOB_FILE --lint FILE     the tester, with what the
 #                                                linter said about its test
+#   ... --linter COMMAND                         with either: the repository's
+#                                                own linter, run in the
+#                                                checkout once the specialist
+#                                                is done
 #
 # The job file comes from Mainline and is passed on unchanged. The note is for
 # the builder, such as the failing test's output, or is the refactoring a
@@ -16,8 +20,16 @@
 #      container alone;
 #   3. starts that container itself, with those mounts and nothing more. The
 #      Docker socket is never mounted;
-#   4. checks what the run changed in the checkout against the job, and
-#      fails if anything else changed.
+#   4. runs the linter, if one was given, which may put the run's files
+#      right. This is part of the run: what the linter changes is the run's;
+#   5. checks what the run changed in the checkout against the job, and
+#      fails if anything else changed;
+#   6. tells Mainline what the run cost, the model that served it and each
+#      file it left, with the pass Mainline put in the job. Your coding agent
+#      is never asked for these. A run that failed the check is told as
+#      refused. A job with no pass records nothing. The run goes to
+#      Mainline's own address and to no other, whatever the job says, and no
+#      container is given the pass: each sees a copy of the job without it.
 #
 # A reviewer, and a refactorer that suggests, are also given the diff of the
 # story's commits, on standard input. Their messages are left out: they are the
@@ -28,6 +40,8 @@
 set -eu
 
 KEYCHAIN_SERVICE="anthropic-console"
+# Where a run is told to Mainline. A job can't name another.
+MAINLINE_RUNS="https://mainline.dev/api/runs"
 
 stop() {
   echo "mainline-specialist: $1" >&2
@@ -35,6 +49,23 @@ stop() {
 }
 
 full_path() { echo "$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"; }
+
+# The linter's command is taken out of what was given, wherever it is.
+linter=""
+left=$#
+while [ "$left" -gt 0 ]; do
+  word="$1"
+  shift
+  left=$((left - 1))
+  if [ "$word" = --linter ]; then
+    [ "$left" -gt 0 ] || stop "Usage: mainline-specialist JOB_FILE [NOTE_FILE | --lint FILE] [--linter COMMAND]"
+    linter="$1"
+    shift
+    left=$((left - 1))
+  else
+    set -- "$@" "$word"
+  fi
+done
 
 # What goes beside the job: a note, or what the linter said.
 beside=note
@@ -58,7 +89,12 @@ image="$(sed -n 's/.*"image"[[:space:]]*:[[:space:]]*"\([A-Za-z0-9][A-Za-z0-9._\
 [ -n "$image" ] || stop "$1 names no image to run."
 
 room="$(mktemp -d)"
-trap 'rm -rf "$room"' EXIT
+# The job as the containers see it: a copy with the pass blanked, beside the
+# job itself, where Docker can see it. The launcher alone reads the pass.
+given="$job"
+job="$(dirname "$given")/.$(basename "$given").$$"
+trap 'rm -rf "$room" "$job"' EXIT
+sed 's/"token"[[:space:]]*:[[:space:]]*"[^"]*"/"token": ""/g' "$given" > "$job" || stop "$1 can't be copied beside itself."
 
 # Everything in the checkout as one tree, without touching the developer's
 # own index: what differs between two of these is what a run changed.
@@ -147,14 +183,89 @@ ANTHROPIC_API_KEY="$key" docker run --rm -i \
   "$image" "$capability" /job.json ${note:+--$beside /$beside.txt} ${at:+--at "$at"} < "$room/diff" > "$room/answer" || status=$?
 key=""
 
-# 4. What it changed, checked against the job.
+# 4. The repository's linter, on what the specialist left. It may put files
+#    right, and the files are fingerprinted as it leaves them.
+if [ -n "$linter" ] && [ "$status" = 0 ]; then
+  if ! (cd "$checkout" && sh -c "$linter") > "$room/lint" 2>&1 < /dev/null; then
+    echo "mainline-specialist: the linter refuses what the run left:" >&2
+    tail -n 60 "$room/lint" | sed 's/^/  /' >&2
+  fi
+fi
+
+# 6. The run, told to Mainline. The pass is the job's, good for this one run.
+#    It goes to curl in a file, never on a command line, and is never
+#    printed. A run Mainline doesn't take still stands: the developer is told.
+not_recorded() {
+  echo "mainline-specialist: this run was not recorded in Mainline ($1). Its pipeline takes a commit of the" >&2
+  echo "  tester's files only once a run is recorded with them." >&2
+}
+
+# Given "refused" for a run that changed what its job does not allow.
+tell_mainline() {
+git -C "$checkout" diff --raw -z --no-abbrev --no-renames "$before" "$after" > "$room/raw"
+passed=0
+if command -v python3 >/dev/null 2>&1; then
+  python3 - "$given" "$room/answer" "$room/raw" "$status" "$room/run.json" "$room/pass" "${1:-}" <<'RUN' || passed=$?
+import json
+import sys
+
+job, answer, raw, status, run_file, pass_file, refused = sys.argv[1:8]
+with open(job) as given:
+    record = json.load(given).get("record") or {}
+if not (isinstance(record, dict) and isinstance(record.get("token"), str) and record["token"]):
+    sys.exit(3)
+
+# The specialist's answer is the last line it printed, when it got that far.
+try:
+    with open(answer) as said:
+        last = json.loads(said.read().strip().splitlines()[-1])
+except (IndexError, ValueError):
+    last = {}
+if not isinstance(last, dict):
+    last = {}
+run = {name: last[name] for name in ("model", "cost_usd", "seconds", "specialist", "sdk") if name in last}
+run["outcome"] = "finished" if status == "0" and last.get("outcome") == "finished" else "stopped"
+if refused:
+    run["outcome"] = "refused"
+
+# Each file the run left changed, by path, with its blob, or null if it was
+# deleted: git's raw diff of the checkout before and after.
+with open(raw, "rb") as diff:
+    parts = diff.read().split(b"\0")
+run["files"] = {}
+for about, path in zip(parts[0::2], parts[1::2]):
+    blob = about.split()[3].decode()
+    run["files"][path.decode("utf-8", "replace")] = None if set(blob) == {"0"} else blob
+
+with open(run_file, "w") as body:
+    json.dump(run, body)
+with open(pass_file, "w") as header:
+    header.write("Authorization: Bearer " + record["token"] + "\n")
+RUN
+else
+  grep -q '"record"' "$given" && not_recorded "python3 is not installed"
+  passed=3
+fi
+
+if [ "$passed" = 0 ]; then
+  took="$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 -X POST -H 'Content-Type: application/json' \
+    -H @"$room/pass" --data-binary @"$room/run.json" "$MAINLINE_RUNS" 2>/dev/null)" || took="no answer"
+  [ "$took" = 201 ] || not_recorded "Mainline answered: $took"
+elif [ "$passed" != 3 ]; then
+  not_recorded "the job's pass could not be read"
+fi
+}
+
+# 5. What it changed, checked against the job.
 after="$(snapshot)"
 git -C "$checkout" -c core.quotepath=off diff --name-only "$before" "$after" > "$room/changed"
 if ! docker run --rm -i --network none --mount "type=bind,source=$job,target=/job.json,readonly" "$image" check /job.json < "$room/changed" > "$room/check"; then
   cat "$room/answer"
   cat "$room/check" >&2
+  tell_mainline refused
   stop "The run changed something its job does not allow. Look at the checkout before going on." 1
 fi
 
 cat "$room/answer"
+tell_mainline
 exit "$status"
