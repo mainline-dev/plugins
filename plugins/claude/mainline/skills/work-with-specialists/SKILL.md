@@ -28,6 +28,7 @@ A suite can outlast a foreground command, so run these steps in the background a
 3. **A migration** is never run until the person agrees. Show it to them. If they agree, run `mainline-cycle agree`. If not, change it and run `green` again, or with a builder run `green` again with their reason after `--say`.
 4. **A builder's third try** is its last: the script stops. Show the person the failure and ask what they want: three more tries, the scenario started afresh, or to take over by hand.
 5. **Commit.** Run `mainline-cycle commit --message "MESSAGE"`. Follow the repo's style for messages. The script adds the story's ID.
+6. **Push** the way the team's play says. Mainline sends the team's play with the story, under `plays` in what `get_story` and `start_story` return. Follow its `instructions` for when to push and what to do when trunk goes red. Call `get_story` again just before each push and follow the play as it is then: a team can change a setting while you work. If the person tells you otherwise, do as they say. If the answer carries no play, do not push unless the person has told you to.
 
 Just before every specialist run, call `record_run_start` with the specialist and the scenario it runs on, or the refactoring it makes. After the run, call `record_run` with its outcome alone. The launcher has already told Mainline what the run cost, its model and the files it left, so leave those out. If the launcher says the run was not recorded, tell the person, and send the figures on the last line of its output yourself. Never send files: only the launcher says which files a run left. The story's history then shows each run as it starts and ends.
 
@@ -44,7 +45,7 @@ By default a team has no reviewer and no refactorer, and Mainline refuses a job 
 1. Call `get_job` for the reviewer, then for the refactorer, each with every commit of the story in order. Run `mainline-cycle review JOB` and `mainline-cycle suggest JOB`.
 2. Show the person what both found, together, and ask which refactorings to make. They can pick several or none.
 3. For each one picked, call `get_job` for the refactorer with the step `do`, run `mainline-cycle tidy JOB NUMBER`, then commit it on its own.
-4. Once the commits are pushed, record the heads-ups with `record_heads_ups` and the refactorings not picked with `record_refactorings_for_later`. Push only if the person has told you to.
+4. Once the commits are pushed, record the heads-ups with `record_heads_ups` and the refactorings not picked with `record_refactorings_for_later`. Push them as the team's play says, as in part 2.
 
 ## 4. Finish
 

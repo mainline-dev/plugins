@@ -47,7 +47,8 @@ Writing the test is the tester's job in the story's cycle, and passing it is the
 - Commit when each scenario passes, and more often if it helps, as long as every commit leaves the whole suite passing.
 - Put the story's short ID in square brackets in every commit message, for example `[ABC12345] Show the delivery date on the order summary`.
 - Integrate the way the team does: follow the branching, rebasing and review conventions you can see in the repository and its contributing notes. If they are unclear, ask.
-- Do not push or deploy unless the person has told you to.
+- Push the way the team's play says. Mainline sends the team's play with the story, under `plays` in what `get_story` and `start_story` return. Follow its `instructions` for when to push and what to do when trunk goes red. Call `get_story` again just before each push and follow the play as it is then: a team can change a setting while you work. If the person tells you otherwise, do as they say. If the answer carries no play, do not push unless the person has told you to.
+- Do not deploy unless the person has told you to.
 
 ## 6. Keep unfinished work hidden
 

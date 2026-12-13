@@ -48,4 +48,4 @@ The plugin contains five skills, one hook, two scripts and the address of one se
 
 Story IDs are the 8-character short IDs on each story card.
 
-The plugin never marks a scenario done or a story released, and never pushes or deploys unless you say so. Docs: https://mainline.dev/docs. MIT licence.
+The plugin never marks a scenario done or a story released, pushes only as your team's play in Mainline says, and never deploys unless you say so. Docs: https://mainline.dev/docs. MIT licence.
