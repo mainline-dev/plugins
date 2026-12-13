@@ -239,8 +239,12 @@ class Checkout:
         return found.stdout.strip() or None
 
     def stage(self, paths):
-        if paths:
-            self.git("add", "-A", "--", *paths)
+        """Stages each path as the checkout has it. A path gone from both the
+        checkout and the index, such as a file that came and went between
+        steps, has nothing to stage."""
+        there = [path for path in paths if os.path.lexists(self.root / path) or self.blob(path, staged=True)]
+        if there:
+            self.git("add", "-A", "--", *there)
 
     def put_back(self, tree):
         """Makes the checkout what it was at a snapshot. Only paths changed

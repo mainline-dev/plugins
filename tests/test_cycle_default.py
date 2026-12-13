@@ -115,6 +115,19 @@ class ByDefaultTheMainAgentBuilds(unittest.TestCase):
         self.assertTrue(self.shop.said("engine/pay.txt"))
         self.assertEqual(self.shop.head(), head)
 
+    def test_a_stray_file_removed_after_green_is_left_out_of_the_commit(self):
+        self.shop.start(reports=True)
+        self.shop.scenario_is_red("cards")
+        self.shop.write("engine/pay.txt", "takes cash and cards\n")
+        self.shop.write("core", "a crash dump\n")
+        self.assertEqual(self.shop.built(), 0, self.shop.output)
+        self.shop.git("rm", "--cached", "-q", "core")
+        (self.shop.checkout / "core").unlink()
+
+        self.assertEqual(self.shop.built(), 0, self.shop.output)
+        self.assertEqual(self.shop.commit(), 0, self.shop.output)
+        self.assertNotIn("core", self.shop.git("log", "--name-only", "--format=", f"{self.shop.first}..HEAD").split())
+
     def test_a_migration_the_main_agent_wrote_waits_for_the_developer(self):
         self.shop.start(reports=True, migrations=["engine/migrations"])
         self.shop.scenario_is_red("cards")
