@@ -1,0 +1,26 @@
+---
+name: check-machine
+description: Check this machine has what the team's coding agents need, Docker for now, and send the results to Mainline, so setup's "Your machine" step shows them. Use when the person asks to check their machine, run the machine check, or finish the "Your machine" step of Mainline's setup. Do not use to check a repo; that is the "Your repo" step.
+---
+
+# Check this machine
+
+Mainline's setup has a "Your machine" step. It is done once every check has passed on the person's own machine, and only they see their results. The check runs as a script, so what it found reaches Mainline as it found it.
+
+The script is `"${CLAUDE_PLUGIN_ROOT}/scripts/mainline-machine-check"`. If that path still begins with a dollar sign where you read this, you are not in Claude Code: tell the person the machine check runs only there, and stop.
+
+## 1. Get the pass
+
+- Call `get_machine_check`. Give `team_id` when the person is on several teams: ask them which, if they haven't said.
+- If the tool is not available, or Mainline says the sign-in needs write access, stop. Tell the person the check needs write access: someone on the team allows coding agents to write in the team's settings in Mainline, then the person signs in to the Mainline server again and ticks write access.
+
+## 2. Run the check
+
+- Save the answer unchanged to a file outside the project, then run the script with that file. Never put the pass on a command line, and never print it.
+- The pass lasts an hour. If the script says it has run out, get a new one and run the check again.
+
+## 3. Report, then stop
+
+- Give each check as the script printed it. For a failed one, give what's wrong and how to fix it, word for word.
+- If every check passed, say setup's "Your machine" step is done. Otherwise say to fix what failed, then ask for the check again.
+- Delete the file holding the pass. Change nothing else.
