@@ -4,6 +4,7 @@ get_machine_check gave. A fake docker on PATH stands in for the real one,
 and a stand-in for Mainline answers what a test tells it to."""
 
 import contextlib
+import http.server
 import importlib.machinery
 import importlib.util
 import io
@@ -12,6 +13,7 @@ import os
 import pathlib
 import stat
 import tempfile
+import threading
 import unittest
 
 SCRIPT = pathlib.Path(__file__).resolve().parent.parent / "bin" / "mainline-machine-check"
@@ -151,6 +153,36 @@ class SendingToMainline(unittest.TestCase):
         self.assertEqual(3, code)
         self.assertEqual([], self.machine.sent)
         self.assertIn("could not be read", said)
+
+
+class OverTheWire(unittest.TestCase):
+    """The real send, to a server on this machine."""
+
+    def setUp(self):
+        self.heard = heard = []
+
+        class Mainline(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                body = self.rfile.read(int(self.headers["Content-Length"]))
+                heard.append({"headers": dict(self.headers), "body": json.loads(body)})
+                self.send_response(201)
+                self.end_headers()
+                self.wfile.write(b'{"checks": "recorded"}')
+
+            def log_message(self, *_):
+                pass
+
+        self.server = http.server.HTTPServer(("127.0.0.1", 0), Mainline)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.addCleanup(self.server.server_close)
+        self.addCleanup(self.server.shutdown)
+
+    def test_says_who_it_is_since_cloudflare_refuses_pythons_own_name(self):
+        status, said = load().send("http://127.0.0.1:%d/" % self.server.server_port, "the-pass", '{"checks": []}')
+
+        self.assertEqual((201, {"checks": "recorded"}), (status, said))
+        self.assertEqual("mainline-machine-check", self.heard[0]["headers"]["User-Agent"])
+        self.assertEqual("Bearer the-pass", self.heard[0]["headers"]["Authorization"])
 
 
 if __name__ == "__main__":

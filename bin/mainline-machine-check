@@ -42,9 +42,12 @@ def check_docker():
 
 
 def send(url, token, body):
-    """Mainline's answer to what was sent: its status and what it said."""
+    """Mainline's answer to what was sent: its status and what it said. The
+    script gives its own name, since Cloudflare, in front of Mainline,
+    refuses the one Python gives."""
     request = urllib.request.Request(url, data=body.encode(), method="POST",
                                      headers={"Content-Type": "application/json",
+                                              "User-Agent": "mainline-machine-check",
                                               "Authorization": "Bearer " + token})
     try:
         with urllib.request.urlopen(request, timeout=30) as answer:
