@@ -26,7 +26,8 @@ them depends on what the main agent is told.
       from the failure. Run it again if the linter or the suite still refuses
       what it wrote. After the third try it stops
   mainline-cycle commit --message MESSAGE
-      commit the scenario, once both pass
+      commit the scenario, once both pass. The commit says which coding agent
+      did the work: claude-code, unless MAINLINE_AGENT names another
   mainline-cycle review REVIEWER_JOB
   mainline-cycle suggest REFACTORER_JOB
       once every scenario is committed, run the reviewer, and the refactorer
@@ -84,7 +85,7 @@ MOST_FAILURES = 20  # told in full, and the rest by name
 MOST_LINES = 40  # of any one failure
 TRIES = 3  # the builder's, on one scenario
 BUILDING = ("red", "migration", "passed")  # the steps in which the main agent may change the code
-TRAILER = "Mainline-Agent: claude-code"
+AGENT = "claude-code"  # whose plugin this comes with, unless MAINLINE_AGENT names another
 TESTERS_RUN = re.compile(r"^Mainline-Tester-Run: (\S+)\s*$", re.MULTILINE)
 # Git's hooks. While a story is worked, git runs the cycle's own copy of each,
 # which checks the commit's message and then runs the repo's own hook.
@@ -483,9 +484,19 @@ def commit_check(message_file):
     return True
 
 
+def agents_line():
+    """The line each commit has, saying which coding agent did the work."""
+    agent = os.environ.get("MAINLINE_AGENT", AGENT)
+    if not re.fullmatch(r"[a-z0-9-]+", agent):
+        raise Stop("MAINLINE_AGENT names the coding agent in each commit, in small letters, digits and dashes, such as "
+                   "codex.")
+    return f"Mainline-Agent: {agent}"
+
+
 def start(story, args):
     if story.known:
         raise Stop(f"{story.known['story']} is already being worked here.")
+    agents_line()
     job = story.job(args.job, "tester")
     name = job["story"]["short_id"]
     if story.checkout.git("status", "--porcelain", "--untracked-files=no").strip():
@@ -586,7 +597,7 @@ def built(story):
     if hidden:
         story.keep(failure=[HIDDEN, *hidden])
         raise Stop("\n".join([HIDDEN, *hidden, "Put right what the suite runs, then run mainline-cycle green again."]))
-    story.keep(step="passed", trailer=TRAILER)
+    story.keep(step="passed", trailer=agents_line())
     print("The linter and the suite pass. Next: commit the scenario.")
 
 
@@ -630,7 +641,7 @@ def run_suite(story):
     hidden = story.hidden()
     if hidden:
         still_red(story, "\n".join([HIDDEN, *hidden]), [HIDDEN, *hidden])
-    story.keep(step="passed", trailer=TRAILER)
+    story.keep(step="passed", trailer=agents_line())
     print("The linter and the suite pass. Next: commit the scenario.")
 
 
@@ -681,7 +692,7 @@ def commit(story, args):
     left = story.run_left(story.known["run"]) if story.known.get("run") else None
     if left:
         story.checkout.git("commit", "-q", "-m", f"[{story.known['story']}] test for {args.message}", "-m",
-                           f"{TRAILER}\nMainline-Tester-Run: {story.known['run']}", "--", *left)
+                           f"{agents_line()}\nMainline-Tester-Run: {story.known['run']}", "--", *left)
     story.checkout.git("commit", "-q", "-m", f"[{story.known['story']}] {args.message}", *trailer)
     story.keep(run=None)
     story.committed()

@@ -112,6 +112,7 @@ class Shop:
         self.first = self.head()
         self.turns = 0
         self.code, self.output = None, ""
+        self.surroundings = {name: value for name, value in os.environ.items() if name != "MAINLINE_AGENT"}
 
     def close(self):
         shutil.rmtree(self.room)
@@ -216,12 +217,16 @@ sys.exit(bad)
     def builder_will_write(self, path, text):
         self._will("builder", f"mkdir -p $(dirname {path}); cat > {path} <<'TEXT'\n{text}\nTEXT")
 
+    def main_agent_is(self, name):
+        """The agent that runs the cycle, as its settings name it."""
+        self.surroundings["MAINLINE_AGENT"] = name
+
     # What the main agent runs.
 
     def _run(self, *arguments, inside="."):
         ran = subprocess.run([sys.executable, str(self.room / "bin" / "mainline-cycle"), *arguments], check=False,
                              cwd=self.checkout / inside, capture_output=True, text=True, stdin=subprocess.DEVNULL,
-                             env={**os.environ, "ROOM": str(self.room)})
+                             env={**self.surroundings, "ROOM": str(self.room)})
         self.code, self.output = ran.returncode, ran.stdout + ran.stderr
         return self.code
 
