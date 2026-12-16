@@ -34,6 +34,8 @@ Just before every specialist run, call `record_run_start` with the specialist an
 
 When you build a scenario yourself, record that as the builder's job with `done_by` set to `agent`: `record_run_start` just before you begin, and `record_run` with `green` once `mainline-cycle green` passes.
 
+When something goes wrong, call `leave_note` with what kind of thing it was and why, then carry on. That means a tester's test that failed for the wrong reason, a suite or pipeline your change broke, a specialist's run that was stopped, or a question the person had to answer. Use the same words for the same kind of thing. Leave a note each time it happens, even if it has happened before, so the team can see what keeps happening. Write about the work, and name no person. If the tool is not available, carry on without it.
+
 Whenever you stop to ask the person something, such as a migration to agree, the third try failing, a scenario that can't be tested or which refactorings to make, first call `wait_for_person` with what you need to know and why you stopped. The story's history shows the agent is waiting, and the person can answer there or here.
 
 With a builder, use `--say` only for what the person has told you. Don't send the builder your own design.

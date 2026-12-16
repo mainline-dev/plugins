@@ -37,6 +37,8 @@ Then move on to the next scenario. Tidy the code only while the suite is passing
 
 Writing the test is the tester's job in the story's cycle, and passing it is the builder's. You do both yourself, so record them the same way a specialist's runs are recorded, with `done_by` set to `agent`. Just before step 1, call `record_run_start` for the tester on this scenario, and once the test fails for the right reason, call `record_run` with the outcome `fails_as_it_should`. Just before step 3, call `record_run_start` for the builder on this scenario, and once the whole suite passes, call `record_run` with the outcome `green`. If those tools are not available, carry on without them.
 
+When something goes wrong, call `leave_note` with what kind of thing it was and why, then carry on. That means a test that failed for the wrong reason, a suite or pipeline your change broke, or a question the person had to answer. Use the same words for the same kind of thing. Leave a note each time it happens, even if it has happened before, so the team can see what keeps happening. Write about the work, and name no person. If the tool is not available, carry on without it.
+
 ## 4. Protect existing tests
 
 - Never weaken, skip, disable or delete an existing test to get a pass.
