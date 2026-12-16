@@ -62,6 +62,28 @@ class GreenReadsTheSuitesReport(unittest.TestCase):
         self.assertNotEqual(self.shop.commit(), 0)
 
 
+class TheReportsCanBeAFolder(unittest.TestCase):
+    def setUp(self):
+        self.shop = Shop()
+        self.addCleanup(self.shop.close)
+        self.shop.suite_is_loud("junit")
+        self.shop.start(reports="folder")
+        self.shop.scenario_is_red("cards")
+
+    def test_the_reports_in_it_show_the_testers_test_passed(self):
+        self.shop.write("engine/pay.txt", "takes cash and cards\n")
+
+        self.assertEqual(self.shop.built(), 0, self.shop.output)
+        self.assertEqual(self.shop.commit(), 0, self.shop.output)
+
+    def test_the_last_runs_reports_in_it_are_never_read(self):
+        self.shop.write("engine/pay.txt", "takes cash and cards\n")
+        self.shop.suite_stops_reporting()
+
+        self.assertNotEqual(self.shop.built(), 0)
+        self.assertTrue(self.shop.said("Till cards"))
+
+
 class WithNoReportOfTheFailingTest(unittest.TestCase):
     def setUp(self):
         self.shop = Shop()

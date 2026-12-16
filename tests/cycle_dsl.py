@@ -231,9 +231,11 @@ sys.exit(bad)
         return self.code
 
     def start(self, story="ABC12345", suite="./suite", lint=None, migrations=(), reports=False):
-        """Begins the story, from the tester's job on its first scenario."""
+        """Begins the story, from the tester's job on its first scenario. The
+        reports are the files the suite writes, or only the folder they go in."""
         more = [] if lint is None else ["--lint", lint]
-        more += ["--reports", str(self.room / "reports" / "*.xml")] if reports else []
+        where = {"files": self.room / "reports" / "*.xml", "folder": self.room / "reports"}
+        more += ["--reports", str(where["files" if reports is True else reports])] if reports else []
         for path in migrations:
             more += ["--migrations", path]
         return self._run("start", self._scenario_job("tester", "Pay by card", story), "--suite", suite, *more)

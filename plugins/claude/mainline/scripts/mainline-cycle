@@ -8,8 +8,8 @@ them depends on what the main agent is told.
       begin the story that job is for, from a commit the linter and the whole
       suite pass on. Both are the repository's usual commands, run as they
       are. The linter may correct files. What failed is read from the JUnit
-      reports the suite writes, such as 'tmp/junit/*.xml', or from minitest's
-      own summary
+      reports the suite writes, such as 'tmp/junit/*.xml' or the folder they
+      go in, or from minitest's own summary
   mainline-cycle red TESTER_JOB
       run the tester on one scenario, and see its test fail. Run it again to
       throw that test away and have another written
@@ -139,8 +139,13 @@ def in_summary(said):
 
 
 def written(paths):
-    """Each report there, and when it was last written."""
-    return {path: os.stat(path).st_mtime_ns for path in sorted(glob.glob(paths, recursive=True))}
+    """Each report there, and when it was last written. A folder there stands
+    for every .xml file in it."""
+    found = []
+    for path in glob.glob(paths, recursive=True):
+        inside = glob.glob(os.path.join(glob.escape(path), "**", "*.xml"), recursive=True)
+        found += inside if os.path.isdir(path) else [path]
+    return {path: os.stat(path).st_mtime_ns for path in sorted(found)}
 
 
 def in_reports(paths):
@@ -866,7 +871,7 @@ def main():
     step = steps.add_parser("start")
     step.add_argument("job")
     step.add_argument("--suite", required=True, help="the command that runs the whole suite")
-    step.add_argument("--reports", metavar="PATHS", help="the JUnit reports the suite writes, such as 'tmp/junit/*.xml'")
+    step.add_argument("--reports", metavar="PATHS", help="the JUnit reports the suite writes, such as 'tmp/junit/*.xml', or the folder they go in")
     step.add_argument("--lint", help="the command that lints the repository, correcting what it can")
     step.add_argument("--migrations", action="append", default=[], metavar="PATH",
                       help="where migrations are: the developer sees each one before it runs")
