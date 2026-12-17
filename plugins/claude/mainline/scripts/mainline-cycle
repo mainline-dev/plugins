@@ -97,7 +97,7 @@ GIT_HOOKS = ("applypatch-msg", "pre-applypatch", "post-applypatch", "pre-commit"
 MOST_KEPT = 500  # characters of a shell command, in what is written down of the main agent's calls
 EDITS = ("Edit", "Write", "MultiEdit", "NotebookEdit")
 MOST_SHOWN = 4000  # characters of a migration in the question to the developer
-THEIRS = re.compile(r"mainline-cycle['\"]?\s+(start|agree|again|drop|stop)\b")
+THEIRS = re.compile(r"mainline-cycle['\"]?\s+(start|agree|again|drop|stop|wrong)\b")
 
 # How minitest lists what failed, after its tests and before it counts them.
 MINITEST = re.compile(r"^ +\d+\) (?:Failure|Error):$")
@@ -723,6 +723,17 @@ def again(story, args):
     print("The builder has three more tries.")
 
 
+def wrong(story, args):
+    """The developer's answer to a conflict: which is wrong."""
+    story.ready()
+    if story.known["step"] != "conflict":
+        raise Stop("No older acceptance test is waiting for an answer.")
+    both = "The developer says the older test and the scenario are both right. Change the code so that both pass."
+    story.keep(step="red", failure=[*story.known["failure"], "", both])
+    left = TRIES - story.known["tries"]
+    print(f"The build is wrong. Build it again: a builder is given the failure, with {left} tries left.")
+
+
 def drop(story, args):
     story.ready()
     story.checkout.put_back(story.known["base"])
@@ -887,6 +898,10 @@ def question(step, asked, command):
             text = shown(story, story.migrations())
         cut = "\n\nThere is more. Read the whole file before you agree." if len(text) > MOST_SHOWN else ""
         return f"Run this migration, with the suite?\n{text[:MOST_SHOWN]}{cut}"
+    if step == "wrong":
+        which = re.search(r"\bwrong\s+(\w+)", command)
+        return {"build": "Say the older acceptance test and the scenario are both right, so the build must change?"
+                }.get(which.group(1) if which else "", f"Answer the conflict with an older acceptance test?\n\n{command}")
     return {"again": "Give the builder three more tries on this scenario? Each one is a paid run.",
             "drop": "Throw away everything since the last commit?",
             "stop": "Stop working this story through its specialists? The main agent can then edit the checkout."}[step]
@@ -943,6 +958,9 @@ def main():
         step.set_defaults(do=do)
     steps.add_parser("hook")
     steps.add_parser("commit-check").add_argument("message_file")
+    step = steps.add_parser("wrong", help="the developer's answer to a conflict with an older acceptance test")
+    step.add_argument("which", choices=("build",), help="build: the older test and the scenario are both right")
+    step.set_defaults(do=wrong)
     for name, do in (("agree", agree), ("again", again), ("drop", drop), ("stop", stop)):
         steps.add_parser(name).set_defaults(do=do)
     args = parser.parse_args()

@@ -332,6 +332,11 @@ sys.exit(bad)
         """The developer gives the builder three more tries."""
         return self._run("again")
 
+    def says_wrong(self, which):
+        """The developer's answer to a conflict: which of the older test, the
+        scenario and the build is wrong."""
+        return self._run("wrong", which)
+
     def drop(self):
         """The developer throws the scenario's work away."""
         return self._run("drop")
