@@ -112,10 +112,41 @@ STUCK = """The builder has had three tries, and nothing is committed. Ask the de
   take over by hand from here: mainline-cycle stop"""
 
 
-NO_REPORT = """No report of the suite named the test that failed, so nothing can show later that it ran and passed. The
-main agent's own build can't be called green without that. To build it yourself, stop the cycle and start the story
-again with --reports PATHS, the JUnit reports the suite writes."""
 HIDDEN = "The suite passed, but its report doesn't show that the tester's test ran and passed:"
+
+
+def no_report(known):
+    """Why the main agent's own build can't be called green: no report named
+    the test that failed. Names the report path the story started with, and
+    where Mainline's repo setup can put it right."""
+    setup = known.get("setup")
+    where = f"Mainline's repo setup, at {setup}" if setup else "Mainline's repo setup"
+    if known.get("reports"):
+        return (f"The suite's report at {known['reports']} didn't name the test that failed, so nothing can show "
+                "later that it ran and passed, and the main agent's own build can't be called green without that. "
+                f"Check that the suite writes its JUnit report there each time it runs, or correct the path in {where}. "
+                "If the path changes, stop the cycle and start the story again with --reports and the new path.")
+    return ("The story was started with no report path, so nothing can show later that the tester's test ran and "
+            "passed, and the main agent's own build can't be called green without that. The path where the suite "
+            f"leaves its JUnit report is in {where}. Stop the cycle and start the story again with --reports and that path.")
+
+
+def not_run(known, hidden):
+    """What to say when the suite ran but the tester's test isn't in its
+    report: the suite command may not run the scenario tests folder."""
+    if not any(line.endswith(": not in the report") for line in hidden):
+        return []
+    folders = ", ".join((known.get("testers") or [[]])[0]) or "the scenario tests folder"
+    said = f"The suite ran, but its report doesn't list that test. Check that the suite command runs the tests in {folders}."
+    return [said]
+
+
+def setup_page(job):
+    """Mainline's page for setting up repos, on the Mainline that made the
+    job, or None when the job doesn't say which Mainline that is."""
+    url = (job.get("record") or {}).get("url") or ""
+    found = re.match(r"(https?://[^/]+)/", url)
+    return f"{found.group(1)}/settings/agent-repos" if found else None
 
 
 class Stop(Exception):
@@ -546,7 +577,7 @@ def start(story, args):
     passed, _ = story.test(args.suite, args.reports)
     if not passed:
         raise Stop("The suite fails before any work, so a new test's failure would mean nothing. Repair it first.")
-    story.keep(story=name, suite=args.suite, reports=args.reports, lint=args.lint,
+    story.keep(story=name, suite=args.suite, reports=args.reports, setup=setup_page(job), lint=args.lint,
                migrations=args.migrations, commits=[], suggested=[],
                testers=[job.get("may_edit", []), job.get("may_not_read", [])])
     hook_in(story.checkout)
@@ -591,7 +622,7 @@ def red(story, args):
                run=run, failing=failing, record=job.get("record"))
     print(f"Tester's run: {run}")
     if not failing:
-        print(NO_REPORT)
+        print(no_report(story.known))
     print("The suite fails with the new test. Check that it fails because the behaviour is missing. If so, next: the "
           "builder. If it's a typo or broken setup, run the tester again.")
 
@@ -606,7 +637,7 @@ def built(story):
     if story.known["step"] not in BUILDING:
         raise Stop("No test is waiting to be built for. The tester goes first: mainline-cycle red.")
     if not story.known.get("failing"):
-        raise Stop(NO_REPORT)
+        raise Stop(no_report(story.known))
     changed = story.checkout.between(story.known["tree"], story.checkout.snapshot())
     theirs = story.testers_paths(changed)
     if theirs:
@@ -632,8 +663,9 @@ def built(story):
         raise Stop("The suite still fails. Change the code, then run mainline-cycle green again.")
     hidden = story.hidden()
     if hidden:
-        story.keep(failure=[HIDDEN, *hidden])
-        raise Stop("\n".join([HIDDEN, *hidden, "Put right what the suite runs, then run mainline-cycle green again."]))
+        told = [HIDDEN, *hidden, *not_run(story.known, hidden)]
+        story.keep(failure=told)
+        raise Stop("\n".join([*told, "Put right what the suite runs, then run mainline-cycle green again."]))
     story.keep(step="passed", trailer=agents_line())
     print("The linter and the suite pass. Next: commit the scenario.")
 
@@ -679,7 +711,8 @@ def run_suite(story):
         still_red(story, "The suite still fails.", said)
     hidden = story.hidden()
     if hidden:
-        still_red(story, "\n".join([HIDDEN, *hidden]), [HIDDEN, *hidden])
+        told = [HIDDEN, *hidden, *not_run(story.known, hidden)]
+        still_red(story, "\n".join(told), told)
     story.keep(step="passed", trailer=agents_line())
     print("The linter and the suite pass. Next: commit the scenario.")
 
