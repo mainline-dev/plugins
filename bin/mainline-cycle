@@ -74,6 +74,7 @@ import pathlib
 import re
 import subprocess
 import sys
+import tempfile
 import time
 import uuid
 import xml.etree.ElementTree
@@ -97,6 +98,8 @@ GIT_HOOKS = ("applypatch-msg", "pre-applypatch", "post-applypatch", "pre-commit"
 MOST_KEPT = 500  # characters of a shell command, in what is written down of the main agent's calls
 EDITS = ("Edit", "Write", "MultiEdit", "NotebookEdit")
 MOST_SHOWN = 4000  # characters of a migration in the question to the developer
+# Where Mainline takes a run, as a job's pass names it. The pass goes nowhere else.
+MAINLINE_RUNS = ("https://mainline.dev/api/runs", "https://dev.mainline.dev/api/runs")
 THEIRS = re.compile(r"mainline-cycle['\"]?\s+(start|agree|again|drop|stop|wrong)\b")
 
 # How minitest lists what failed, after its tests and before it counts them.
@@ -185,7 +188,8 @@ def reported(paths):
 
 def failed_where(paths):
     """Each test that failed in those JUnit reports, by its name, with the
-    file the report says it is in, or None."""
+    file the report says it is in, or None, and its own name in its file,
+    without minitest's number."""
     where = {}
     for path in paths:
         try:
@@ -194,7 +198,8 @@ def failed_where(paths):
             continue
         for case in cases:
             if case.find("failure") is not None or case.find("error") is not None:
-                where[" ".join(filter(None, (case.get("classname"), case.get("name"))))] = case.get("file")
+                own = re.sub(r"\Atest_\d+_", "", case.get("name") or "")
+                where[" ".join(filter(None, (case.get("classname"), case.get("name"))))] = (case.get("file"), own)
     return where
 
 
@@ -394,7 +399,7 @@ class Story:
         """Each older acceptance test the suite's last run failed: a test in
         the tester's paths other than the ones its run left failing."""
         mine = set(self.known.get("failing") or [])
-        return [f"  {name} [{path}]" for name, path in sorted(self.failed.items())
+        return [[name, path, own] for name, (path, own) in sorted(self.failed.items())
                 if path and name not in mine and self.testers_paths([path])]
 
     def hidden(self):
@@ -583,7 +588,7 @@ def red(story, args):
                                                                          story.checkout.snapshot())))
     failing = sorted(name for name, ended in story.reported.items() if ended == "failed")
     story.keep(step="red", scenario=scenario, scenario_text=job["scenario"].get("text", scenario), failure=said,
-               run=run, failing=failing)
+               run=run, failing=failing, record=job.get("record"))
     print(f"Tester's run: {run}")
     if not failing:
         print(NO_REPORT)
@@ -693,7 +698,8 @@ def asked(story):
     """The older tests the change broke, beside the scenario, and the
     question for the developer."""
     scenario = story.known.get("scenario_text") or story.known["scenario"]
-    return "\n".join(["The change breaks an older acceptance test:", *story.known["broken"], "",
+    return "\n".join(["The change breaks an older acceptance test:",
+                       *(f"  {name} [{path}]" for name, path, _ in story.known["broken"]), "",
                        "It was built for this scenario:", "", *(f"  {line}" for line in scenario.splitlines()), "",
                        ("Show the developer both, and ask which is wrong: the older test is out of date, the "
                         "scenario is wrong, or the build is. Change nothing until they say.")])
@@ -728,10 +734,45 @@ def wrong(story, args):
     story.ready()
     if story.known["step"] != "conflict":
         raise Stop("No older acceptance test is waiting for an answer.")
+    if args.which == "scenario":
+        return wrong_scenario(story)
     both = "The developer says the older test and the scenario are both right. Change the code so that both pass."
     story.keep(step="red", failure=[*story.known["failure"], "", both])
     left = TRIES - story.known["tries"]
     print(f"The build is wrong. Build it again: a builder is given the failure, with {left} tries left.")
+
+
+def wrong_scenario(story):
+    """Tells Mainline the scenario is wrong, naming the tests it breaks, with
+    the pass from the tester's job, and drops the scenario's work only when
+    Mainline says to. The pass goes to curl in a file, never on a command
+    line, and only to Mainline's own address."""
+    record = story.known.get("record") or {}
+    runs = record.get("url")
+    if runs not in MAINLINE_RUNS or not isinstance(record.get("token"), str):
+        raise Stop("The tester's job has no pass for Mainline, so Mainline wasn't told and nothing was dropped. "
+                   "Tell the developer.")
+    tests = [f"{path}: {own}" for _, path, own in story.known["broken"]]
+    with tempfile.TemporaryDirectory() as room:
+        room = pathlib.Path(room)
+        (room / "pass").write_text(f"Authorization: Bearer {record['token']}\n")
+        (room / "body").write_text(json.dumps({"tests": tests}))
+        ran = subprocess.run(["curl", "-s", "-o", str(room / "answer"), "-w", "%{http_code}", "--max-time", "30",
+                              "-X", "POST", "-H", "Content-Type: application/json", "-H", f"@{room / 'pass'}",
+                              "--data-binary", f"@{room / 'body'}", runs.removesuffix("/runs") + "/wrong-scenarios"],
+                             check=False, capture_output=True, text=True)
+        try:
+            said = json.loads((room / "answer").read_text())
+        except (OSError, ValueError):
+            said = {}
+    if ran.returncode != 0 or not isinstance(said, dict) or said.get("work") != "drop":
+        answered = ran.stdout.strip() if ran.returncode == 0 else "no answer"
+        raise Stop(f"Mainline didn't take it ({answered}: {said.get('said', '') if isinstance(said, dict) else ''}), "
+                   "so nothing was dropped. Tell the developer.")
+    story.checkout.put_back(story.known["base"])
+    story.committed()
+    print(f"Mainline has it: agents skip \"{story.known['scenario']}\" until someone changes it in Mainline. "
+          "Its work is dropped. Next: the tester, on another scenario.")
 
 
 def drop(story, args):
@@ -900,8 +941,9 @@ def question(step, asked, command):
         return f"Run this migration, with the suite?\n{text[:MOST_SHOWN]}{cut}"
     if step == "wrong":
         which = re.search(r"\bwrong\s+(\w+)", command)
-        return {"build": "Say the older acceptance test and the scenario are both right, so the build must change?"
-                }.get(which.group(1) if which else "", f"Answer the conflict with an older acceptance test?\n\n{command}")
+        return {"build": "Say the older acceptance test and the scenario are both right, so the build must change?",
+                "scenario": "Say the older acceptance test is right and the scenario isn't? Mainline is told, "
+                            "agents skip the scenario until it changes, and its work is dropped."}.get(which.group(1) if which else "", f"Answer the conflict with an older acceptance test?\n\n{command}")
     return {"again": "Give the builder three more tries on this scenario? Each one is a paid run.",
             "drop": "Throw away everything since the last commit?",
             "stop": "Stop working this story through its specialists? The main agent can then edit the checkout."}[step]
@@ -959,7 +1001,9 @@ def main():
     steps.add_parser("hook")
     steps.add_parser("commit-check").add_argument("message_file")
     step = steps.add_parser("wrong", help="the developer's answer to a conflict with an older acceptance test")
-    step.add_argument("which", choices=("build",), help="build: the older test and the scenario are both right")
+    step.add_argument("which", choices=("build", "scenario"),
+                      help="build: the older test and the scenario are both right; scenario: the older test is "
+                           "right and the scenario isn't")
     step.set_defaults(do=wrong)
     for name, do in (("agree", agree), ("again", again), ("drop", drop), ("stop", stop)):
         steps.add_parser(name).set_defaults(do=do)

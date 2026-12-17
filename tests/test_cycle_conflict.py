@@ -96,5 +96,74 @@ class TheBuildIsWrong(unittest.TestCase):
         self.assertNotEqual(self.shop.says_wrong("build"), 0)
 
 
+
+class TheScenarioIsWrong(unittest.TestCase):
+    """The developer says the older test is right and the scenario isn't.
+    The cycle tells Mainline itself, and drops the work only once Mainline
+    has taken it."""
+
+    def setUp(self):
+        self.shop = Shop()
+        self.addCleanup(self.shop.close)
+        self.shop.suite_is_loud("junit")
+        self.shop.start(reports=True)
+        self.shop.scenario_is_red("cards")
+
+    def conflict(self):
+        self.shop.write("engine/pay.txt", "takes cards\n")
+        self.shop.built()
+
+    def test_mainline_is_told_naming_the_test_then_the_work_is_dropped(self):
+        self.conflict()
+        self.shop.mainline_will_answer(201, said="recorded", work="drop")
+
+        self.assertEqual(self.shop.says_wrong("scenario"), 0, self.shop.output)
+        sent = self.shop.sent_to_mainline()
+        self.assertEqual("https://mainline.dev/api/wrong-scenarios", sent["url"])
+        self.assertEqual({"tests": ["checks/cash.sh: cash"]}, sent["body"])
+        self.assertIn("Authorization: Bearer pass-for-one-run.signed", sent["headers"])
+        self.assertFalse(sent["pass_on_command_line"])
+        self.assertEqual("takes cash\n", self.shop.holds("engine/pay.txt"))
+        self.assertIsNone(self.shop.holds("checks/cards.sh"))
+        self.assertTrue(self.shop.said("skip"), self.shop.output)
+
+    def test_mainline_having_it_already_still_drops_the_work(self):
+        self.conflict()
+        self.shop.mainline_will_answer(409, said="used", work="drop")
+
+        self.assertEqual(self.shop.says_wrong("scenario"), 0, self.shop.output)
+        self.assertEqual("takes cash\n", self.shop.holds("engine/pay.txt"))
+
+    def test_nothing_is_dropped_when_mainline_refuses_it(self):
+        self.conflict()
+        self.shop.mainline_will_answer(409, said="not_worked", work="keep")
+
+        self.assertNotEqual(self.shop.says_wrong("scenario"), 0)
+        self.assertEqual("takes cards\n", self.shop.holds("engine/pay.txt"))
+        self.assertTrue(self.shop.said("409"), self.shop.output)
+        self.assertEqual(self.shop.says_wrong("build"), 0, self.shop.output)
+
+    def test_nothing_is_dropped_when_mainline_cant_be_reached(self):
+        self.conflict()
+        self.shop.mainline_is_not_there()
+
+        self.assertNotEqual(self.shop.says_wrong("scenario"), 0)
+        self.assertEqual("takes cards\n", self.shop.holds("engine/pay.txt"))
+
+    def test_nothing_is_sent_to_an_address_that_isnt_mainlines(self):
+        self.shop.job_records_elsewhere()
+        self.shop.scenario_is_red("cards")
+        self.conflict()
+        self.shop.mainline_will_answer(201, said="recorded", work="drop")
+
+        self.assertNotEqual(self.shop.says_wrong("scenario"), 0)
+        self.assertFalse(self.shop.sent_to_mainline()["sent"])
+        self.assertEqual("takes cards\n", self.shop.holds("engine/pay.txt"))
+
+    def test_only_the_developer_gives_the_answer(self):
+        self.assertEqual(self.shop.runs_in_the_shell("mainline-cycle wrong scenario"), "ask")
+        self.assertTrue(self.shop.said("scenario"), self.shop.output)
+
+
 if __name__ == "__main__":
     unittest.main()

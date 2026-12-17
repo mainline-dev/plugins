@@ -90,6 +90,28 @@ sys.exit(bool(failed))
 """
 
 
+# Notes what the cycle sent, and answers as Mainline would.
+CURL = """#!/bin/sh
+echo "$*" >> "$ROOM/curl.log"
+out=""
+before=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -H) case "$2" in @*) cat "${2#@}" >> "$ROOM/curl.headers" ;; *) echo "$2" >> "$ROOM/curl.headers" ;; esac; shift ;;
+    --data-binary) cat "${2#@}" > "$ROOM/curl.body"; shift ;;
+    -o) out="$2"; shift ;;
+    -w|--max-time|-X) shift ;;
+    -*) ;;
+    *) before="$1" ;;
+  esac
+  shift
+done
+echo "$before" > "$ROOM/curl.url"
+[ -n "$out" ] && echo 'SAID' > "$out"
+printf STATUS
+"""
+
+
 class Shop:
     """A developer's checkout, and a story worked in it."""
 
@@ -111,6 +133,7 @@ class Shop:
         self.git("commit", "-q", "-m", "start")
         self.first = self.head()
         self.turns = 0
+        self.elsewhere = False
         self.code, self.output = None, ""
         self.surroundings = {name: value for name, value in os.environ.items() if name != "MAINLINE_AGENT"}
 
@@ -226,7 +249,8 @@ sys.exit(bad)
     def _run(self, *arguments, inside="."):
         ran = subprocess.run([sys.executable, str(self.room / "bin" / "mainline-cycle"), *arguments], check=False,
                              cwd=self.checkout / inside, capture_output=True, text=True, stdin=subprocess.DEVNULL,
-                             env={**self.surroundings, "ROOM": str(self.room)})
+                             env={**self.surroundings, "ROOM": str(self.room),
+                                  "PATH": f"{self.room / 'bin'}:{self.surroundings.get('PATH', '')}"})
         self.code, self.output = ran.returncode, ran.stdout + ran.stderr
         return self.code
 
@@ -242,8 +266,11 @@ sys.exit(bad)
 
     def _job(self, capability, story, **parts):
         path = self.room / f"{capability}-job.json"
+        where = "https://elsewhere.example" if self.elsewhere else "https://mainline.dev"
+        record = {"url": f"{where}/api/runs", "token": "pass-for-one-run.signed"}
         path.write_text(json.dumps({"capability": capability, "image": "mainline/specialist:0.3.1",
-                                    "story": {"id": "1", "short_id": story, "title": "Checkout"}, **parts}))
+                                    "story": {"id": "1", "short_id": story, "title": "Checkout"}, "record": record,
+                                    **parts}))
         return str(path)
 
     def _scenario_job(self, capability, scenario, story):
@@ -331,6 +358,29 @@ sys.exit(bad)
     def again(self):
         """The developer gives the builder three more tries."""
         return self._run("again")
+
+    def mainline_will_answer(self, status, **said):
+        """Mainline's answer to what the cycle sends it, which a stand-in for
+        curl notes: its command line, the address, the headers and the body."""
+        self._script(self.room / "bin" / "curl", CURL.replace("STATUS", str(status)).replace("SAID", json.dumps(said)))
+
+    def mainline_is_not_there(self):
+        self._script(self.room / "bin" / "curl", "#!/bin/sh\necho \"$*\" >> \"$ROOM/curl.log\"\nexit 7\n")
+
+    def job_records_elsewhere(self):
+        """The next tester's job names an address that isn't Mainline's."""
+        self.elsewhere = True
+
+    def sent_to_mainline(self):
+        """Where the cycle sent something, with what, and whether the pass was
+        on a command line."""
+        def read(name):
+            return (self.room / name).read_text() if (self.room / name).exists() else None
+
+        log = read("curl.log") or ""
+        return {"url": (read("curl.url") or "").strip() or None, "headers": read("curl.headers") or "",
+                "body": json.loads(read("curl.body")) if read("curl.body") else None,
+                "pass_on_command_line": "pass-for-one-run" in log, "sent": bool(log)}
 
     def says_wrong(self, which):
         """The developer's answer to a conflict: which of the older test, the
