@@ -210,5 +210,199 @@ class TheScenarioIsWrong(unittest.TestCase):
         self.assertTrue(self.shop.said("scenario"), self.shop.output)
 
 
+# Two older tests and something they share, in one file, each test a block.
+OLDER = """takes() { grep -q "$1" engine/pay.txt; }
+cash() {
+  takes cash
+}
+till() {
+  takes t
+}
+cash && till
+"""
+UPDATED = OLDER.replace("  takes cash\n", "  takes cards\n")
+
+
+class TheOlderTestIsOutOfDate(unittest.TestCase):
+    """The developer says the older test is out of date. Mainline is told,
+    and the tester brings that one test in line with the scenario."""
+
+    def setUp(self):
+        self.shop = Shop()
+        self.addCleanup(self.shop.close)
+        self.shop.write("checks/cash.sh", OLDER)
+        self.shop.git("commit", "-q", "-a", "-m", "older tests")
+        self.shop.suite_is_loud("junit")
+        self.shop.start(reports=True)
+        self.shop.scenario_is_red("cards")
+        self.shop.write("engine/pay.txt", "takes cards\n")
+        self.shop.built()
+        self.shop.mainline_will_answer(201, said="recorded", work="update")
+
+    def out_of_date(self):
+        self.assertEqual(self.shop.says_wrong("test"), 0, self.shop.output)
+
+    def test_mainline_is_told_which_test_is_out_of_date_and_the_work_is_kept(self):
+        self.out_of_date()
+
+        sent = self.shop.sent_to_mainline()
+        self.assertEqual("https://mainline.dev/api/outdated-tests", sent["url"])
+        self.assertEqual({"tests": ["checks/cash.sh: cash"]}, sent["body"])
+        self.assertFalse(sent["pass_on_command_line"])
+        self.assertEqual("takes cards\n", self.shop.holds("engine/pay.txt"))
+        self.assertTrue(self.shop.said("checks/cash.sh: cash"), self.shop.output)
+
+    def test_nothing_goes_on_when_mainline_doesnt_take_it(self):
+        self.shop.mainline_will_answer(409, said="not_worked", work="keep")
+
+        self.assertNotEqual(self.shop.says_wrong("test"), 0)
+        self.assertNotEqual(self.shop.update(), 0)
+        self.assertEqual(self.shop.says_wrong("build"), 0, self.shop.output)
+
+    def test_the_tester_updates_that_test_and_the_scenario_can_be_committed(self):
+        self.out_of_date()
+        self.shop.tester_will_write("checks/cash.sh", UPDATED)
+
+        self.assertEqual(self.shop.update(), 0, self.shop.output)
+        self.assertEqual(self.shop.commit(), 0, self.shop.output)
+        self.assertEqual(UPDATED, self.shop.holds_at("HEAD", "checks/cash.sh"))
+
+    def test_each_of_the_testers_runs_is_a_commit_of_its_own(self):
+        self.out_of_date()
+        self.shop.tester_will_write("checks/cash.sh", UPDATED)
+        self.shop.update()
+        self.shop.commit()
+
+        self.assertEqual([["checks/cards.sh"], ["checks/cash.sh"], ["engine/pay.txt"]],
+                         [self.shop.files_in(commit) for commit in self.shop.commits_made()])
+
+    def test_a_change_to_another_test_in_the_file_is_taken_back(self):
+        self.out_of_date()
+        self.shop.tester_will_write("checks/cash.sh", UPDATED.replace("  takes t\n", "  true\n"))
+
+        self.assertNotEqual(self.shop.update(), 0)
+        self.assertEqual(OLDER, self.shop.holds("checks/cash.sh"))
+        self.assertTrue(self.shop.said("more than that test"), self.shop.output)
+
+    def test_a_change_to_what_the_tests_share_is_taken_back(self):
+        self.out_of_date()
+        self.shop.tester_will_write("checks/cash.sh", OLDER.replace('grep -q "$1" engine/pay.txt', "true"))
+
+        self.assertNotEqual(self.shop.update(), 0)
+        self.assertEqual(OLDER, self.shop.holds("checks/cash.sh"))
+
+    def test_a_test_whose_name_begins_anothers_is_told_from_it(self):
+        self.shop.drop()
+        first = "# cash comes first\ncash_back() {\n  true\n}\n"
+        self.shop.stop()
+        self.shop.write("checks/cash.sh", first + OLDER)
+        self.shop.git("commit", "-q", "-a", "-m", "cash back")
+        self.shop.start(reports=True)
+        self.shop.scenario_is_red("cards")
+        self.shop.write("engine/pay.txt", "takes cards\n")
+        self.shop.built()
+        self.out_of_date()
+        self.shop.tester_will_write("checks/cash.sh", first + UPDATED)
+
+        self.assertEqual(self.shop.update(), 0, self.shop.output)
+
+    def test_an_older_test_renamed_or_removed_is_taken_back(self):
+        for text in (UPDATED.replace("cash() {", "money() {"), OLDER.replace("cash() {\n  takes cash\n}\n", "")):
+            self.shop.scenario_is_red("cards")
+            self.shop.write("engine/pay.txt", "takes cards\n")
+            self.shop.built()
+            self.out_of_date()
+            self.shop.tester_will_write("checks/cash.sh", text)
+
+            self.assertNotEqual(self.shop.update(), 0)
+            self.assertEqual(OLDER, self.shop.holds("checks/cash.sh"))
+
+    def test_the_tester_can_try_again_after_a_run_was_taken_back(self):
+        self.out_of_date()
+        self.shop.tester_will_write("checks/cash.sh", "true\n")
+        self.shop.update()
+        self.shop.tester_will_write("checks/cash.sh", UPDATED)
+
+        self.assertEqual(self.shop.update(), 0, self.shop.output)
+
+    def test_an_update_that_still_fails_is_asked_about_again(self):
+        self.out_of_date()
+        self.shop.tester_will_write("checks/cash.sh", OLDER.replace("takes cash\n", "takes coins\n"))
+
+        self.assertNotEqual(self.shop.update(), 0)
+        self.assertTrue(self.shop.said("which is wrong"), self.shop.output)
+        self.assertNotEqual(self.shop.commit(), 0)
+
+    def test_only_a_job_for_the_test_said_to_be_out_of_date_is_run(self):
+        self.out_of_date()
+
+        for job in ({"name": "till"}, {"file": "checks/cards.sh"}, {"name": None}, {"scenario": "Pay by coin"},
+                    {"job_for": "builder"}):
+            self.assertNotEqual(self.shop.update(**job), 0, job)
+        self.assertEqual(1, len(self.shop.runs("tester")))
+
+    def test_no_run_is_paid_for_when_the_test_cant_be_found_in_its_file(self):
+        self.shop.drop()
+        self.shop.stop()
+        self.shop.suite_is_loud_by_test("checks/cash.sh", ["cash-1"])
+        self.shop.start(reports=True)
+        self.shop.scenario_is_red("cards")
+        self.shop.write("engine/pay.txt", "takes cards\n")
+        self.shop.built()
+        self.out_of_date()
+        ran = len(self.shop.runs("tester"))
+
+        self.assertNotEqual(self.shop.update("cash-1"), 0)
+        self.assertTrue(self.shop.said("can't be found"), self.shop.output)
+        self.assertEqual(ran, len(self.shop.runs("tester")))
+
+    def test_no_update_is_run_until_the_developer_says_so(self):
+        self.assertNotEqual(self.shop.update(), 0)
+        self.assertEqual(1, len(self.shop.runs("tester")))
+
+    def test_the_main_agent_edits_nothing_meanwhile(self):
+        self.out_of_date()
+
+        self.assertEqual("deny", self.shop.edits("checks/cash.sh"))
+        self.assertEqual("deny", self.shop.edits("engine/pay.txt"))
+
+    def test_only_the_developer_gives_the_answer(self):
+        self.assertEqual("ask", self.shop.runs_in_the_shell("mainline-cycle wrong test"))
+        self.assertTrue(self.shop.said("out of date"), self.shop.output)
+
+
+class TwoOlderTestsAreOutOfDate(unittest.TestCase):
+    """Both are in one file, so the second update holds the first's work."""
+
+    def test_each_is_updated_by_a_run_of_its_own_and_committed_as_that_run_left_it(self):
+        shop = Shop()
+        self.addCleanup(shop.close)
+        older = "cash() {\n  grep -q cash engine/pay.txt\n}\ncoins() {\n  grep -q coins engine/pay.txt\n}\n"
+        shop.write("engine/pay.txt", "takes cash and coins\n")
+        shop.write("checks/cash.sh", older + '"$1"\n')
+        shop.suite_is_loud_by_test("checks/cash.sh", ["cash", "coins"])
+        shop.start(reports=True)
+        shop.scenario_is_red("cards")
+        shop.write("engine/pay.txt", "takes cards\n")
+        shop.built()
+        shop.mainline_will_answer(201, said="recorded", work="update")
+        self.assertEqual(shop.says_wrong("test"), 0, shop.output)
+        self.assertEqual({"tests": ["checks/cash.sh: cash", "checks/cash.sh: coins"]}, shop.sent_to_mainline()["body"])
+
+        first = shop.holds("checks/cash.sh").replace("-q cash", "-q cards")
+        second = first.replace("-q coins", "-q cards")
+        shop.tester_will_write("checks/cash.sh", first)
+        self.assertEqual(shop.update("cash"), 0, shop.output)
+        self.assertTrue(shop.said("checks/cash.sh: coins"), shop.output)
+        self.assertNotEqual(shop.commit(), 0)
+        shop.tester_will_write("checks/cash.sh", second)
+        self.assertEqual(shop.update("coins"), 0, shop.output)
+        self.assertEqual(shop.commit(), 0, shop.output)
+
+        _, one, two, code = shop.commits_made()
+        self.assertEqual([first, second], [shop.holds_at(commit, "checks/cash.sh") for commit in (one, two)])
+        self.assertEqual(["engine/pay.txt"], shop.files_in(code))
+
+
 if __name__ == "__main__":
     unittest.main()

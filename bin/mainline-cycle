@@ -25,8 +25,12 @@ them depends on what the main agent is told.
       for a team with a builder of its own: run the builder on that scenario,
       from the failure. Run it again if the linter or the suite still refuses
       what it wrote. After the third try it stops
+  mainline-cycle update TESTER_JOB
+      once the developer has said an older test is out of date, run the tester
+      on that one test. A run that changes anything else is taken back. After
+      the last, the linter and the suite run on it all
   mainline-cycle commit --message MESSAGE
-      commit the scenario, once both pass. The commit says which coding agent
+      commit the scenario, once both pass, each of the tester's runs apart. The commit says which coding agent
       did the work: claude-code, unless MAINLINE_AGENT names another
   mainline-cycle review REVIEWER_JOB
   mainline-cycle suggest REFACTORER_JOB
@@ -100,6 +104,8 @@ EDITS = ("Edit", "Write", "MultiEdit", "NotebookEdit")
 MOST_SHOWN = 4000  # characters of a migration in the question to the developer
 # Where Mainline takes a run, as a job's pass names it. The pass goes nowhere else.
 MAINLINE_RUNS = ("https://mainline.dev/api/runs", "https://dev.mainline.dev/api/runs")
+# A line that only closes what a test opened, such as end, }, }) or ):
+CLOSES = re.compile(r"(end|[\])}>]+)[\]\[)(}{>;,:\s]*\Z")
 THEIRS = re.compile(r"mainline-cycle['\"]?\s+(start|agree|again|drop|stop|wrong)\b")
 
 # How minitest lists what failed, after its tests and before it counts them.
@@ -355,6 +361,11 @@ class Story:
         (runs / f"{run}.json").write_text(json.dumps(left, indent=1))
         return run
 
+    def tester_runs(self):
+        """The tester's runs on this scenario not committed yet, in order. A
+        story begun by an older cycle has one, under another name."""
+        return self.known.get("runs") or ([self.known["run"]] if self.known.get("run") else [])
+
     def run_left(self, run):
         """What the tester's run left in each of its paths, or None if no
         run of that name was kept here."""
@@ -452,10 +463,12 @@ class Story:
         return file.read_text(errors="replace") if file.is_file() else ""
 
     def hidden(self):
-        """Each test the tester's run left failing that the report of the
+        """Each test the tester's run left failing, or brought in line with
+        the scenario, that the report of the
         suite's last run doesn't show as run and passed, with how it ended
         there."""
-        return [f"  {name}: {self.reported.get(name, 'not in the report')}" for name in self.known.get("failing") or []
+        return [f"  {name}: {self.reported.get(name, 'not in the report')}"
+                for name in [*(self.known.get("failing") or []), *(self.known.get("updated") or [])]
                 if self.reported.get(name) != "passed"]
 
     def lint(self):
@@ -637,7 +650,7 @@ def red(story, args):
                                                                          story.checkout.snapshot())))
     failing = sorted(name for name, ended in story.reported.items() if ended == "failed")
     story.keep(step="red", scenario=scenario, scenario_text=job["scenario"].get("text", scenario), failure=said,
-               run=run, failing=failing, record=job.get("record"))
+               run=None, runs=[run], updated=[], failing=failing, record=job.get("record"))
     print(f"Tester's run: {run}")
     if not failing:
         print(no_report(story.known))
@@ -674,6 +687,11 @@ def built(story):
         print(shown(story, migrations))
         raise Stop("There is a migration, and nothing has run it yet. Show it to the developer. If they agree: "
                    "mainline-cycle agree. If not, change it, then run mainline-cycle green again.")
+    suite_decides(story)
+
+
+def suite_decides(story):
+    """Runs the suite on what is there. Green, or why not."""
     passed, said = story.test(story.known["suite"], story.known["reports"])
     if not passed:
         story.keep(failure=said)
@@ -787,21 +805,23 @@ def wrong(story, args):
         raise Stop("No older acceptance test is waiting for an answer.")
     if args.which == "scenario":
         return wrong_scenario(story)
+    if args.which == "test":
+        return wrong_test(story)
     both = "The developer says the older test and the scenario are both right. Change the code so that both pass."
     story.keep(step="red", failure=[*story.known["failure"], "", both])
     left = TRIES - story.known["tries"]
     print(f"The build is wrong. Build it again: a builder is given the failure, with {left} tries left.")
 
 
-def wrong_scenario(story):
-    """Tells Mainline the scenario is wrong, naming the tests it breaks, with
-    the pass from the tester's job, and drops the scenario's work only when
-    Mainline says to. The pass goes to curl in a file, never on a command
-    line, and only to Mainline's own address."""
+def tell_mainline(story, what, does):
+    """Tells Mainline the developer's answer to the conflict, naming the
+    tests, with the pass from the tester's job, and stops unless Mainline
+    says to go on to what the answer does. The pass goes to curl in a file,
+    never on a command line, and only to Mainline's own address."""
     record = story.known.get("record") or {}
     runs = record.get("url")
     if runs not in MAINLINE_RUNS or not isinstance(record.get("token"), str):
-        raise Stop("The tester's job has no pass for Mainline, so Mainline wasn't told and nothing was dropped. "
+        raise Stop("The tester's job has no pass for Mainline, so Mainline wasn't told and nothing changed. "
                    "Tell the developer.")
     tests = [f"{path}: {own}" for _, path, own in story.known["broken"]]
     with tempfile.TemporaryDirectory() as room:
@@ -810,20 +830,114 @@ def wrong_scenario(story):
         (room / "body").write_text(json.dumps({"tests": tests}))
         ran = subprocess.run(["curl", "-s", "-o", str(room / "answer"), "-w", "%{http_code}", "--max-time", "30",
                               "-X", "POST", "-H", "Content-Type: application/json", "-H", f"@{room / 'pass'}",
-                              "--data-binary", f"@{room / 'body'}", runs.removesuffix("/runs") + "/wrong-scenarios"],
+                              "--data-binary", f"@{room / 'body'}", f"{runs.removesuffix('/runs')}/{what}"],
                              check=False, capture_output=True, text=True)
         try:
             said = json.loads((room / "answer").read_text())
         except (OSError, ValueError):
             said = {}
-    if ran.returncode != 0 or not isinstance(said, dict) or said.get("work") != "drop":
+    said = said if isinstance(said, dict) else {}
+    if ran.returncode != 0 or said.get("work") != does:
         answered = ran.stdout.strip() if ran.returncode == 0 else "no answer"
-        raise Stop(f"Mainline didn't take it ({answered}: {said.get('said', '') if isinstance(said, dict) else ''}), "
-                   "so nothing was dropped. Tell the developer.")
+        raise Stop(f"Mainline didn't take it ({answered}: {said.get('said', '')}), so nothing changed. "
+                   "Tell the developer.")
+
+
+def wrong_scenario(story):
+    """The scenario's work is dropped once Mainline has the answer."""
+    tell_mainline(story, "wrong-scenarios", "drop")
     story.checkout.put_back(story.known["base"])
     story.committed()
     print(f"Mainline has it: agents skip \"{story.known['scenario']}\" until someone changes it in Mainline. "
           "Its work is dropped. Next: the tester, on another scenario.")
+
+
+def wrong_test(story):
+    """The work is kept, and the tester brings each older test in line."""
+    tell_mainline(story, "outdated-tests", "update")
+    story.keep(step="outdated", outdated=[[path, own] for _, path, own in story.known["broken"]])
+    print(f"Mainline has it. {next_update(story)}")
+
+
+def next_update(story):
+    """What to do about the first older test not yet brought in line."""
+    path, own = story.known["outdated"][0]
+    return (f"Next: call get_job for the tester on \"{story.known['scenario']}\" with this as old_test, then "
+            f"mainline-cycle update JOB:\n  {path}: {own}")
+
+
+def block(lines, own):
+    """Where the test of that name is in its file's lines, from the first that
+    says the name: the lines under it indented further, and what closes it. A
+    line with the name alone comes before one with it in a longer name."""
+    name = re.escape(own)
+    ways = (rf"[\"'`]{name}[\"'`]", rf"(?<!\w){name}(?!\w| \w)", name)  # quoted, on its own, or anywhere
+    start = next((at for way in ways for at, line in enumerate(lines) if re.search(way, line)), None)
+    if start is None:
+        return None
+    depth = len(lines[start]) - len(lines[start].lstrip())
+    for at in range(start + 1, len(lines)):
+        line = lines[at]
+        if line.strip() and len(line) - len(line.lstrip()) <= depth:
+            closes = len(line) - len(line.lstrip()) == depth and CLOSES.match(line.strip())
+            if closes and line.rstrip().endswith((":", "{")):
+                continue
+            return start, at + 1 if closes else at
+    return start, len(lines)
+
+
+def only_changed(before, after, own):
+    """Whether the test of that name is all that changed, and is still there."""
+    before, after = before.rstrip().splitlines(), after.rstrip().splitlines()
+    found = block(before, own)
+    if found is None:
+        return False
+    above, below = before[:found[0]], before[found[1]:]
+    end = len(after) - len(below)
+    return (end > len(above) and after[:len(above)] == above and after[end:] == below
+            and any(own in line for line in after[len(above):end]))
+
+
+def update(story, args):
+    """Runs the tester on one older test the developer said is out of date,
+    then the linter and the suite once the last is in line. A run that
+    changed more than that test is taken back."""
+    story.ready()
+    if story.known["step"] != "outdated":
+        raise Stop("No older test is waiting to be updated. The developer says first which is wrong.")
+    job = story.job(args.job, "tester")
+    named = job.get("old_test") if isinstance(job.get("old_test"), dict) else {}
+    wanted = [named.get("file"), named.get("name")]
+    if job["scenario"]["name"] != story.known["scenario"] or wanted not in story.known["outdated"]:
+        raise Stop(f"The job isn't for a test that is out of date. {next_update(story)}")
+    path, own = wanted
+    before, was = story.checkout.snapshot(), story.text_of(path)
+    if block(was.splitlines(), own) is None:
+        raise Stop(f"\"{own}\" can't be found in {path}, so the tester can't be held to it. No run was started. "
+                   "Ask the developer.")
+    answer, changed = story.specialist(args.job, linter=story.known["lint"])
+    if not changed:
+        raise Stop(f"The tester changed nothing. It said: {answer.get('said', '')}")
+    passed, said = story.lint()
+    changed = story.checkout.between(before, story.checkout.snapshot())
+    if not passed or changed != [path] or not only_changed(was, story.text_of(path), own):
+        story.checkout.put_back(before)
+        story.keep()
+        if not passed:
+            show(said[-SHOWN:])
+            raise Stop("The linter refuses the updated test, so it was taken back. Run the tester again.")
+        raise Stop(f"The tester changed more than that test, or its name, so it was taken back. It said: "
+                   f"{answer.get('said', '')}\nRun it again, or ask the developer.")
+    run = story.remember_run([path])
+    name = next(name for name, *where in story.known["broken"] if where == wanted)
+    story.keep(runs=[*story.tester_runs(), run], updated=[*(story.known.get("updated") or []), name],
+               outdated=[each for each in story.known["outdated"] if each != wanted])
+    print(f"Tester's run: {run}")
+    if story.known["outdated"]:
+        print(next_update(story))
+        return
+    story.keep(step="red")
+    suite_decides(story)
 
 
 def drop(story, args):
@@ -841,17 +955,40 @@ def stop(story, args):
     story.forget()
 
 
+def commit_runs(story, message):
+    """Commits what each of the tester's runs left, a commit to a run, since
+    the pipeline takes a commit only as one run left it. A later run may have
+    changed a file again, so each commit is made from the blobs of its run.
+    The checkout isn't touched, and what is staged ends as it was."""
+    git = story.checkout.git
+    staged = git("write-tree").strip()
+    try:
+        for at, run in enumerate(story.tester_runs()):
+            left = story.run_left(run)
+            if not left:
+                continue
+            git("read-tree", "HEAD")
+            for path, blob in left.items():
+                if blob is None:
+                    git("update-index", "--force-remove", "--", path)
+                else:
+                    mode = (git("ls-tree", staged, "--", path).split() or ["100644"])[0]
+                    git("update-index", "--add", "--cacheinfo", f"{mode},{blob},{path}")
+            about = f"older test for {message}" if at else f"test for {message}"
+            git("commit", "-q", "-m", f"[{story.known['story']}] {about}", "-m",
+                f"{agents_line()}\nMainline-Tester-Run: {run}")
+    finally:
+        git("read-tree", staged)
+
+
 def commit(story, args):
     story.ready()
     if story.known["step"] != "passed":
         raise Stop("Nothing has passed the linter and the suite since the last commit.")
     trailer = ["-m", story.known["trailer"]] if story.known["trailer"] else []
-    left = story.run_left(story.known["run"]) if story.known.get("run") else None
-    if left:
-        story.checkout.git("commit", "-q", "-m", f"[{story.known['story']}] test for {args.message}", "-m",
-                           f"{agents_line()}\nMainline-Tester-Run: {story.known['run']}", "--", *left)
+    commit_runs(story, args.message)
     story.checkout.git("commit", "-q", "-m", f"[{story.known['story']}] {args.message}", *trailer)
-    story.keep(run=None)
+    story.keep(run=None, runs=[], updated=[])
     story.committed()
     story.keep(commits=[*story.known["commits"], story.known["head"]])
     print(f"Committed {story.known['head']}.")
@@ -992,7 +1129,9 @@ def question(step, asked, command):
         return f"Run this migration, with the suite?\n{text[:MOST_SHOWN]}{cut}"
     if step == "wrong":
         which = re.search(r"\bwrong\s+(\w+)", command)
-        return {"build": "Say the older acceptance test and the scenario are both right, so the build must change?",
+        return {"test": "Say the older acceptance test is out of date? Mainline is told, and the tester is given a "
+                        "paid run to bring that one test in line with the scenario.",
+                "build": "Say the older acceptance test and the scenario are both right, so the build must change?",
                 "scenario": "Say the older acceptance test is right and the scenario isn't? Mainline is told, "
                             "agents skip the scenario until it changes, and its work is dropped."}.get(which.group(1) if which else "", f"Answer the conflict with an older acceptance test?\n\n{command}")
     return {"again": "Give the builder three more tries on this scenario? Each one is a paid run.",
@@ -1043,6 +1182,9 @@ def main():
     step = steps.add_parser("commit")
     step.add_argument("--message", required=True, help="the commit's message, without the story's ID")
     step.set_defaults(do=commit)
+    step = steps.add_parser("update", help="the tester brings an older test in line with the scenario")
+    step.add_argument("job")
+    step.set_defaults(do=update)
     for name, do in (("review", review), ("suggest", suggest), ("tidy", tidy)):
         step = steps.add_parser(name)
         step.add_argument("job")
@@ -1052,9 +1194,9 @@ def main():
     steps.add_parser("hook")
     steps.add_parser("commit-check").add_argument("message_file")
     step = steps.add_parser("wrong", help="the developer's answer to a conflict with an older acceptance test")
-    step.add_argument("which", choices=("build", "scenario"),
+    step.add_argument("which", choices=("build", "scenario", "test"),
                       help="build: the older test and the scenario are both right; scenario: the older test is "
-                           "right and the scenario isn't")
+                           "right and the scenario isn't; test: the older test is out of date")
     step.set_defaults(do=wrong)
     for name, do in (("agree", agree), ("again", again), ("drop", drop), ("stop", stop)):
         steps.add_parser(name).set_defaults(do=do)

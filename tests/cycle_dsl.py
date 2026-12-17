@@ -65,22 +65,22 @@ open(room / "order", "a").write("suite\\n")
 failed = []
 checks = sorted(check for check in pathlib.Path("checks").glob("*.sh") if check.stem != "LEFT_OUT")
 skipped = [check for check in checks if check.stem == "SKIPPED"]
-for check in checks:
-    if check in skipped:
-        continue
-    ran = subprocess.run(["sh", str(check)], capture_output=True, text=True)
+by_test = BY_TEST
+tests = [(check, name) for check in checks if check not in skipped for name in by_test.get(str(check), [check.stem])]
+for check, name in tests:
+    ran = subprocess.run(["sh", str(check), name], capture_output=True, text=True)
     if ran.returncode:
-        failed.append((check, (ran.stdout + ran.stderr).strip() or "no"))
+        failed.append((check, name, (ran.stdout + ran.stderr).strip() or "no"))
 if "RUNNER" == "minitest":
-    for number, (check, why) in enumerate(failed, 1):
-        print(f"  {number}) Failure:\\nTill#test_0001_{check.stem} [{check}:1]:\\n{why}\\n")
+    for number, (check, name, why) in enumerate(failed, 1):
+        print(f"  {number}) Failure:\\nTill#test_0001_{name} [{check}:1]:\\n{why}\\n")
     print(f"{len(checks)} runs, {len(checks)} assertions, {len(failed)} failures, 0 errors, 0 skips")
 if "RUNNER" == "junit" and not (room / "no report").exists():
-    cases = "".join(f"<testcase classname='Till' name={quoteattr(c.stem)} file={quoteattr(str(c))}>"
-                    f"<failure message='refused'>{escape(why)}</failure></testcase>" for c, why in failed)
+    cases = "".join(f"<testcase classname='Till' name={quoteattr(name)} file={quoteattr(str(c))}>"
+                    f"<failure message='refused'>{escape(why)}</failure></testcase>" for c, name, why in failed)
     cases += "".join(f"<testcase classname='Till' name={quoteattr(c.stem)}><skipped/></testcase>" for c in skipped)
-    cases += "".join(f"<testcase classname='Till' name={quoteattr(c.stem)}/>" for c in checks
-                     if c not in skipped and c not in [check for check, why in failed])
+    cases += "".join(f"<testcase classname='Till' name={quoteattr(name)}/>" for c, name in tests
+                     if (c, name) not in [each[:2] for each in failed])
     (room / "reports").mkdir(exist_ok=True)
     (room / "reports" / "till.xml").write_text(
         f"<testsuites><testsuite><testcase classname='Till' name='fine'/>{cases}</testsuite></testsuites>")
@@ -172,8 +172,14 @@ class Shop:
         self.git("commit", "-q", "-a", "-m", "reports files its own way")
         self.first = self.head()
 
-    def _loud_suite(self, runner="junit", leaves_out="", skips=""):
-        return LOUD_SUITE.replace("RUNNER", runner).replace("LEFT_OUT", leaves_out).replace("SKIPPED", skips)
+    def suite_is_loud_by_test(self, path, names):
+        """That check holds several tests, and the report has a case for each."""
+        self._script(self.checkout / "suite", self._loud_suite(by_test={path: names}))
+        self.git("commit", "-q", "-a", "-m", "loud by test")
+        self.first = self.head()
+
+    def _loud_suite(self, runner="junit", leaves_out="", skips="", by_test=()):
+        return LOUD_SUITE.replace("BY_TEST", repr(dict(by_test))).replace("RUNNER", runner).replace("LEFT_OUT", leaves_out).replace("SKIPPED", skips)
 
     def suite_is_changed(self, leaves_out="", skips=""):
         """The main agent changes what the suite runs: it leaves that check
@@ -231,7 +237,7 @@ sys.exit(bad)
         (self.room / "turns" / f"{capability}-{self.turns:03}").write_text(does)
 
     def tester_will_write(self, path, text):
-        self._will("tester", f"cat > {path} <<'TEXT'\n{text}\nTEXT")
+        self._will("tester", f"cat > {path} <<'TEXT'\n{text.removesuffix(chr(10))}\nTEXT")
 
     def tester_will_test_for(self, word):
         self.tester_will_write(f"checks/{word}.sh",
@@ -290,6 +296,13 @@ sys.exit(bad)
     def red(self, scenario="Pay by card", story="ABC12345", inside=".", job_for="tester"):
         return self._run("red", self._scenario_job(job_for, scenario, story), inside=inside)
 
+    def update(self, name="cash", file="checks/cash.sh", scenario="Pay by card", job_for="tester"):
+        """The tester's job to bring one older test in line."""
+        named = {"old_test": {"file": file, "name": name}} if name else {}
+        job = self._job(job_for, "ABC12345", scenario={"name": scenario, "text": f"Scenario: {scenario}"},
+                        may_edit=[file], may_not_read=["checks/wiring"], **named)
+        return self._run("update", job)
+
     def green(self, scenario="Pay by card", story="ABC12345", job_for="builder", says=None):
         more = [] if says is None else ["--say", says]
         return self._run("green", self._scenario_job(job_for, scenario, story), *more)
@@ -303,6 +316,16 @@ sys.exit(bad)
         self.builder_will_add(word)
         assert self.green(f"Pay by {word}") == 0, self.output
         assert self.commit(f"take {word}") == 0, self.output
+
+    def files_in(self, commit):
+        return self.git("show", "--format=", "--name-only", commit).split()
+
+    def holds_at(self, commit, path):
+        return self.git("show", f"{commit}:{path}")
+
+    def commits_made(self):
+        """Each commit since the first, oldest first, by its hash."""
+        return self.git("rev-list", "--reverse", f"{self.first}..HEAD").split()
 
     def all_commits(self):
         """The hash of each commit since the start."""
