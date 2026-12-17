@@ -18,8 +18,10 @@
 #   1. asks the job's image which paths to mount and which to cover with
 #      something empty: the folders held back, and whatever git doesn't
 #      track, such as a .env. What you `git add` is tracked;
-#   2. reads your API key from the keychain and gives it to the specialist's
-#      container alone;
+#   2. reads the API key for the job's provider from the keychain and gives
+#      it to the specialist's container alone: Anthropic's is kept under the
+#      service anthropic-console, OpenAI's under openai and OpenRouter's
+#      under openrouter;
 #   3. starts that container itself, with those mounts and nothing more. The
 #      Docker socket is never mounted;
 #   4. runs the linter, if one was given, on the paths the job may change
@@ -27,7 +29,7 @@
 #      of the run: what the linter changes is the run's;
 #   5. checks what the run changed in the checkout against the job, and
 #      fails if anything else changed;
-#   6. tells Mainline what the run cost, the model that served it and each
+#   6. tells Mainline what the run cost, the provider and model that served it and each
 #      file it left, with the pass Mainline put in the job. Your coding agent
 #      is never asked for these. A run that failed the check is told as
 #      refused. A job with no pass records nothing. The run goes to the
@@ -44,7 +46,6 @@
 
 set -eu
 
-KEYCHAIN_SERVICE="anthropic-console"
 # Where a run may be told to Mainline. A job names one of these, or its run
 # is told to nobody.
 MAINLINE_RUNS="https://mainline.dev/api/runs https://dev.mainline.dev/api/runs"
@@ -93,6 +94,17 @@ command -v docker >/dev/null 2>&1 || stop "Docker is not installed, or not on th
 # about the job; the image's own answer below must name the same one.
 image="$(sed -n 's/.*"image"[[:space:]]*:[[:space:]]*"\([A-Za-z0-9][A-Za-z0-9._\/:@-]*\)".*/\1/p' "$job" | head -1)"
 [ -n "$image" ] || stop "$1 names no image to run."
+
+# Who serves the job's model, and so which key it needs: the keychain service
+# it is kept under, and what the specialist reads it as. A job made before
+# jobs named a provider is Anthropic's.
+provider="$(sed -n 's/.*"provider"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$job" | head -1)"
+case "${provider:-anthropic}" in
+  anthropic) service=anthropic-console variable=ANTHROPIC_API_KEY ;;
+  openai) service=openai variable=OPENAI_API_KEY ;;
+  openrouter) service=openrouter variable=OPENROUTER_API_KEY ;;
+  *) stop "$1 is for the provider '$provider', which this launcher doesn't know. Update the plugin." ;;
+esac
 
 room="$(mktemp -d)"
 # The job as the containers see it: a copy with the pass blanked, beside the
@@ -162,13 +174,16 @@ esac
 # 2. The key, from the keychain. It is never printed, and never on a
 #    command line.
 if command -v security >/dev/null 2>&1; then
-  key="$(security find-generic-password -s "$KEYCHAIN_SERVICE" -w 2>/dev/null)" || key=""
+  key="$(security find-generic-password -s "$service" -w 2>/dev/null)" || key=""
+  add="security add-generic-password -s $service -a \"\$USER\" -w"
 elif command -v secret-tool >/dev/null 2>&1; then
-  key="$(secret-tool lookup service "$KEYCHAIN_SERVICE" 2>/dev/null)" || key=""
+  key="$(secret-tool lookup service "$service" 2>/dev/null)" || key=""
+  add="secret-tool store --label='$service' service $service"
 else
   key=""
+  add="a keychain: this machine has neither security nor secret-tool"
 fi
-[ -n "$key" ] || stop "No API key under '$KEYCHAIN_SERVICE' in your keychain, so nothing ran."
+[ -n "$key" ] || stop "This job runs on ${provider:-anthropic}, and there is no API key under '$service' in your keychain, so nothing ran. Add one with: $add"
 
 # A file just written and not yet added is hidden too, which may surprise.
 untracked --exclude-standard | tr '\0' '\n' > "$room/hidden"
@@ -181,12 +196,17 @@ before="$(snapshot)"
 
 # 3. The specialist. Its container is given the job's mounts, the job, the
 #    note if there is one, and the key.
+#    The key is exported in a subshell of its own, so it is on no command
+#    line and reaches nothing the launcher starts afterwards.
 status=0
-ANTHROPIC_API_KEY="$key" docker run --rm -i \
-  --cap-drop ALL --security-opt no-new-privileges \
-  -e ANTHROPIC_API_KEY \
-  "$@" --mount "type=bind,source=$job,target=/job.json,readonly" \
-  "$image" "$capability" /job.json ${note:+--$beside /$beside.txt} ${at:+--at "$at"} < "$room/diff" > "$room/answer" || status=$?
+(
+  export "$variable=$key"
+  exec docker run --rm -i \
+    --cap-drop ALL --security-opt no-new-privileges \
+    -e "$variable" \
+    "$@" --mount "type=bind,source=$job,target=/job.json,readonly" \
+    "$image" "$capability" /job.json ${note:+--$beside /$beside.txt} ${at:+--at "$at"}
+) < "$room/diff" > "$room/answer" || status=$?
 key=""
 
 # 4. The repository's linter, on what the specialist left. It may put files
@@ -267,7 +287,7 @@ except (IndexError, ValueError):
     last = {}
 if not isinstance(last, dict):
     last = {}
-run = {name: last[name] for name in ("model", "cost_usd", "seconds", "specialist", "sdk") if name in last}
+run = {name: last[name] for name in ("provider", "model", "cost_usd", "seconds", "specialist", "sdk") if name in last}
 run["outcome"] = "finished" if status == "0" and last.get("outcome") == "finished" else "stopped"
 if refused:
     run["outcome"] = "refused"

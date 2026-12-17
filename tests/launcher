@@ -5,6 +5,9 @@
 #   sh tests/launcher     run every test; exit 1 if any fails
 
 set -u
+# The keys this shell may hold would reach the stand-in docker, which can't
+# tell them from keys the launcher gave it.
+unset ANTHROPIC_API_KEY OPENAI_API_KEY OPENROUTER_API_KEY
 
 launcher="$(cd "$(dirname "$0")/.." && pwd)/bin/mainline-specialist"
 failures=0
@@ -32,10 +35,18 @@ setup() {
     git add -A
     git commit -q -m start
   )
+  # The stand-in keychain notes the service each key is looked up under. It
+  # holds Anthropic's key, and another provider's once a test adds it.
   cat > "$room/bin/security" <<'FAKE'
 #!/bin/sh
+service=
+while [ $# -gt 0 ]; do [ "$1" = -s ] && service="$2"; shift; done
+echo "$service" >> "$ROOM/services"
 [ -f "$ROOM/no_key" ] && exit 44
-echo "sk-ant-secret-key"
+case "$service" in
+  anthropic-console) echo "sk-ant-secret-key" ;;
+  *) [ -f "$ROOM/key_$service" ] || exit 44; cat "$ROOM/key_$service" ;;
+esac
 FAKE
   # The stand-in docker notes each call on one line: the step, whether it
   # was given the key, then its arguments.
@@ -45,7 +56,11 @@ step=other
 for word in "$@"; do
   case "$word" in mounts|commits|check|tester|builder|reviewer|refactorer) step="$word"; break ;; esac
 done
-echo "$step key=${ANTHROPIC_API_KEY:-none} $*" >> "$ROOM/docker.log"
+given=none
+for name in ANTHROPIC_API_KEY OPENAI_API_KEY OPENROUTER_API_KEY; do
+  value="$(printenv "$name")" && given="$name:$value"
+done
+echo "$step key=${given#ANTHROPIC_API_KEY:} $*" >> "$ROOM/docker.log"
 for word in "$@"; do
   case "$word" in type=bind,source=*,target=/job.json,readonly)
     seen="${word#type=bind,source=}"
@@ -102,7 +117,13 @@ echo "$before" > "$ROOM/curl.url"
 [ -f "$ROOM/out_of_reach" ] && exit 7
 if [ -f "$ROOM/mainline_says" ]; then cat "$ROOM/mainline_says"; else printf 201; fi
 FAKE
-  chmod +x "$room/bin/security" "$room/bin/docker" "$room/bin/curl"
+  # Any program the launcher starts through env notes its command line.
+  cat > "$room/bin/env" <<'FAKE'
+#!/bin/sh
+echo "$*" >> "$ROOM/env.log"
+exec /usr/bin/env "$@"
+FAKE
+  chmod +x "$room/bin/security" "$room/bin/docker" "$room/bin/curl" "$room/bin/env"
 }
 
 # The job with a pass to record its run with, as Mainline gives it.
@@ -292,6 +313,41 @@ launch "$room/job.json"
 [ "$code" != 0 ] || fail "exit 0"
 [ "$(calls tester)" = 0 ] || fail "the specialist ran"
 
+# The job for a tester on another provider's model.
+on_provider() {
+  cat > "$room/job.json" <<JOB
+{"capability": "tester", "image": "mainline/specialist:0.3.1", "provider": "$1", "model": "the-model"}
+JOB
+}
+
+for provider in openai:openai:OPENAI_API_KEY openrouter:openrouter:OPENROUTER_API_KEY; do
+  name="${provider%%:*}" service="$(echo "$provider" | cut -d: -f2)" variable="${provider##*:}"
+  setup "a job on $name gets its key from the keychain, and only it"
+  on_provider "$name"
+  echo "sk-$name-key" > "$room/key_$service"
+  launch "$room/job.json"
+  [ "$code" = 0 ] || fail "exit $code: $(cat "$room/err")"
+  call tester | grep -q "^tester key=$variable:sk-$name-key " || fail "the specialist was given: $(call tester | cut -d' ' -f2)"
+  grep -qx "anthropic-console" "$room/services" && fail "Anthropic's key was looked up"
+  grep -q "sk-$name-key" "$room/out" "$room/err" && fail "the key was printed"
+  grep -qs "sk-$name-key" "$room/env.log" && fail "the key was on a command line"
+
+  setup "without a key for $name nothing runs, and it says which key"
+  on_provider "$name"
+  launch "$room/job.json"
+  [ "$code" != 0 ] || fail "exit 0"
+  [ "$(calls tester)" = 0 ] || fail "the specialist ran"
+  grep -q "'$service'" "$room/err" || fail "it said: $(cat "$room/err")"
+done
+
+setup "a job for a provider it doesn't know runs nothing"
+on_provider "somebody"
+launch "$room/job.json"
+[ "$code" != 0 ] || fail "exit 0"
+[ "$(calls tester)" = 0 ] || fail "the specialist ran"
+grep -q "somebody" "$room/err" || fail "it said: $(cat "$room/err")"
+[ -f "$room/services" ] && fail "a key was looked up"
+
 # A checkout with files git ignores, one it was never told about, one staged
 # and one changed.
 setup_untracked() {
@@ -375,7 +431,7 @@ launch "$room/job.json"
 
 setup "the launcher tells Mainline what the run cost and which files it left"
 with_pass
-echo '{"outcome": "finished", "model": "claude-sonnet-5-5", "cost_usd": 0.537612, "seconds": 49, "specialist": "0.1.0", "sdk": "0.2.190", "said": "Done."}' > "$room/answer"
+echo '{"outcome": "finished", "provider": "openrouter", "model": "x-ai/grok-4.7", "cost_usd": 0.537612, "seconds": 49, "specialist": "0.1.0", "said": "Done."}' > "$room/answer"
 cat > "$room/specialist_does" <<'DOES'
 echo "pays by card, checked" > "checks/pay by card.txt"
 rm checks/pay_check.txt
@@ -385,7 +441,7 @@ launch "$room/job.json"
 [ "$(cat "$room/curl.url")" = "https://mainline.dev/api/runs" ] || fail "it was sent to: $(cat "$room/curl.url")"
 grep -q "^Authorization: Bearer pass-for-one-run.signed\$" "$room/curl.headers" || fail "the pass was not sent"
 grep -q "pass-for-one-run" "$room/curl.log" && fail "the pass was on a command line"
-[ "$(sent model) $(sent outcome) $(sent seconds) $(sent specialist) $(sent sdk)" = '"claude-sonnet-5-5" "finished" 49 "0.1.0" "0.2.190"' ] \
+[ "$(sent provider) $(sent model) $(sent outcome) $(sent seconds) $(sent specialist)" = '"openrouter" "x-ai/grok-4.7" "finished" 49 "0.1.0"' ] \
   || fail "the run sent was: $(cat "$room/curl.body")"
 grep -q '"cost_usd": 0.537612[,}]' "$room/curl.body" || fail "the cost sent was not exact: $(sent cost_usd)"
 [ "$(sent said)" = null ] || fail "what the specialist said was sent"
