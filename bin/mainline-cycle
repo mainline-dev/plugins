@@ -183,6 +183,21 @@ def reported(paths):
     return tests
 
 
+def failed_where(paths):
+    """Each test that failed in those JUnit reports, by its name, with the
+    file the report says it is in, or None."""
+    where = {}
+    for path in paths:
+        try:
+            cases = list(xml.etree.ElementTree.parse(path).iter("testcase"))
+        except xml.etree.ElementTree.ParseError:
+            continue
+        for case in cases:
+            if case.find("failure") is not None or case.find("error") is not None:
+                where[" ".join(filter(None, (case.get("classname"), case.get("name"))))] = case.get("file")
+    return where
+
+
 def told(failures):
     """The failures as lines to show, with a limit to each and to them all."""
     lines = []
@@ -367,12 +382,20 @@ class Story:
         passed, said = self.run(suite, "suite")
         fresh = [path for path, when in written(paths).items() if before.get(path) != when]
         self.reported = reported(fresh)
+        self.failed = failed_where(fresh)
         if passed:
             return True, []
         failures = in_reports(fresh)
         failures = told(failures or in_summary(said))
         show(failures or said[-SHOWN:])
         return False, failures or said[-NOTED:]
+
+    def broken(self):
+        """Each older acceptance test the suite's last run failed: a test in
+        the tester's paths other than the ones its run left failing."""
+        mine = set(self.known.get("failing") or [])
+        return [f"  {name} [{path}]" for name, path in sorted(self.failed.items())
+                if path and name not in mine and self.testers_paths([path])]
 
     def hidden(self):
         """Each test the tester's run left failing that the report of the
@@ -559,7 +582,8 @@ def red(story, args):
     run = story.remember_run(story.testers_paths(story.checkout.between(story.known["base"],
                                                                          story.checkout.snapshot())))
     failing = sorted(name for name, ended in story.reported.items() if ended == "failed")
-    story.keep(step="red", scenario=scenario, failure=said, run=run, failing=failing)
+    story.keep(step="red", scenario=scenario, scenario_text=job["scenario"].get("text", scenario), failure=said,
+               run=run, failing=failing)
     print(f"Tester's run: {run}")
     if not failing:
         print(NO_REPORT)
@@ -572,6 +596,8 @@ def built(story):
     linter and the suite run on what it changed since the tester's test
     failed. The tests are still only the tester's."""
     story.worked()
+    if story.known["step"] == "conflict":
+        raise Stop(asked(story))
     if story.known["step"] not in BUILDING:
         raise Stop("No test is waiting to be built for. The tester goes first: mainline-cycle red.")
     if not story.known.get("failing"):
@@ -597,6 +623,7 @@ def built(story):
     passed, said = story.test(story.known["suite"], story.known["reports"])
     if not passed:
         story.keep(failure=said)
+        conflict(story)
         raise Stop("The suite still fails. Change the code, then run mainline-cycle green again.")
     hidden = story.hidden()
     if hidden:
@@ -642,12 +669,34 @@ def green(story, args):
 def run_suite(story):
     passed, said = story.test(story.known["suite"], story.known["reports"])
     if not passed:
+        story.keep(failure=said)
+        conflict(story)
         still_red(story, "The suite still fails.", said)
     hidden = story.hidden()
     if hidden:
         still_red(story, "\n".join([HIDDEN, *hidden]), [HIDDEN, *hidden])
     story.keep(step="passed", trailer=agents_line())
     print("The linter and the suite pass. Next: commit the scenario.")
+
+
+def conflict(story):
+    """Stops when the change broke an older acceptance test. One of the two
+    is wrong, or the build is, and only the developer can say which."""
+    broken = story.broken()
+    if not broken:
+        return
+    story.keep(step="conflict", broken=broken)
+    raise Stop(asked(story))
+
+
+def asked(story):
+    """The older tests the change broke, beside the scenario, and the
+    question for the developer."""
+    scenario = story.known.get("scenario_text") or story.known["scenario"]
+    return "\n".join(["The change breaks an older acceptance test:", *story.known["broken"], "",
+                       "It was built for this scenario:", "", *(f"  {line}" for line in scenario.splitlines()), "",
+                       ("Show the developer both, and ask which is wrong: the older test is out of date, the "
+                        "scenario is wrong, or the build is. Change nothing until they say.")])
 
 
 def shown(story, migrations):
