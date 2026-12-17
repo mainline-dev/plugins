@@ -24,7 +24,7 @@ setup() {
   current="$1"
   room="$(cd "$(mktemp -d)" && pwd -P)"
   mkdir -p "$room/bin" "$room/checkout/checks" "$room/checkout/engine"
-  echo '{"capability": "tester", "image": "mainline/specialist:0.3.1"}' > "$room/job.json"
+  echo '{"capability": "tester", "image": "ghcr.io/mainline-dev/specialist@sha256:5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f"}' > "$room/job.json"
   (
     cd "$room/checkout" || exit 1
     git init -q -b master
@@ -54,7 +54,7 @@ FAKE
 #!/bin/sh
 step=other
 for word in "$@"; do
-  case "$word" in mounts|commits|check|tester|builder|reviewer|refactorer) step="$word"; break ;; esac
+  case "$word" in verify|mounts|commits|check|tester|builder|reviewer|refactorer) step="$word"; break ;; esac
 done
 given=none
 for name in ANTHROPIC_API_KEY OPENAI_API_KEY OPENROUTER_API_KEY; do
@@ -68,6 +68,10 @@ for word in "$@"; do
   esac
 done
 case "$step" in
+  verify)
+    [ -f "$ROOM/unsigned" ] && { echo "Error: no matching signatures"; exit 1; }
+    echo "The signatures were verified"
+    ;;
   mounts)
     tr '\0' '\n' > "$ROOM/untracked"
     [ -f "$ROOM/bad_job" ] && { echo "job.json is not a whole job"; exit 2; }
@@ -76,7 +80,7 @@ case "$step" in
     echo "type=bind,source=$ROOM/checkout/checks,target=/work/checks"
     echo "--tmpfs"
     echo "/work/checks/wiring:ro"
-    echo "mainline/specialist:0.3.1"
+    echo "ghcr.io/mainline-dev/specialist@sha256:5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f"
     echo "tester"
     ;;
   commits)
@@ -129,7 +133,7 @@ FAKE
 # The job with a pass to record its run with, as Mainline gives it.
 with_pass() {
   cat > "$room/job.json" <<'JOB'
-{"capability": "tester", "image": "mainline/specialist:0.3.1", "may_edit": ["checks", "not_there"],
+{"capability": "tester", "image": "ghcr.io/mainline-dev/specialist@sha256:5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f", "may_edit": ["checks", "not_there"],
  "record": {"url": "https://mainline.dev/api/runs", "token": "pass-for-one-run.signed"}}
 JOB
 }
@@ -158,12 +162,12 @@ launch "$room/job.json"
 [ "$code" = 0 ] || fail "exit $code"
 call tester | grep -q -- "--mount type=bind,source=$room/checkout/checks,target=/work/checks" || fail "the mount is missing"
 call tester | grep -q -- "--tmpfs /work/checks/wiring:ro" || fail "the mask is missing"
-call tester | grep -q "mainline/specialist:0.3.1 tester /job.json" || fail "the image or capability is wrong"
+call tester | grep -q "ghcr.io/mainline-dev/specialist@sha256:5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f tester /job.json" || fail "the image or capability is wrong"
 call tester | grep -q "docker.sock" && fail "the Docker socket was mounted"
 call tester | grep -q "$room/checkout:" && fail "the whole checkout was mounted"
 
 setup "the builder's container gets the checkout with the tests locked"
-echo '{"capability": "builder", "image": "mainline/specialist:0.3.1"}' > "$room/job.json"
+echo '{"capability": "builder", "image": "ghcr.io/mainline-dev/specialist@sha256:5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f"}' > "$room/job.json"
 cat > "$room/plan" <<PLAN
 --mount
 type=bind,source=$room/checkout/.,target=/work/.,readonly
@@ -171,7 +175,7 @@ type=bind,source=$room/checkout/.,target=/work/.,readonly
 type=bind,source=$room/checkout/engine,target=/work/engine
 --tmpfs
 /work/.git:ro
-mainline/specialist:0.3.1
+ghcr.io/mainline-dev/specialist@sha256:5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f
 builder
 PLAN
 launch "$room/job.json"
@@ -179,7 +183,7 @@ launch "$room/job.json"
 call builder | grep -q -- "--mount type=bind,source=$room/checkout/.,target=/work/.,readonly " || fail "the checkout is not read-only"
 call builder | grep -q -- "--mount type=bind,source=$room/checkout/engine,target=/work/engine " || fail "the code can't be written"
 call builder | grep -q -- "--tmpfs /work/.git:ro" || fail "the git history is not masked"
-call builder | grep -q "mainline/specialist:0.3.1 builder /job.json" || fail "the image or capability is wrong"
+call builder | grep -q "ghcr.io/mainline-dev/specialist@sha256:5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f builder /job.json" || fail "the image or capability is wrong"
 [ "$(calls tester)" = 0 ] || fail "the tester ran"
 
 setup "a note goes to the specialist's container beside its job"
@@ -217,11 +221,11 @@ grep -q "missing.txt is not a file" "$room/err" || fail "the reason was not give
 # between them for another.
 setup_review() {
   setup "$1"
-  echo '{"capability": "reviewer", "image": "mainline/specialist:0.3.1"}' > "$room/job.json"
+  echo '{"capability": "reviewer", "image": "ghcr.io/mainline-dev/specialist@sha256:5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f"}' > "$room/job.json"
   cat > "$room/plan" <<PLAN
 --mount
 type=bind,source=$room/checkout/.,target=/work/.,readonly
-mainline/specialist:0.3.1
+ghcr.io/mainline-dev/specialist@sha256:5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f
 reviewer
 PLAN
   (
@@ -316,7 +320,7 @@ launch "$room/job.json"
 # The job for a tester on another provider's model.
 on_provider() {
   cat > "$room/job.json" <<JOB
-{"capability": "tester", "image": "mainline/specialist:0.3.1", "provider": "$1", "model": "the-model"}
+{"capability": "tester", "image": "ghcr.io/mainline-dev/specialist@sha256:5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f", "provider": "$1", "model": "the-model"}
 JOB
 }
 
@@ -472,7 +476,7 @@ setup "no container is given the pass"
 with_pass
 launch "$room/job.json"
 [ "$code" = 0 ] || fail "exit $code"
-[ "$(grep -c '"capability": "tester", "image": "mainline/specialist:0.3.1"' "$room/jobs_seen")" = 3 ] \
+[ "$(grep -c '"capability": "tester", "image": "ghcr.io/mainline-dev/specialist@sha256:5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f"' "$room/jobs_seen")" = 3 ] \
   || fail "the containers were given: $(cat "$room/jobs_seen")"
 grep -q "pass-for-one-run" "$room/jobs_seen" && fail "a container could read the pass"
 grep -q "pass-for-one-run" "$room/docker.log" && fail "the pass was on a command line"
@@ -617,11 +621,34 @@ grep -q "not recorded" "$room/err" || fail "it said: $(cat "$room/err")"
 
 setup_review "a reviewer's run is recorded with no files"
 cat > "$room/job.json" <<'JOB'
-{"capability": "reviewer", "image": "mainline/specialist:0.3.1", "may_edit": [],
+{"capability": "reviewer", "image": "ghcr.io/mainline-dev/specialist@sha256:5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f", "may_edit": [],
  "record": {"url": "https://mainline.dev/api/runs", "token": "pass-for-one-run.signed"}}
 JOB
 launch "$room/job.json"
 [ "$code" = 0 ] || fail "exit $code"
 [ "$(sent outcome) $(sent files)" = '"finished" {}' ] || fail "the run sent was: $(cat "$room/curl.body")"
+
+setup "an image Mainline didn't sign never runs"
+touch "$room/unsigned"
+launch "$room/job.json"
+[ "$code" = 2 ] || fail "exit $code"
+grep -q "couldn't be verified" "$room/err" || fail "it said: $(cat "$room/err")"
+[ "$(calls mounts)$(calls tester)" = 00 ] || fail "something ran: $(cat "$room/docker.log")"
+
+setup "the image is checked as Mainline's own before anything runs"
+launch "$room/job.json"
+[ "$code" = 0 ] || fail "exit $code"
+head -1 "$room/docker.log" | grep -q "^verify " || fail "the first call was: $(head -1 "$room/docker.log")"
+call verify | grep -q "ghcr.io/sigstore/cosign/cosign@sha256:7d08ec40d6f6fd9ced81a498c367ee6d4dd90d73218f58a791f78661bdbef769 verify ghcr.io/mainline-dev/specialist@sha256:5e1f" || fail "cosign or the image is wrong: $(call verify)"
+call verify | grep -q -- "--certificate-identity https://github.com/mainline-dev/cli/.github/workflows/publish.yml@refs/heads/master" || fail "the signer is wrong: $(call verify)"
+call verify | grep -q -- "--certificate-oidc-issuer https://token.actions.githubusercontent.com" || fail "the issuer is wrong: $(call verify)"
+call verify | grep -q "key=none" || fail "the check was given the key"
+
+setup "an image not named by its digest never runs"
+echo '{"capability": "tester", "image": "ghcr.io/mainline-dev/specialist:latest"}' > "$room/job.json"
+launch "$room/job.json"
+[ "$code" = 2 ] || fail "exit $code"
+grep -q "digest" "$room/err" || fail "it said: $(cat "$room/err")"
+[ -f "$room/docker.log" ] && fail "docker ran: $(cat "$room/docker.log")"
 
 if [ "$failures" = 0 ]; then echo "All launcher tests passed."; else echo "$failures failed." >&2; exit 1; fi

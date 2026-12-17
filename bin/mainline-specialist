@@ -15,6 +15,11 @@
 # The job file comes from Mainline and is passed on unchanged. The note is for
 # the builder, such as the failing test's output, or is the refactoring a
 # developer picked: the specialist refuses one for anybody else. This script:
+#   0. checks the job's image is one Mainline signed: built and signed by the
+#      publishing workflow of github.com/mainline-dev/cli, and named by its
+#      digest, so the image checked is the image that runs. Cosign does the
+#      check, from its own image, pinned by its digest. Nothing runs if it
+#      fails;
 #   1. asks the job's image which paths to mount and which to cover with
 #      something empty: the folders held back, and whatever git doesn't
 #      track, such as a .env. What you `git add` is tracked;
@@ -45,6 +50,12 @@
 # The specialist's answer is the last line of output, as JSON.
 
 set -eu
+
+# Who may sign the specialist's image, and cosign's own image, which checks
+# that they did.
+SIGNER="https://github.com/mainline-dev/cli/.github/workflows/publish.yml@refs/heads/master"
+ISSUER="https://token.actions.githubusercontent.com"
+COSIGN="ghcr.io/sigstore/cosign/cosign@sha256:7d08ec40d6f6fd9ced81a498c367ee6d4dd90d73218f58a791f78661bdbef769"
 
 # Where a run may be told to Mainline. A job names one of these, or its run
 # is told to nobody.
@@ -94,6 +105,8 @@ command -v docker >/dev/null 2>&1 || stop "Docker is not installed, or not on th
 # about the job; the image's own answer below must name the same one.
 image="$(sed -n 's/.*"image"[[:space:]]*:[[:space:]]*"\([A-Za-z0-9][A-Za-z0-9._\/:@-]*\)".*/\1/p' "$job" | head -1)"
 [ -n "$image" ] || stop "$1 names no image to run."
+printf '%s' "$image" | grep -Eq '@sha256:[0-9a-f]{64}$' ||
+  stop "$1 names the image '$image' by a tag, which can be moved after the image is checked. A job names its image by its digest."
 
 # Who serves the job's model, and so which key it needs: the keychain service
 # it is kept under, and what the specialist reads it as. A job made before
@@ -126,6 +139,14 @@ snapshot() {
 # one entry, ending in a slash.
 untracked() { git -C "$checkout" ls-files -z --others --directory --no-empty-directory "$@"; }
 untracked > "$room/untracked" || stop "Git can't say which files it tracks, so nothing ran."
+
+# 0. Whether Mainline signed the image. The check is given no key and none of
+#    the checkout.
+if ! docker run --rm "$COSIGN" verify "$image" \
+    --certificate-identity "$SIGNER" --certificate-oidc-issuer "$ISSUER" > "$room/verified" 2>&1; then
+  cat "$room/verified" >&2
+  stop "The image '$image' couldn't be verified as one Mainline signed, so nothing ran."
+fi
 
 # 1. What to mount. This container sees the checkout read-only, and has no
 #    network and no key. Every mount is a strict bind: Docker refuses a path
