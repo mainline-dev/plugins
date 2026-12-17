@@ -49,6 +49,51 @@ class AnOlderTestBreaks(unittest.TestCase):
 
 
 
+class TheReportNamesNoFileOrTheWrongOne(unittest.TestCase):
+    """A report's word for which file a test is in can't be relied on, so the
+    older test is found by its own name in the tester's files."""
+
+    def conflict(self, reported_file):
+        shop = Shop()
+        self.addCleanup(shop.close)
+        shop.write("checks/cash.sh", "# cash\ngrep -q cash engine/pay.txt\n")
+        shop.git("commit", "-q", "-a", "-m", "named")
+        shop.suite_is_loud("junit")
+        shop.suite_names_the_file_of_each_test(as_=reported_file)
+        shop.start(reports=True)
+        shop.scenario_is_red("cards")
+        shop.write("engine/pay.txt", "takes cards\n")
+        self.assertNotEqual(shop.built(), 0)
+        return shop
+
+    def test_the_file_that_holds_the_test_is_shown_when_the_report_names_another(self):
+        shop = self.conflict("checks/helpers.sh")
+
+        self.assertTrue(shop.said("Till cash [checks/cash.sh]"), shop.output)
+
+    def test_the_cycle_still_stops_when_the_report_names_no_file(self):
+        shop = self.conflict(None)
+
+        self.assertTrue(shop.said("Till cash [checks/cash.sh]"), shop.output)
+        self.assertTrue(shop.said("which is wrong"), shop.output)
+
+    def test_a_unit_test_that_fails_is_no_conflict_though_an_acceptance_test_says_its_name(self):
+        shop = Shop()
+        self.addCleanup(shop.close)
+        shop.write("checks/cash.sh", "# cash\ngrep -q cash engine/pay.txt\n")
+        shop.write("engine/units.txt", "cash\n")
+        shop.git("add", "-A")
+        shop.git("commit", "-q", "-m", "a unit test")
+        shop.suite_is_loud("junit")
+        shop.suite_names_the_file_of_each_test(as_="engine/units.txt")
+        shop.start(reports=True)
+        shop.scenario_is_red("cards")
+        shop.write("engine/pay.txt", "takes cards\n")
+
+        self.assertNotEqual(shop.built(), 0)
+        self.assertFalse(shop.said("which is wrong"), shop.output)
+
+
 class TheBuildIsWrong(unittest.TestCase):
     """The developer says the older test and the scenario are both right, so
     the build has to change."""

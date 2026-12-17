@@ -430,8 +430,26 @@ class Story:
         """Each older acceptance test the suite's last run failed: a test in
         the tester's paths other than the ones its run left failing."""
         mine = set(self.known.get("failing") or [])
-        return [[name, path, own] for name, (path, own) in sorted(self.failed.items())
-                if path and name not in mine and self.testers_paths([path])]
+        found = [[name, self.file_of(path, own), own] for name, (path, own) in sorted(self.failed.items())
+                 if name not in mine]
+        return [[name, path, own] for name, path, own in found if path]
+
+    def file_of(self, reported, own):
+        """The tester's file the test is in, or None when it is in none of
+        them. Some runners name no file, and minitest's names the first of a
+        group's, so the report's word holds only for a file that says the
+        test's own name. Otherwise it is the tester's file that says it, the
+        first where several do."""
+        reported = os.path.normpath(reported) if reported else None
+        if reported and own in self.text_of(reported):
+            return next(iter(self.testers_paths([reported])), None)
+        tests = self.testers_paths(self.checkout.git("ls-files", "-z").split("\0"))
+        holding = [path for path in tests if own and own in self.text_of(path)]
+        return next(iter([*holding, *self.testers_paths([reported] if reported else [])]), None)
+
+    def text_of(self, path):
+        file = self.checkout.root / path
+        return file.read_text(errors="replace") if file.is_file() else ""
 
     def hidden(self):
         """Each test the tester's run left failing that the report of the

@@ -163,6 +163,15 @@ class Shop:
         self.git("commit", "-q", "-a", "-m", "loud")
         self.first = self.head()
 
+    def suite_names_the_file_of_each_test(self, as_):
+        """The report gives every test that file, as minitest's does with the
+        first of a group, or none at all, as many runners do."""
+        suite = (self.checkout / "suite").read_text()
+        given = f" file={{quoteattr({as_!r})}}" if as_ else ""
+        self._script(self.checkout / "suite", suite.replace(" file={quoteattr(str(c))}", given))
+        self.git("commit", "-q", "-a", "-m", "reports files its own way")
+        self.first = self.head()
+
     def _loud_suite(self, runner="junit", leaves_out="", skips=""):
         return LOUD_SUITE.replace("RUNNER", runner).replace("LEFT_OUT", leaves_out).replace("SKIPPED", skips)
 
