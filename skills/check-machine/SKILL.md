@@ -7,7 +7,7 @@ description: Check this machine has what the team's coding agents need, Docker f
 
 Mainline's setup has a "Your machine" step. It is done once every check has passed on the person's own machine, and only they see their results. The check runs as a script, so what it found reaches Mainline as it found it.
 
-The script is `"${CLAUDE_PLUGIN_ROOT}/scripts/mainline-machine-check"`. If that path still begins with a dollar sign where you read this, you are not in Claude Code: tell the person the machine check runs only there, and stop.
+The script is `"${CLAUDE_PLUGIN_ROOT}/scripts/mainline-machine-check"`. If that path still begins with a dollar sign where you read this, you are in Codex: the script is `scripts/mainline-machine-check` in the plugin's own folder, two folders above this skill's folder. If you find no script there, tell the person the machine check can't run here, and stop.
 
 ## 1. Get the pass
 

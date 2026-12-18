@@ -4,16 +4,21 @@ is stood in for by a script that does what a test tells the specialist to do.
 The made-up shop keeps its code in engine/, its tests in checks/, and runs
 them with ./suite, which passes when every check does."""
 
+import ast
 import json
 import os
 import pathlib
 import re
+import shlex
 import shutil
 import subprocess
 import sys
 import tempfile
 
 CYCLE = pathlib.Path(__file__).resolve().parent.parent / "bin" / "mainline-cycle"
+# How a patch of Codex's names what it does to a file.
+CODEX_SAYS = {"added": "Add", "updated": "Update", "deleted": "Delete"}
+CODEX_HOOKS = pathlib.Path(__file__).resolve().parent.parent / "plugins" / "codex" / "mainline" / "hooks" / "hooks.json"
 
 LAUNCHER = """#!/usr/bin/env python3
 import json, os, pathlib, subprocess, sys
@@ -135,7 +140,11 @@ class Shop:
         self.turns = 0
         self.elsewhere = False
         self.code, self.output = None, ""
-        self.surroundings = {name: value for name, value in os.environ.items() if name != "MAINLINE_AGENT"}
+        # The agent running these tests says nothing of itself, and Codex's
+        # settings are the shop's own.
+        self.surroundings = {name: value for name, value in os.environ.items()
+                             if name != "MAINLINE_AGENT" and not name.startswith("CODEX_")}
+        self.surroundings["CODEX_HOME"] = str(self.room / "codex")
 
     def close(self):
         shutil.rmtree(self.room)
@@ -259,6 +268,10 @@ sys.exit(bad)
         """The agent that runs the cycle, as its settings name it."""
         self.surroundings["MAINLINE_AGENT"] = name
 
+    def in_codex(self):
+        """The main agent is Codex, which says so to each command it runs."""
+        self.surroundings["CODEX_THREAD_ID"] = "thread-1"
+
     # What the main agent runs.
 
     def _run(self, *arguments, inside="."):
@@ -355,13 +368,15 @@ sys.exit(bad)
     def tidy(self, number, step="do"):
         return self._run("tidy", self._job("refactorer", "ABC12345", step=step), str(number))
 
-    def main_agent_tries(self, tool, inside=".", **wants):
+    def main_agent_tries(self, tool, inside=".", hook=None, **wants):
         """What the plugin's hook says when the main agent asks to use a tool:
-        deny, ask, or None to leave it to Claude Code."""
+        deny, ask, or None to leave it to Claude Code. The hook is the
+        command a plugin's hooks run, Claude Code's by default."""
         asked = json.dumps({"hook_event_name": "PreToolUse", "cwd": str(self.checkout / inside), "tool_name": tool,
                             "tool_input": wants, "transcript_path": "/sessions/one.jsonl"})
-        ran = subprocess.run([sys.executable, str(self.room / "bin" / "mainline-cycle"), "hook"], input=asked,
-                             cwd=self.checkout / inside, capture_output=True, text=True, check=True)
+        hook = hook or [sys.executable, str(self.room / "bin" / "mainline-cycle"), "hook"]
+        ran = subprocess.run(hook, input=asked, cwd=self.checkout / inside, capture_output=True, text=True,
+                             check=True, env={**self.surroundings, "ROOM": str(self.room)})
         said = json.loads(ran.stdout)["hookSpecificOutput"] if ran.stdout.strip() else {}
         self.output = said.get("permissionDecisionReason", "")
         return said.get("permissionDecision")
@@ -382,6 +397,58 @@ sys.exit(bad)
 
     def runs_in_the_shell(self, command, inside="."):
         return self.main_agent_tries("Bash", inside=inside, command=command)
+
+    def codex_tries(self, tool, inside=".", **wants):
+        """What the hook in the Codex plugin says when Codex asks to use a
+        tool: deny, or None to leave it to Codex and its rules."""
+        hooks = json.loads(CODEX_HOOKS.read_text())["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
+        return self.main_agent_tries(tool, inside=inside, hook=["sh", "-c", hooks.replace(
+            "${PLUGIN_ROOT}/scripts/mainline-cycle", str(self.room / "bin" / "mainline-cycle"))], **wants)
+
+    def codex_patches(self, *changes, inside="."):
+        """Codex changes files with one patch: each change is the file and
+        what happens to it, added, updated, deleted, or moved to a path."""
+        lines = ["*** Begin Patch"]
+        for path, how in changes:
+            if how.startswith("moved to "):
+                lines += [f"*** Update File: {path}", f"*** Move to: {how[len('moved to '):]}", "@@", "-a", "+b"]
+            else:
+                lines += [f"*** {CODEX_SAYS[how]} File: {path}", *({"added": ["+b"], "updated": ["@@", "-a", "+b"],
+                                                                      "deleted": []}[how])]
+        return self.codex_tries("apply_patch", inside=inside, command="\n".join([*lines, "*** End Patch"]))
+
+    def codex_edits(self, path):
+        return self.codex_patches((path, "updated"))
+
+    def codex_runs_in_the_shell(self, command, inside="."):
+        return self.codex_tries("Bash", inside=inside, command=command)
+
+    def codex_asks_before(self, command):
+        """Whether the rules the cycle gave Codex have it ask the developer
+        before it runs that command, and None when no rule names it. Codex
+        sees a command's words only when it is one plain command whose
+        program isn't quoted, and knows a program by its name alone."""
+        rules = self.room / "codex" / "rules" / "mainline.rules"
+        if command.lstrip()[:1] in "'\"" or re.search(r"[;&|<>`$()]", command):
+            return False
+        words = shlex.split(command)
+        words[0] = os.path.basename(words[0])
+        decided = set()
+        for pattern, decision in re.findall(r"prefix_rule\(\s*pattern\s*=\s*(\[.*?\]\]?)\s*,\s*decision\s*=\s*\"(\w+)\"",
+                                            rules.read_text() if rules.exists() else "", re.DOTALL):
+            pattern = ast.literal_eval(pattern)
+            if len(words) >= len(pattern) and all(
+                    word in each if isinstance(each, list) else word == each for word, each in zip(words, pattern)):
+                decided.add(decision)
+        return None if not decided else "forbidden" in decided or "prompt" in decided
+
+    def codex_rules(self):
+        rules = self.room / "codex" / "rules" / "mainline.rules"
+        return rules.read_text() if rules.exists() else None
+
+    def cycle(self):
+        """The cycle's own path, as the main agent runs it."""
+        return str(self.room / "bin" / "mainline-cycle")
 
     def agree(self):
         """The developer agrees to the migration they were shown."""

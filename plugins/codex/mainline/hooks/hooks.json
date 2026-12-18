@@ -1,0 +1,17 @@
+{
+  "description": "While a story is worked through its specialists, blocks Codex's edits to the checkout until the tester's test fails and its edits to the tests at any time, and writes down each tool call in the repository's .git folder. The cycle's own rules for Codex have it ask the developer before a step that is theirs to decide.",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "command -v python3 >/dev/null 2>&1 || exit 0; exec python3 \"${PLUGIN_ROOT}/scripts/mainline-cycle\" hook codex",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

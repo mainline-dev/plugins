@@ -90,7 +90,7 @@ MOST_FAILURES = 20  # told in full, and the rest by name
 MOST_LINES = 40  # of any one failure
 TRIES = 3  # the builder's, on one scenario
 BUILDING = ("red", "migration", "passed")  # the steps in which the main agent may change the code
-AGENT = "claude-code"  # whose plugin this comes with, unless MAINLINE_AGENT names another
+AGENT = "claude-code"  # whose plugin this comes with, unless MAINLINE_AGENT or Codex names another
 TESTERS_RUN = re.compile(r"^Mainline-Tester-Run: (\S+)\s*$", re.MULTILINE)
 # Git's hooks. While a story is worked, git runs the cycle's own copy of each,
 # which checks the commit's message and then runs the repo's own hook.
@@ -107,6 +107,16 @@ MAINLINE_RUNS = ("https://mainline.dev/api/runs", "https://dev.mainline.dev/api/
 # A line that only closes what a test opened, such as end, }, }) or ):
 CLOSES = re.compile(r"(end|[\])}>]+)[\]\[)(}{>;,:\s]*\Z")
 THEIRS = re.compile(r"mainline-cycle['\"]?\s+(start|agree|again|drop|stop|wrong)\b")
+# The steps Codex runs outside its sandbox: those it asks the developer
+# about first, and the rest. Its hooks can't have it ask, but its rules can.
+CODEX_ASKS = ("start", "agree", "again", "drop", "stop", "wrong")
+CODEX_RUNS = ("red", "green", "commit", "update", "review", "suggest", "tidy")
+# A step of the cycle's as Codex's rules see it: one plain command, whose
+# program isn't quoted. Codex applies no rule to anything else.
+PLAIN = re.compile(r"[^\s'\"]*mainline-cycle\s+\w+(\s[^;&|<>`$()]*)?")
+# The files a patch of Codex's changes: those it adds, updates or deletes,
+# and where it moves one to.
+PATCHED = re.compile(r"^\*\*\* (?:(?:Add|Update|Delete) File|Move to): (.+?)\s*$", re.MULTILINE)
 
 # How minitest lists what failed, after its tests and before it counts them.
 MINITEST = re.compile(r"^ +\d+\) (?:Failure|Error):$")
@@ -581,17 +591,47 @@ def commit_check(message_file):
 
 def agents_line():
     """The line each commit has, saying which coding agent did the work."""
-    agent = os.environ.get("MAINLINE_AGENT", AGENT)
+    agent = os.environ.get("MAINLINE_AGENT", "codex" if in_codex() else AGENT)
     if not re.fullmatch(r"[a-z0-9-]+", agent):
         raise Stop("MAINLINE_AGENT names the coding agent in each commit, in small letters, digits and dashes, such as "
                    "codex.")
     return f"Mainline-Agent: {agent}"
 
 
+def in_codex():
+    """Whether Codex runs the cycle: it names its thread to each command."""
+    return bool(os.environ.get("CODEX_THREAD_ID"))
+
+
+def codex_rules():
+    """Codex's rules for the cycle's steps. Codex knows a program by its
+    name, wherever the plugin puts it."""
+    def rule(steps, decision):
+        return f"prefix_rule(pattern = {json.dumps(['mainline-cycle', list(steps)])}, decision = \"{decision}\")\n"
+
+    return ("# Put here by mainline-cycle, and put back if they change. Codex asks the developer before\n"
+            "# each step that is theirs, and runs the rest outside its sandbox.\n" +
+            rule(CODEX_ASKS, "prompt") + rule(CODEX_RUNS, "allow"))
+
+
+def give_codex_its_rules():
+    """Puts the cycle's rules in Codex's own settings, unless they are there
+    already. Codex reads them only as it starts."""
+    rules = pathlib.Path(os.environ.get("CODEX_HOME") or pathlib.Path.home() / ".codex") / "rules" / "mainline.rules"
+    if rules.exists() and rules.read_text() == codex_rules():
+        return
+    rules.parent.mkdir(parents=True, exist_ok=True)
+    rules.write_text(codex_rules())
+    raise Stop(f"Codex now has the rules that make it ask the developer before each step that is theirs, in {rules}. "
+               "It reads them only as it starts. Ask the developer to restart Codex, then start the story again.")
+
+
 def start(story, args):
     if story.known:
         raise Stop(f"{story.known['story']} is already being worked here.")
     agents_line()
+    if in_codex():
+        give_codex_its_rules()
     job = story.job(args.job, "tester")
     name = job["story"]["short_id"]
     if story.checkout.git("status", "--porcelain", "--untracked-files=no").strip():
@@ -1055,16 +1095,33 @@ def tidy(story, args):
     print("The linter and the suite pass. Next: commit the refactoring.")
 
 
-def hook(asked):
-    """What to tell Claude Code about a tool call: a decision and why, or
-    None to leave the call to its own rules."""
+def hook(asked, codex=False):
+    """What to tell Claude Code or Codex about a tool call: a decision and
+    why, or None to leave the call to its own rules. Codex can't be told to
+    ask, so its rules ask for it."""
     wants = asked.get("tool_input", {})
     if asked.get("tool_name") == "Bash":
         step = THEIRS.search(wants.get("command", ""))
-        return ("ask", question(step.group(1), asked, wants["command"])) if step else None
-    path = wants.get("file_path") or wants.get("notebook_path")
-    if not path or asked.get("tool_name") not in EDITS:
+        if step and codex and not PLAIN.fullmatch(wants["command"].strip()):
+            return "deny", ("Codex asks the developer before this step only when it is run as a plain command: the "
+                            "script's full path, not quoted, then the step and its arguments, with nothing before or "
+                            "after.")
+        return ("ask", question(step.group(1), asked, wants["command"])) if step and not codex else None
+    if asked.get("tool_name") == "apply_patch":
+        paths = PATCHED.findall(wants.get("command", ""))
+    elif asked.get("tool_name") in EDITS:
+        paths = [wants.get("file_path") or wants.get("notebook_path")]
+    else:
         return None
+    for path in filter(None, paths):
+        decided = edit(asked, path)
+        if decided:
+            return decided
+    return None
+
+
+def edit(asked, path):
+    """Whether the main agent may write a file: deny, and why, or None."""
     path = pathlib.Path(os.path.realpath(os.path.join(asked.get("cwd", "."), path)))
     story = story_around(path.parent)
     if story is None or story.known is None:
@@ -1139,12 +1196,12 @@ def question(step, asked, command):
             "stop": "Stop working this story through its specialists? The main agent can then edit the checkout."}[step]
 
 
-def answer_hook():
+def answer_hook(codex=False):
     """Says nothing when anything goes wrong. A step that finds a change no
     specialist made still stops the cycle."""
     try:
         asked = json.load(sys.stdin)
-        decided = hook(asked)
+        decided = hook(asked, codex=codex)
     except Exception as error:  # noqa: BLE001
         print(f"mainline-cycle hook: {error}", file=sys.stderr)
         return
@@ -1191,7 +1248,7 @@ def main():
         if do is tidy:
             step.add_argument("number", type=int, help="the suggestion's number")
         step.set_defaults(do=do)
-    steps.add_parser("hook")
+    steps.add_parser("hook").add_argument("agent", nargs="?", choices=["codex"])
     steps.add_parser("commit-check").add_argument("message_file")
     step = steps.add_parser("wrong", help="the developer's answer to a conflict with an older acceptance test")
     step.add_argument("which", choices=("build", "scenario", "test"),
@@ -1202,7 +1259,7 @@ def main():
         steps.add_parser(name).set_defaults(do=do)
     args = parser.parse_args()
     if args.step == "hook":
-        answer_hook()
+        answer_hook(codex=args.agent == "codex")
         return 0
     if args.step == "commit-check":
         return 0 if commit_check(args.message_file) else 1

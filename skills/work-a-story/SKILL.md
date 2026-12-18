@@ -5,7 +5,7 @@ description: Build one Mainline story by working through its acceptance scenario
 
 # Work a story
 
-If Mainline's `get_job` tool is available and you are in Claude Code, use the `work-with-specialists` skill instead of this one, unless the person asks you to build the story yourself.
+If Mainline's `get_job` tool is available, use the `work-with-specialists` skill instead of this one, unless the person asks you to build the story yourself.
 
 You are building one story from the team's Mainline map. People on the team wrote and approved its acceptance scenarios. Your job is to make them pass in small, safe steps, then stop so a person can be walked through the change.
 

@@ -1,0 +1,117 @@
+#!/usr/bin/env python3
+"""Checks this machine has what a team's coding agents need, and tells
+Mainline, so setup's "Your machine" step shows each check. For now there is
+one check: Docker, which the tester runs in.
+
+    mainline-machine-check PASS_FILE
+
+PASS_FILE holds what get_machine_check gave, unchanged: the address to send
+to and the pass to send with, for one person's setup on one team. The pass
+goes only to one of Mainline's own addresses, letter for letter, and is
+never printed. It lasts an hour; Mainline says when it has run out.
+
+Exits 0 when every check passed, 1 when one failed, 2 when Mainline refused
+what was sent, and 3 when nothing was sent."""
+
+import json
+import subprocess
+import sys
+import urllib.error
+import urllib.request
+
+ADDRESSES = ("https://mainline.dev/api/machine-checks", "https://dev.mainline.dev/api/machine-checks")
+NAMES = {"docker": "Docker"}
+
+
+def check_docker():
+    """Whether Docker is installed and running here, and if not, what's
+    wrong and how to fix it."""
+    try:
+        running = subprocess.run(["docker", "info"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                 timeout=30).returncode == 0
+    except FileNotFoundError:
+        return {"name": "docker", "passed": False, "problem": "Docker is not installed on this machine.",
+                "fix": "Install Docker Desktop from https://docs.docker.com/get-docker/, start it, then run the "
+                       "check again."}
+    except subprocess.TimeoutExpired:
+        running = False
+    if running:
+        return {"name": "docker", "passed": True}
+    return {"name": "docker", "passed": False, "problem": "Docker is installed but not running.",
+            "fix": "Start Docker Desktop, or the Docker service, then run the check again."}
+
+
+def send(url, token, body):
+    """Mainline's answer to what was sent: its status and what it said. The
+    script gives its own name, since Cloudflare, in front of Mainline,
+    refuses the one Python gives."""
+    request = urllib.request.Request(url, data=body.encode(), method="POST",
+                                     headers={"Content-Type": "application/json",
+                                              "User-Agent": "mainline-machine-check",
+                                              "Authorization": "Bearer " + token})
+    try:
+        with urllib.request.urlopen(request, timeout=30) as answer:
+            return answer.status, read(answer)
+    except urllib.error.HTTPError as refused:
+        return refused.code, read(refused)
+
+
+def read(answer):
+    try:
+        said = json.loads(answer.read().decode() or "{}")
+    except ValueError:
+        return {}
+    return said if isinstance(said, dict) else {}
+
+
+def given_pass(path):
+    """The address and the pass in the file, or None."""
+    try:
+        with open(path) as given:
+            found = json.load(given)
+    except (OSError, ValueError):
+        return None
+    if isinstance(found, dict) and isinstance(found.get("url"), str) and isinstance(found.get("token"), str) \
+            and found["token"]:
+        return found
+    return None
+
+
+def say(check):
+    if check["passed"]:
+        print("%s: passed" % NAMES[check["name"]])
+    else:
+        print("%s: failed. %s" % (NAMES[check["name"]], check["problem"]))
+        print("  To fix it: %s" % check["fix"])
+
+
+def main(argv, send=send):
+    if len(argv) != 1:
+        print("usage: mainline-machine-check PASS_FILE", file=sys.stderr)
+        return 3
+    given = given_pass(argv[0])
+    if given is None:
+        print("mainline-machine-check: the pass could not be read, so nothing was sent. Ask your coding agent "
+              "for one with get_machine_check, and save its answer to a file unchanged.", file=sys.stderr)
+        return 3
+    if given["url"] not in ADDRESSES:
+        print("mainline-machine-check: the pass names an address that is not Mainline's, so nothing was sent.",
+              file=sys.stderr)
+        return 3
+
+    checks = [check_docker()]
+    for check in checks:
+        say(check)
+
+    status, said = send(given["url"], given["token"], json.dumps({"checks": checks}))
+    if status != 201:
+        print("mainline-machine-check: Mainline did not take the results (%s)." % status, file=sys.stderr)
+        if said.get("fix"):
+            print("  " + said["fix"], file=sys.stderr)
+        return 2
+    print("Sent to Mainline. Setup's \"Your machine\" step shows them.")
+    return 0 if all(check["passed"] for check in checks) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

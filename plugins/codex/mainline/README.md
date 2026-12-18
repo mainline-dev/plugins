@@ -30,17 +30,23 @@ Two cases need a server you add yourself, because the plugin's own server always
 
 ## What it connects to and runs
 
-The plugin contains five skills and the address of one server. It has no scripts or programs of its own, and it holds no token or password.
+The plugin contains six skills, one hook, three scripts and the address of one server. It holds no token or password.
 
-- **Connects to** one service: the Mainline MCP server at `https://mainline.dev/mcp`. You sign in through your browser, and Codex keeps that sign-in. It sends nothing to any other service.
+- **Connects to** one service: the Mainline MCP server at `https://mainline.dev/mcp`. You sign in through your browser, and Codex keeps that sign-in. Apart from the specialists below, it sends nothing to any other service.
 - **Reads** your team's maps, stories and acceptance scenarios, a story's scenarios as a feature file, the story import format and Mainline's own docs, through the server's tools. None of them can change anything your team edits. Reading a story is recorded: Mainline notes in its history that a coding agent read it, for whom and with which tool.
 - **Claims** a story with next: the one someone on your team handed to a coding agent longest ago, for the repo of your clone. It sends the clone's origin remote, and Mainline records the repo in the story's history. Claiming needs write access, which a team allows in its settings in Mainline and you tick when you sign in. Nothing else in Mainline changes.
 - **Runs in your project**, through Codex: your test suite, and `git` to read the history and the origin remote and to commit each step with the story ID. It doesn't push or deploy unless you ask.
-- **Writes** only in your project: the tests and code for a story, and the import file that propose-stories produces.
+- **Runs a hook** before Codex uses any tool. It reads the request on your machine and sends it nowhere. It does nothing unless you are working a story through its specialists. Then it blocks Codex's changes to that checkout until the tester's test for a scenario has been seen to fail. After that Codex may change the code, and never the acceptance tests. Until the story is ready for its walkthrough, it also writes down each tool call in `.git/mainline-cycle`: the tool, the file or command, and the time. That shows you how much the main agent did itself. You can delete it whenever you like. It needs Python 3. Codex runs it only once you have approved it: run `/hooks` in Codex and approve the Mainline hook, and again after each update of the plugin.
+- **Gives Codex rules** the first time a story is worked through its specialists. The script writes `mainline.rules` in Codex's rules folder, `~/.codex/rules`. They have Codex ask you before each step that is yours to decide, such as running a migration, and run the other steps without asking. Codex reads its rules only as it starts, so the script stops and asks you to restart Codex. It writes them again when the plugin is updated. You can read them, and delete them whenever you like.
+- **Runs specialists** with work-with-specialists, on a team that allows coding agents to write and has set up the repo. Each one runs in a Docker container that is given only the paths its job names, and none of the files git doesn't track. The script reads the API key for the provider your team chose from your keychain and gives it to that container alone, and the specialist sends what it reads to that provider. You pay for these runs. After each run the script tells Mainline what it cost, the model that served it, and the path and git fingerprint of each file it left. It sends this to the Mainline that made the job, and only when that is mainline.dev or dev.mainline.dev. A job that names any other address has nothing sent. The files' contents stay on your machine.
+- **Checks your machine** with check-machine, for setup's "Your machine" step, and sends Mainline what it found.
+- **Writes** only in your project: the tests and code for a story, and the import file that propose-stories produces. Outside it, only the rules above.
 
 ## Try
 
 - work-a-story: "Work on ABC12345"
+- work-with-specialists: "Work on ABC12345 with the specialists"
+- check-machine: "Check this machine for Mainline"
 - prepare-walkthrough: "Prepare the walkthrough for ABC12345"
 - propose-stories: "Propose stories from spec.md"
 - next: "Claim the next story"

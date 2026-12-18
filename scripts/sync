@@ -15,7 +15,8 @@ cd "$(dirname "$0")/.."
 # Each folder, and where its copy goes.
 copies="skills:plugins/claude/mainline/skills assets:plugins/claude/mainline/assets
 bin:plugins/claude/mainline/scripts
-skills:plugins/codex/mainline/skills assets:plugins/codex/mainline/assets"
+skills:plugins/codex/mainline/skills assets:plugins/codex/mainline/assets
+bin:plugins/codex/mainline/scripts"
 
 case "${1:-}" in
   "")

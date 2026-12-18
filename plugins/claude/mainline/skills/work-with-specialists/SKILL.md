@@ -1,13 +1,13 @@
 ---
 name: work-with-specialists
-description: Work one Mainline story through its specialists in Claude Code, one scenario at a time, where a tester, a builder, a reviewer and a refactorer each run in a container on a job Mainline makes. Use instead of work-a-story when Mainline's get_job tool is available and the team has set up this repo for coding agents, or when the person asks for the specialists. Do not use in Codex, or when get_job is not available.
+description: Work one Mainline story through its specialists in Claude Code or Codex, one scenario at a time, where a tester, a builder, a reviewer and a refactorer each run in a container on a job Mainline makes. Use instead of work-a-story when Mainline's get_job tool is available and the team has set up this repo for coding agents, or when the person asks for the specialists. Do not use when get_job is not available.
 ---
 
 # Work a story with specialists
 
 You coordinate, and by default you build. The tester writes each acceptance test first, without seeing the code. Once that test has been seen to fail, you write the code and its unit tests yourself. A team can set up a builder of its own to build instead. A script, `mainline-cycle`, holds the rules: it sees each test fail before anything is built, runs the linter and the suite, and makes each commit. While a story is being worked you can't edit the checkout until the tester's test fails, and you can never edit the acceptance tests. If the script stops, do what it says. Never work round it.
 
-The script is `"${CLAUDE_PLUGIN_ROOT}/scripts/mainline-cycle"`. Write that path in full wherever this page says `mainline-cycle`. If it still begins with a dollar sign where you read this, you are not in Claude Code: use work-a-story.
+The script is `"${CLAUDE_PLUGIN_ROOT}/scripts/mainline-cycle"`. If that path still begins with a dollar sign where you read this, you are in Codex: the script is `scripts/mainline-cycle` in the plugin's own folder, two folders above this skill's folder. Write its full path, without quotes, wherever this page says `mainline-cycle`, and run each step as a plain command, with nothing before or after it, so Codex's rules can tell which step it is. If you find no script there, use work-a-story.
 
 Each specialist run is paid for with the developer's own API key. Follow what they have said about cost, and tell them what each run cost.
 
