@@ -31,9 +31,10 @@ if "--linter" in given:
     linter = given[at + 1]
     del given[at:at + 2]
 lint = open(given[1]).read() if given[:1] == ["--lint"] else None
-note = open(given[0]).read() if given and lint is None else None
+failure = open(given[1]).read() if given[:1] == ["--failure"] else None
+note = open(given[0]).read() if given and lint is None and failure is None else None
 with open(room / "runs.jsonl", "a") as runs:
-    runs.write(json.dumps({"capability": job["capability"], "job": job, "note": note, "lint": lint,
+    runs.write(json.dumps({"capability": job["capability"], "job": job, "note": note, "lint": lint, "failure": failure,
                            "linter": linter}) + "\\n")
 broke = False
 waiting = sorted((room / "turns").glob(job["capability"] + "-*"))
@@ -72,6 +73,10 @@ checks = sorted(check for check in pathlib.Path("checks").glob("*.sh") if check.
 skipped = [check for check in checks if check.stem == "SKIPPED"]
 by_test = BY_TEST
 tests = [(check, name) for check in checks if check not in skipped for name in by_test.get(str(check), [check.stem])]
+for check in checks:
+    said = subprocess.run(["sh", "-n", str(check)], capture_output=True, text=True)
+    if said.returncode:
+        sys.exit(said.stderr)
 for check, name in tests:
     ran = subprocess.run(["sh", str(check), name], capture_output=True, text=True)
     if ran.returncode:
@@ -245,6 +250,9 @@ sys.exit(bad)
         self.turns += 1
         (self.room / "turns" / f"{capability}-{self.turns:03}").write_text(does)
 
+    def tester_will(self, does):
+        self._will("tester", does)
+
     def tester_will_write(self, path, text):
         self._will("tester", f"cat > {path} <<'TEXT'\n{text.removesuffix(chr(10))}\nTEXT")
 
@@ -326,6 +334,10 @@ sys.exit(bad)
 
     def red(self, scenario="Pay by card", story="ABC12345", inside=".", job_for="tester"):
         return self._run("red", self._scenario_job(job_for, scenario, story), inside=inside)
+
+    def sends_the_test_back(self, scenario="Pay by card"):
+        """The main agent says the tester's test fails for the wrong reason."""
+        return self._run("red", self._scenario_job("tester", scenario, "ABC12345"), "--broken")
 
     def update(self, name="cash", file="checks/cash.sh", scenario="Pay by card", job_for="tester"):
         """The tester's job to bring one older test in line."""

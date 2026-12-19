@@ -5,7 +5,9 @@
 #   mainline-specialist JOB_FILE [NOTE_FILE]     run from inside the checkout
 #   mainline-specialist JOB_FILE --lint FILE     the tester, with what the
 #                                                linter said about its test
-#   ... --linter COMMAND                         with either: the repository's
+#   mainline-specialist JOB_FILE --failure FILE  the tester, with how the
+#                                                suite said its test is broken
+#   ... --linter COMMAND                         with any of them: the repository's
 #                                                own linter, run in the
 #                                                checkout once the specialist
 #                                                is done, on the paths the
@@ -78,7 +80,7 @@ while [ "$left" -gt 0 ]; do
   shift
   left=$((left - 1))
   if [ "$word" = --linter ]; then
-    [ "$left" -gt 0 ] || stop "Usage: mainline-specialist JOB_FILE [NOTE_FILE | --lint FILE] [--linter COMMAND]"
+    [ "$left" -gt 0 ] || stop "Usage: mainline-specialist JOB_FILE [NOTE_FILE | --lint FILE | --failure FILE] [--linter COMMAND]"
     linter="$1"
     shift
     left=$((left - 1))
@@ -87,13 +89,15 @@ while [ "$left" -gt 0 ]; do
   fi
 done
 
-# What goes beside the job: a note, or what the linter said.
+# What goes beside the job: a note, what the linter said, or how the tester's
+# own test failed.
 beside=note
-if [ "${2:-}" = --lint ]; then
-  [ $# -eq 3 ] || stop "Usage: mainline-specialist JOB_FILE --lint FILE"
-  beside=lint
+case "${2:-}" in --lint|--failure)
+  [ $# -eq 3 ] || stop "Usage: mainline-specialist JOB_FILE $2 FILE"
+  beside="${2#--}"
   set -- "$1" "$3"
-fi
+  ;;
+esac
 [ $# -eq 1 ] || [ $# -eq 2 ] || stop "Usage: mainline-specialist JOB_FILE [NOTE_FILE]"
 for given in "$@"; do [ -f "$given" ] || stop "$given is not a file."; done
 job="$(full_path "$1")"
