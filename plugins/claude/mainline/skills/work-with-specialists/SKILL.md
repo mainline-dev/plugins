@@ -13,7 +13,7 @@ Each specialist run is paid for with the developer's own API key. Follow what th
 
 ## 1. Begin
 
-1. Find the story and check its scenarios as `work-a-story` describes in its first two parts. It must be active, and yours: `start_story` starts it if the person has asked you to.
+1. Find the story and check its scenarios as `work-a-story` describes in its first two parts. It must be active, and yours: `start_story` starts it if the person has asked you to. A story handed to a coding agent is claimed and started as `work-a-story` describes.
 2. Read the repo's own instructions for two things: the command that lints it, and where migrations are kept. The command that runs the whole suite comes from Mainline, in step 3, when the team has given it. If the linter has a way to correct what it safely can, use that. Ask the person for any you can't find. Never guess the suite command.
 3. Call `get_job` for the tester on the first scenario, with the output of `git remote get-url origin`. If Mainline refuses, pass on what it says and stop. The job's `suite` says how the repo runs its suite: `command`, and `report`, where the run leaves its JUnit report. Use both exactly as they are. If the job has no `suite`, find them in the repo's own instructions, or ask the person.
 4. Save the job unchanged to a file outside the checkout, in a folder Docker can see.
