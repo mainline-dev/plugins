@@ -59,5 +59,71 @@ class TheTestDoesntCompile(unittest.TestCase):
         self.assertEqual(self.shop.changed(), ["checks/invoice.sh"])
 
 
+class TheTestFailsForTheWrongReason(unittest.TestCase):
+    """Scenario: The test fails for the wrong reason."""
+
+    def setUp(self):
+        self.shop = Shop()
+        self.addCleanup(self.shop.close)
+        self.shop.suite_is_loud("junit")
+        self.shop.start(reports=True)
+        self.shop.tester_will_write("checks/cards.sh", "gerp cards engine/pay.txt")
+        assert self.shop.red() == 0, self.shop.output
+
+    def test_the_tester_gets_that_failure_and_corrects_its_test(self):
+        self.shop.tester_will("sed -i.was s/gerp/grep/ checks/cards.sh && rm checks/cards.sh.was")
+
+        self.assertEqual(self.shop.sends_the_test_back(), 0, self.shop.output)
+        self.assertIn("gerp", self.shop.runs("tester")[1]["failure"])
+        self.assertEqual(self.shop.holds("checks/cards.sh"), "grep cards engine/pay.txt\n")
+
+    def test_each_run_is_committed_as_it_left_the_tests(self):
+        self.shop.tester_will("echo 'grep -q cards engine/pay.txt' > checks/cards.sh")
+        self.shop.sends_the_test_back()
+        self.shop.write("engine/pay.txt", "takes cash and cards\n")
+        self.assertEqual(self.shop.built(), 0, self.shop.output)
+
+        self.assertEqual(self.shop.commit("take cards"), 0, self.shop.output)
+
+        self.assertEqual([self.shop.holds_at(each, "checks/cards.sh") for each in self.shop.commits_made()[:2]],
+                         ["gerp cards engine/pay.txt\n", "grep -q cards engine/pay.txt\n"])
+
+    def test_a_run_that_corrects_one_file_is_kept_as_changing_that_one(self):
+        self.shop.tester_will("echo 'gerp cards engine/pay.txt' > checks/cards.sh; "
+                              "echo 'grep -q cards engine/pay.txt' > checks/wallet.sh")
+        self.shop.red()
+        self.shop.tester_will("echo 'grep -q cards engine/pay.txt' > checks/cards.sh")
+        self.shop.sends_the_test_back()
+        self.shop.write("engine/pay.txt", "takes cash and cards\n")
+        self.shop.built()
+
+        self.assertEqual(self.shop.commit("take cards"), 0, self.shop.output)
+
+        self.assertEqual([self.shop.files_in(each) for each in self.shop.commits_made()],
+                         [["checks/cards.sh", "checks/wallet.sh"], ["checks/cards.sh"], ["engine/pay.txt"]])
+
+    def test_code_already_written_for_the_test_is_never_lost(self):
+        self.shop.write("engine/pay.txt", "takes cash, and half of something\n")
+        self.shop.built()
+
+        self.assertNotEqual(self.shop.sends_the_test_back(), 0)
+
+        self.assertEqual(len(self.shop.runs("tester")), 1)
+        self.assertEqual(self.shop.holds("engine/pay.txt"), "takes cash, and half of something\n")
+        self.assertTrue(self.shop.said("engine/pay.txt"))
+
+    def test_there_must_be_a_failing_test_to_send_back(self):
+        self.assertNotEqual(self.shop.sends_the_test_back("Pay by invoice"), 0)
+        self.assertEqual(len(self.shop.runs("tester")), 1)
+
+    def test_without_being_sent_back_it_is_still_thrown_away(self):
+        self.shop.tester_will_test_for("invoice")
+
+        self.shop.red()
+
+        self.assertIsNone(self.shop.runs("tester")[1]["failure"])
+        self.assertEqual(self.shop.changed(), ["checks/invoice.sh"])
+
+
 if __name__ == "__main__":
     unittest.main()

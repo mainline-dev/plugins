@@ -15,6 +15,9 @@ them depends on what the main agent is told.
       throw that test away and have another written. When the suite stopped
       before that test ran, such as when it doesn't compile, nothing can be
       built, and running it again gives the tester the failure to correct
+  mainline-cycle red TESTER_JOB --broken
+      the test fails for the wrong reason, such as a typo or broken setup:
+      give the tester that failure, to correct the test it wrote
   mainline-cycle green
       by default the main agent builds. Once the tester's test has been seen
       to fail it may change the code, never the tests, and this runs the
@@ -691,6 +694,9 @@ def red(story, args):
     # A test the linter refused is put right, and so is one that is broken.
     # Any other is thrown away.
     again = story.known["step"] if story.known.get("scenario") == scenario else None
+    if args.broken:
+        can_go_back(story, again, scenario)
+        again = "broken"
     said = {"unlinted": "lint", "broken": "failure"}.get(again)
     if said:
         earlier, since = story.corrects(again)
@@ -726,7 +732,22 @@ def red(story, args):
     if not failing:
         print(no_report(story.known))
     print("The suite fails with the new test. Check that it fails because the behaviour is missing. If so, next: the "
-          "builder. If it's a typo or broken setup, run the tester again.")
+          "builder. If it's a typo or broken setup, get a new job for the same scenario and run mainline-cycle red with "
+          "it and --broken: the tester is given the failure, and corrects its test.")
+
+
+def can_go_back(story, step, scenario):
+    """Stops unless the scenario has a failing test and no code written for
+    it yet: the tester is only ever given a failure from before the code."""
+    if step not in ("red", "broken"):
+        raise Stop(f"There is no failing test for \"{scenario}\" to send back to the tester.")
+    changed = story.checkout.between(story.known["base"], story.checkout.snapshot())
+    theirs = story.testers_paths(changed)
+    code = [path for path in changed if path not in theirs]
+    if code:
+        raise Stop("Code has been written for this test, so it can't go back to the tester. Put these back as they were "
+                   "at the last commit, run mainline-cycle green to see the test fail again, then send it back:\n"
+                   + "\n".join(f"  {path}" for path in code))
 
 
 def built(story):
@@ -1363,6 +1384,8 @@ def main():
     step.set_defaults(do=start)
     step = steps.add_parser("red")
     step.add_argument("job")
+    step.add_argument("--broken", action="store_true",
+                      help="the test fails for the wrong reason: the tester is given the failure, and corrects it")
     step.set_defaults(do=red)
     step = steps.add_parser("green")
     step.add_argument("job", nargs="?", help="a builder's job, for a team with one; none when the main agent built")
