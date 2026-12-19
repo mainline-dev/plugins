@@ -1049,9 +1049,30 @@ def rebase(story, args):
         git("rebase", "--abort")
         raise Stop(f"Rebasing onto {trunk} conflicts at this commit, and fixing it would change what the commit "
                    f"does:\n  {stuck[:12]}{stuck[40:]}\nThe checkout is as it was. Ask the developer what to do.")
+    failing = rebased_fails(story)
+    if failing:
+        git("reset", "-q", "--hard", was)
+        raise Stop(f"The {failing} fails on the story's commits rebased onto {trunk}, so they can't be pushed. The "
+                   "checkout is as it was. Ask the developer what to do.")
     story.keep(commits=rebased(git, story.known["commits"], was, trunk))
     story.committed()
     print(f"Rebased onto {trunk}. Next: the tester, on the next scenario.")
+
+
+def rebased_fails(story):
+    """Runs the linter and the whole suite on the rebased commits. Which of
+    them fails, or None when both pass. Any file the linter corrects counts as
+    a failure, and is put back."""
+    lint = story.known.get("lint")
+    if lint:
+        before = story.checkout.snapshot()
+        passed, _ = story.run(lint, "linter")
+        corrected = story.checkout.between(before, story.checkout.snapshot())
+        story.checkout.put_back(before)
+        if not passed or corrected:
+            return "linter"
+    passed, _ = story.test(story.known["suite"], story.known.get("reports"))
+    return None if passed else "suite"
 
 
 def rebased(git, commits, was, trunk):
