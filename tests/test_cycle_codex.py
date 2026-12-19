@@ -107,6 +107,11 @@ class CodexStopsToAskWhatClaudeCodeStopsToAsk(unittest.TestCase):
         for step in ("red job.json", "green", "commit --message 'take cards'", "update job.json"):
             self.assertFalse(self.shop.codex_asks_before(f"{self.shop.cycle()} {step}"), step)
 
+    def test_codex_rebases_onto_trunk_outside_its_sandbox_without_asking(self):
+        self.shop.start()
+
+        self.assertIs(self.shop.codex_asks_before(f"{self.shop.cycle()} rebase"), False)
+
     def test_codex_asks_before_the_migration_once_the_build_needs_one(self):
         self.shop.start()
         self.shop.start(migrations=["migrate"])
