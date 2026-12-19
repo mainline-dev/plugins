@@ -211,6 +211,18 @@ launch "$room/job.json" --lint
 [ "$code" != 0 ] || fail "exit 0"
 [ "$(calls mounts)" = 0 ] || fail "docker ran"
 
+setup "how the tester's own test failed goes to its container beside its job"
+echo "syntax error" > "$room/failed.txt"
+launch "$room/job.json" --failure "$room/failed.txt"
+[ "$code" = 0 ] || fail "exit $code"
+call tester | grep -q -- "--mount type=bind,source=$room/failed.txt,target=/failure.txt,readonly " || fail "it was not mounted"
+call tester | grep -q "/job.json --failure /failure.txt\$" || fail "the specialist was not given it"
+
+setup "--failure with no file starts nothing"
+launch "$room/job.json" --failure
+[ "$code" != 0 ] || fail "exit 0"
+[ "$(calls mounts)" = 0 ] || fail "docker ran"
+
 setup "a note that is not there starts nothing"
 launch "$room/job.json" "$room/missing.txt"
 [ "$code" != 0 ] || fail "exit 0"

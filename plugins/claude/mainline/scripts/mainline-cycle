@@ -12,7 +12,9 @@ them depends on what the main agent is told.
       go in, or from minitest's own summary
   mainline-cycle red TESTER_JOB
       run the tester on one scenario, and see its test fail. Run it again to
-      throw that test away and have another written
+      throw that test away and have another written. When the suite stopped
+      before that test ran, such as when it doesn't compile, nothing can be
+      built, and running it again gives the tester the failure to correct
   mainline-cycle green
       by default the main agent builds. Once the tester's test has been seen
       to fail it may change the code, never the tests, and this runs the
@@ -132,6 +134,9 @@ PATCHED = re.compile(r"^\*\*\* (?:(?:Add|Update|Delete) File|Move to): (.+?)\s*$
 MINITEST = re.compile(r"^ +\d+\) (?:Failure|Error):$")
 MINITEST_COUNTS = re.compile(r"^\d+ (?:runs|tests), \d+ assertions, ")
 
+NEVER_RAN = """The suite fails, and its report names no test that failed, so the tester's test never ran. Most likely it
+doesn't compile. Nothing can be built for it yet. If the failure is the test's own, run mainline-cycle red again, with
+a new job for the same scenario: the tester is given the failure, and corrects its test."""
 STUCK = """The builder has had three tries, and nothing is committed. Ask the developer which they want:
   give it three more, with anything they can tell it: mainline-cycle again, then green with --say
   throw this scenario's work away and start it afresh: mainline-cycle drop
@@ -386,6 +391,14 @@ class Story:
         story begun by an older cycle has one, under another name."""
         return self.known.get("runs") or ([self.known["run"]] if self.known.get("run") else [])
 
+    def corrects(self, step):
+        """What a tester putting its own test right starts from: its runs so
+        far, each committed apart, and the checkout as the last of them left
+        it. A test the linter refused is no run yet."""
+        if step == "unlinted":
+            return self.known.get("runs") or [], self.known.get("since") or self.known["base"]
+        return self.tester_runs(), self.known["tree"]
+
     def run_left(self, run):
         """What the tester's run left in each of its paths, or None if no
         run of that name was kept here."""
@@ -501,7 +514,7 @@ class Story:
         self.checkout.stage(self.checkout.between(before, self.checkout.snapshot()))
         return passed, said
 
-    def specialist(self, job_file, note=None, lint=None, linter=None):
+    def specialist(self, job_file, note=None, lint=None, linter=None, failure=None):
         """Runs a specialist and stages what it changed. Its answer, and the
         paths. A run that fails is taken back. Given the repository's linter,
         the launcher runs it inside the run, so the files Mainline is told
@@ -510,7 +523,7 @@ class Story:
         words = [str(LAUNCHER), os.path.abspath(job_file)]
         if linter:
             words += ["--linter", linter]
-        for flag, text in (([], note), (["--lint"], lint)):
+        for flag, text in (([], note), (["--lint"], lint), (["--failure"], failure)):
             if text is not None:
                 (self.checkout.kept / "note.txt").write_text(text)
                 words += [*flag, str(self.checkout.kept / "note.txt")]
@@ -658,7 +671,7 @@ def start(story, args):
     passed, _ = story.test(args.suite, args.reports)
     if not passed:
         raise Stop("The suite fails before any work, so a new test's failure would mean nothing. Repair it first.")
-    story.keep(story=name, suite=args.suite, reports=args.reports, setup=setup_page(job), lint=args.lint,
+    story.keep(story=name, suite=args.suite, reports=args.reports, reported=bool(story.reported), setup=setup_page(job), lint=args.lint,
                migrations=args.migrations, commits=[], suggested=[],
                testers=[job.get("may_edit", []), job.get("may_not_read", [])])
     hook_in(story.checkout)
@@ -675,19 +688,24 @@ def red(story, args):
         raise Stop(f"\"{story.known['scenario']}\" passes and isn't committed yet. Commit it first.")
     if story.known["tries"] >= TRIES:
         raise Stop(STUCK)
-    # A test the linter refused is put right. Any other is thrown away.
-    lint = None
-    if story.known["step"] == "unlinted" and story.known["scenario"] == scenario:
-        lint = "\n".join(story.known["failure"]) + "\n"
-    elif story.known["step"] != "ready":
-        story.checkout.put_back(story.known["base"])
-        story.keep(step="ready")
-    answer, changed = story.specialist(args.job, lint=lint, linter=story.known["lint"])
+    # A test the linter refused is put right, and so is one that is broken.
+    # Any other is thrown away.
+    again = story.known["step"] if story.known.get("scenario") == scenario else None
+    said = {"unlinted": "lint", "broken": "failure"}.get(again)
+    if said:
+        earlier, since = story.corrects(again)
+        said = {said: "\n".join(story.known["failure"]) + "\n"}
+    else:
+        if story.known["step"] != "ready":
+            story.checkout.put_back(story.known["base"])
+            story.keep(step="ready")
+        earlier, since, said = [], story.known["base"], {}
+    answer, changed = story.specialist(args.job, linter=story.known["lint"], **said)
     if not changed:
         raise Stop(f"The tester wrote nothing. It said: {answer.get('said', '')}")
     passed, said = story.lint()
     if not passed:
-        story.keep(step="unlinted", scenario=scenario, failure=said[-NOTED:])
+        story.keep(step="unlinted", scenario=scenario, failure=said[-NOTED:], runs=earlier, since=since)
         show(said[-SHOWN:])
         raise Stop("The linter refuses the new test. Run the tester again: it's given what the linter said.")
     passed, said = story.test(story.known["suite"], story.known["reports"])
@@ -696,12 +714,15 @@ def red(story, args):
         story.keep(step="ready")
         raise Stop("The tester's test already passes, so it shows nothing is missing. It was taken back. Run the "
                    "tester again, or ask the developer whether the scenario is already built.")
-    run = story.remember_run(story.testers_paths(story.checkout.between(story.known["base"],
-                                                                         story.checkout.snapshot())))
+    run = story.remember_run(story.testers_paths(story.checkout.between(since, story.checkout.snapshot())))
     failing = sorted(name for name, ended in story.reported.items() if ended == "failed")
-    story.keep(step="red", scenario=scenario, scenario_text=job["scenario"].get("text", scenario), failure=said,
-               run=None, runs=[run], updated=[], failing=failing, record=job.get("record"))
+    ran = failing or not story.known.get("reported")
+    story.keep(step="red" if ran else "broken", scenario=scenario,
+               scenario_text=job["scenario"].get("text", scenario), failure=said, run=None, runs=[*earlier, run],
+               corrected=len(earlier), updated=[], failing=failing, record=job.get("record"))
     print(f"Tester's run: {run}")
+    if not ran:
+        raise Stop(NEVER_RAN)
     if not failing:
         print(no_report(story.known))
     print("The suite fails with the new test. Check that it fails because the behaviour is missing. If so, next: the "
@@ -1037,7 +1058,8 @@ def commit_runs(story, message):
                 else:
                     mode = (git("ls-tree", staged, "--", path).split() or ["100644"])[0]
                     git("update-index", "--add", "--cacheinfo", f"{mode},{blob},{path}")
-            about = f"older test for {message}" if at else f"test for {message}"
+            corrects = 0 < at <= (story.known.get("corrected") or 0)
+            about = f"{'corrected ' if corrects else 'older ' if at else ''}test for {message}"
             git("commit", "-q", "-m", f"[{story.known['story']}] {about}", "-m",
                 f"{agents_line()}\nMainline-Tester-Run: {run}")
     finally:
