@@ -32,6 +32,12 @@ them depends on what the main agent is told.
   mainline-cycle commit --message MESSAGE
       commit the scenario, once both pass, each of the tester's runs apart. The commit says which coding agent
       did the work: claude-code, unless MAINLINE_AGENT names another
+  mainline-cycle rebase
+      once a scenario is committed and trunk has moved, rebase the story's
+      commits onto the trunk the branch follows, then run the linter and the
+      whole suite on the result. The cycle carries on from the rebased
+      commits. A conflict, or either failing, stops it with the checkout as
+      it was. Never rebase with git itself while a story is worked
   mainline-cycle review REVIEWER_JOB
   mainline-cycle suggest REFACTORER_JOB
       once every scenario is committed, run the reviewer, and the refactorer
@@ -114,7 +120,7 @@ THEIRS = re.compile(r"mainline-cycle['\"]?\s+(start|agree|again|drop|stop|wrong)
 # The steps Codex runs outside its sandbox: those it asks the developer
 # about first, and the rest. Its hooks can't have it ask, but its rules can.
 CODEX_ASKS = ("start", "agree", "again", "drop", "stop", "wrong")
-CODEX_RUNS = ("red", "green", "commit", "update", "review", "suggest", "tidy")
+CODEX_RUNS = ("red", "green", "commit", "rebase", "update", "review", "suggest", "tidy")
 # A step of the cycle's as Codex's rules see it: one plain command, whose
 # program isn't quoted. Codex applies no rule to anything else.
 PLAIN = re.compile(r"[^\s'\"]*mainline-cycle\s+\w+(\s[^;&|<>`$()]*)?")
