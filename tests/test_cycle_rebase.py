@@ -26,3 +26,31 @@ class TrunkMovesOn(unittest.TestCase):
         self.shop.rebase()
 
         self.assertEqual(self.shop.review(), 0, self.shop.output)
+
+
+class TrunkChangesWhatACommitChanges(unittest.TestCase):
+    """Trunk changed the same line as one of the story's commits, so fixing
+    the rebase would change what that commit does."""
+
+    def setUp(self):
+        self.shop = Shop()
+        self.addCleanup(self.shop.close)
+        self.shop.follows_a_trunk()
+        self.shop.start()
+        self.shop.scenario_is_committed("cards")
+        self.shop.trunk_moves("engine/pay.txt", "takes cash only\n")
+        self.was = self.shop.head()
+
+    def test_it_stops_naming_the_commit_and_says_to_ask_the_developer(self):
+        self.assertNotEqual(self.shop.rebase(), 0)
+
+        self.assertTrue(self.shop.said(f"{self.was[:12]} [ABC12345] take cards"), self.shop.output)
+        self.assertTrue(self.shop.said("Ask the developer"), self.shop.output)
+
+    def test_the_checkout_is_left_as_it_was_and_the_cycle_goes_on_from_it(self):
+        self.shop.rebase()
+
+        self.assertEqual(self.was, self.shop.head())
+        self.assertEqual([], self.shop.changed())
+        self.shop.tester_will_test_for("coins")
+        self.assertEqual(self.shop.red("Pay by coins"), 0, self.shop.output)
