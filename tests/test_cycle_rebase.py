@@ -96,3 +96,29 @@ class TrunkChangesWhatACommitChanges(unittest.TestCase):
         self.assertEqual([], self.shop.changed())
         self.shop.tester_will_test_for("coins")
         self.assertEqual(self.shop.red("Pay by coins"), 0, self.shop.output)
+
+
+class ACommitTheCycleDidntMake(unittest.TestCase):
+    """Someone commits by hand on top of the cycle's last commit."""
+
+    def setUp(self):
+        self.shop = Shop()
+        self.addCleanup(self.shop.close)
+        self.shop.follows_a_trunk()
+        self.shop.start()
+        self.shop.scenario_is_committed("cards")
+        self.shop.trunk_moves("engine/refunds.txt", "refunds cash\n")
+        self.shop.commits_by_hand("note it", {"engine/notes.txt": "by hand\n"})
+
+    def test_the_next_step_stops_and_says_so(self):
+        self.shop.tester_will_test_for("coins")
+
+        self.assertNotEqual(self.shop.red("Pay by coins"), 0)
+        self.assertTrue(self.shop.said("a commit here that the cycle didn't make"), self.shop.output)
+
+    def test_a_rebase_stops_and_says_so_without_rebasing(self):
+        was = self.shop.head()
+
+        self.assertNotEqual(self.shop.rebase(), 0)
+        self.assertTrue(self.shop.said("a commit here that the cycle didn't make"), self.shop.output)
+        self.assertEqual(was, self.shop.head())
