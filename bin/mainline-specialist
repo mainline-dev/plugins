@@ -26,7 +26,9 @@
 #   2. reads the API key for the job's provider from the keychain and gives
 #      it to the specialist's container alone: Anthropic's is kept under the
 #      service anthropic-console, OpenAI's under openai and OpenRouter's
-#      under openrouter;
+#      under openrouter. A computer with no keychain keeps each in a file of
+#      that name in ~/.config/mainline/keys. A key in an environment variable
+#      is never used;
 #   3. starts that container itself, with those mounts and nothing more. The
 #      Docker socket is never mounted;
 #   4. runs the linter, if one was given, on the paths the job may change
@@ -192,8 +194,9 @@ case "$capability" in reviewer|refactorer)
   ;;
 esac
 
-# 2. The key, from the keychain. It is never printed, and never on a
-#    command line.
+# 2. The key, from the keychain, or from a file on a computer without one. It
+#    is never printed, and never on a command line.
+kept="under '$service' in your keychain"
 if command -v security >/dev/null 2>&1; then
   key="$(security find-generic-password -s "$service" -w 2>/dev/null)" || key=""
   add="security add-generic-password -s $service -a \"\$USER\" -w"
@@ -201,10 +204,12 @@ elif command -v secret-tool >/dev/null 2>&1; then
   key="$(secret-tool lookup service "$service" 2>/dev/null)" || key=""
   add="secret-tool store --label='$service' service $service"
 else
-  key=""
-  add="a keychain: this machine has neither security nor secret-tool"
+  keys="$HOME/.config/mainline/keys"
+  kept="in $keys/$service, and this computer has no keychain"
+  key="$(tr -d '[:space:]' 2>/dev/null < "$keys/$service")" || key=""
+  add="(umask 077; mkdir -p '$keys'; cat > '$keys/$service'), then paste the key, press Enter and then Ctrl-D"
 fi
-[ -n "$key" ] || stop "This job runs on ${provider:-anthropic}, and there is no API key under '$service' in your keychain, so nothing ran. Add one with: $add"
+[ -n "$key" ] || stop "This job runs on ${provider:-anthropic}, and there is no API key $kept, so nothing ran. Add one with: $add"
 
 # A file just written and not yet added is hidden too, which may surprise.
 untracked --exclude-standard | tr '\0' '\n' > "$room/hidden"
