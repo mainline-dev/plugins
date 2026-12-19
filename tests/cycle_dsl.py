@@ -515,6 +515,32 @@ sys.exit(bad)
     def commit(self, message="pay by card"):
         return self._run("commit", "--message", message)
 
+    def rebase(self):
+        """The main agent rebases the story's commits onto trunk."""
+        return self._run("rebase")
+
+    # Trunk, on a remote others push to.
+
+    def follows_a_trunk(self):
+        """The shop's master follows master on a remote."""
+        trunk = self.room / "trunk.git"
+        subprocess.run(["git", "init", "-q", "--bare", "-b", "master", str(trunk)], check=True)
+        self.git("remote", "add", "origin", str(trunk))
+        self.git("push", "-q", "-u", "origin", "master")
+
+    def trunk_moves(self, path, text):
+        """Someone else pushes a commit to trunk that writes that file."""
+        other = self.room / "other"
+        if not other.exists():
+            subprocess.run(["git", "clone", "-q", str(self.room / "trunk.git"), str(other)], check=True)
+        mate = ["git", "-C", str(other), "-c", "user.email=mate@example.com", "-c", "user.name=Mate"]
+        subprocess.run([*mate, "pull", "-q"], check=True)
+        (other / path).parent.mkdir(parents=True, exist_ok=True)
+        (other / path).write_text(text)
+        subprocess.run([*mate, "add", "-A"], check=True)
+        subprocess.run([*mate, "commit", "-q", "-m", f"trunk writes {path}"], check=True)
+        subprocess.run([*mate, "push", "-q"], check=True)
+
     # What a person, or the main agent, does with git itself.
 
     def commits_by_hand(self, message, files, trailer=None):
