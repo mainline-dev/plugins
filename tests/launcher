@@ -376,6 +376,27 @@ key_file openai sk-openai-key-in-a-file
 launch_no_keyring "$room/job.json"
 call tester | grep -q "^tester key=OPENAI_API_KEY:sk-openai-key-in-a-file " || fail "the specialist was given: $(call tester | cut -d' ' -f2)"
 
+# Scenario: A file others can read is refused
+for mode in 640 604 644; do
+  setup_no_keyring "a key file others can read ($mode) is refused, and it says how to fix it"
+  key_file anthropic-console sk-ant-key-in-a-file
+  chmod "$mode" "$room/home/.config/mainline/keys/anthropic-console"
+  launch_no_keyring "$room/job.json"
+  [ "$code" != 0 ] || fail "exit 0"
+  [ "$(calls tester)" = 0 ] || fail "the specialist ran"
+  grep -qF "chmod 600 '$room/home/.config/mainline/keys/anthropic-console'" "$room/err" || fail "it said: $(cat "$room/err")"
+  grep -q "sk-ant-key-in-a-file" "$room/out" "$room/err" && fail "the key was printed"
+done
+
+setup_no_keyring "a link to a key file others can read is refused"
+key_file anthropic-console sk-ant-key-in-a-file
+chmod 644 "$room/home/.config/mainline/keys/anthropic-console"
+mv "$room/home/.config/mainline/keys/anthropic-console" "$room/home/shared-key"
+ln -s "$room/home/shared-key" "$room/home/.config/mainline/keys/anthropic-console"
+launch_no_keyring "$room/job.json"
+[ "$code" != 0 ] || fail "exit 0"
+[ "$(calls tester)" = 0 ] || fail "the specialist ran"
+
 # The job for a tester on another provider's model.
 on_provider() {
   cat > "$room/job.json" <<JOB

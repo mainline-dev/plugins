@@ -27,8 +27,8 @@
 #      it to the specialist's container alone: Anthropic's is kept under the
 #      service anthropic-console, OpenAI's under openai and OpenRouter's
 #      under openrouter. A computer with no keychain keeps each in a file of
-#      that name in ~/.config/mainline/keys. A key in an environment variable
-#      is never used;
+#      that name in ~/.config/mainline/keys, and nothing runs if other users
+#      can read it. A key in an environment variable is never used;
 #   3. starts that container itself, with those mounts and nothing more. The
 #      Docker socket is never mounted;
 #   4. runs the linter, if one was given, on the paths the job may change
@@ -206,6 +206,13 @@ elif command -v secret-tool >/dev/null 2>&1; then
 else
   keys="$HOME/.config/mainline/keys"
   kept="in $keys/$service, and this computer has no keychain"
+  # ls shows what its owner may do, then what everybody else may: nothing.
+  if [ -e "$keys/$service" ]; then
+    case "$(ls -ldL "$keys/$service")" in
+      ????------*) ;;
+      *) stop "Other users of this computer may be able to read your API key in $keys/$service, so nothing ran. Make it yours alone with: chmod 600 '$keys/$service'" ;;
+    esac
+  fi
   key="$(tr -d '[:space:]' 2>/dev/null < "$keys/$service")" || key=""
   add="(umask 077; mkdir -p '$keys'; cat > '$keys/$service'), then paste the key, press Enter and then Ctrl-D"
 fi
