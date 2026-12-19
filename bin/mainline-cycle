@@ -107,6 +107,9 @@ MOST_SHOWN = 4000  # characters of a migration in the question to the developer
 MAINLINE_RUNS = ("https://mainline.dev/api/runs", "https://dev.mainline.dev/api/runs")
 # A line that only closes what a test opened, such as end, }, }) or ):
 CLOSES = re.compile(r"(end|[\])}>]+)[\]\[)(}{>;,:\s]*\Z")
+# A line that only brings in what a test needs, such as require, import,
+# include or a shell's source.
+BRINGS_IN = re.compile(r"(require(_relative)?|include|import|from\s+\S+\s+import|source|use|using|\.)\s")
 THEIRS = re.compile(r"mainline-cycle['\"]?\s+(start|agree|again|drop|stop|wrong)\b")
 # The steps Codex runs outside its sandbox: those it asks the developer
 # about first, and the rest. Its hooks can't have it ask, but its rules can.
@@ -927,12 +930,25 @@ def block(lines, own):
     return start, len(lines)
 
 
+def without_brought_in(before, after, own):
+    """The lines as the change left them, less those it added above the test
+    that only bring something in. A line changed, rather than added, stays."""
+    found = block(after, own)
+    if found is None:
+        return after
+    had = set(before)
+    return [line for at, line in enumerate(after)
+            if at >= found[0] or line in had or not BRINGS_IN.match(line.strip())]
+
+
 def only_changed(before, after, own):
-    """Whether the test of that name is all that changed, and is still there."""
+    """Whether the test of that name is all that changed, and is still there.
+    Lines added above it only to bring in what it needs are let through."""
     before, after = before.rstrip().splitlines(), after.rstrip().splitlines()
     found = block(before, own)
     if found is None:
         return False
+    after = without_brought_in(before, after, own)
     above, below = before[:found[0]], before[found[1]:]
     end = len(after) - len(below)
     return (end > len(above) and after[:len(above)] == above and after[end:] == below
