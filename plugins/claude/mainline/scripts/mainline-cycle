@@ -1035,6 +1035,29 @@ def commit(story, args):
     print(f"Committed {story.known['head']}.")
 
 
+def rebase(story, args):
+    """Rebases the story's commits onto the trunk the branch follows, once a
+    scenario is committed, and carries on from the rebased commits."""
+    story.ready()
+    git = story.checkout.git
+    trunk = git("rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}").strip()
+    git("fetch", "-q", trunk.split("/", 1)[0])
+    was = story.known["head"]
+    git("rebase", "-q", trunk)
+    story.keep(commits=rebased(git, story.known["commits"], was, trunk))
+    story.committed()
+    print(f"Rebased onto {trunk}. Next: the tester, on the next scenario.")
+
+
+def rebased(git, commits, was, trunk):
+    """The story's commits by their hashes since the rebase. Those already on
+    trunk keep theirs; the rest take the hash of the commit in their place."""
+    before = git("rev-list", "--reverse", f"{trunk}..{was}").split()
+    after = git("rev-list", "--reverse", f"{trunk}..HEAD").split()
+    moved = dict(zip(before, after))
+    return [moved.get(commit, commit) for commit in commits]
+
+
 def whole_story(story, path, capability):
     """A job on the whole story, once there is nothing left to commit."""
     story.ready()
@@ -1278,6 +1301,8 @@ def main():
     step = steps.add_parser("commit")
     step.add_argument("--message", required=True, help="the commit's message, without the story's ID")
     step.set_defaults(do=commit)
+    steps.add_parser("rebase", help="rebase the story's commits onto trunk, between scenarios").set_defaults(
+        do=rebase)
     step = steps.add_parser("update", help="the tester brings an older test in line with the scenario")
     step.add_argument("job")
     step.set_defaults(do=update)
