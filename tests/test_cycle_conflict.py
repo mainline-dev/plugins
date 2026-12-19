@@ -291,6 +291,21 @@ class TheOlderTestIsOutOfDate(unittest.TestCase):
         self.assertNotEqual(self.shop.update(), 0)
         self.assertEqual(OLDER, self.shop.holds("checks/cash.sh"))
 
+    def test_a_line_added_above_only_to_bring_in_what_the_test_needs_is_kept(self):
+        self.out_of_date()
+        self.shop.tester_will_write("checks/cash.sh", ". /dev/null\n" + UPDATED)
+
+        self.assertEqual(self.shop.update(), 0, self.shop.output)
+        self.assertEqual(self.shop.commit(), 0, self.shop.output)
+        self.assertEqual(". /dev/null\n" + UPDATED, self.shop.holds_at("HEAD", "checks/cash.sh"))
+
+    def test_any_other_line_added_above_is_taken_back(self):
+        self.out_of_date()
+        self.shop.tester_will_write("checks/cash.sh", "true\n" + UPDATED)
+
+        self.assertNotEqual(self.shop.update(), 0)
+        self.assertEqual(OLDER, self.shop.holds("checks/cash.sh"))
+
     def test_a_test_whose_name_begins_anothers_is_told_from_it(self):
         self.shop.drop()
         first = "# cash comes first\ncash_back() {\n  true\n}\n"
