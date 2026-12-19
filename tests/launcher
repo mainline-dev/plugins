@@ -317,6 +317,65 @@ launch "$room/job.json"
 [ "$code" != 0 ] || fail "exit 0"
 [ "$(calls tester)" = 0 ] || fail "the specialist ran"
 
+# A computer with no keyring: neither security nor secret-tool is on the PATH,
+# whatever this one has. Every other program is, and the home folder is the
+# test's own.
+setup_no_keyring() {
+  setup "$1"
+  rm "$room/bin/security"
+  mkdir "$room/home" "$room/tools"
+  echo "$PATH" | tr ':' '\n' | while IFS= read -r folder; do
+    for tool in "$folder"/*; do
+      case "${tool##*/}" in security|secret-tool) continue ;; esac
+      [ -x "$tool" ] && [ ! -e "$room/tools/${tool##*/}" ] && ln -s "$tool" "$room/tools/${tool##*/}"
+    done
+  done
+}
+
+launch_no_keyring() {
+  (
+    HOME="$room/home" PATH="$room/tools"
+    export HOME PATH
+    launch "$@"
+    echo "$code" > "$room/code"
+  )
+  code="$(cat "$room/code")"
+}
+
+# A key in the file the launcher reads it from, that only the user can read.
+key_file() {
+  mkdir -p "$room/home/.config/mainline/keys"
+  echo "$2" > "$room/home/.config/mainline/keys/$1"
+  chmod 600 "$room/home/.config/mainline/keys/$1"
+}
+
+# Scenario: The key comes from a file
+setup_no_keyring "with no keyring, the key comes from a file only the user can read"
+key_file anthropic-console sk-ant-key-in-a-file
+launch_no_keyring "$room/job.json"
+[ "$code" = 0 ] || fail "exit $code: $(cat "$room/err")"
+call tester | grep -q "^tester key=sk-ant-key-in-a-file " || fail "the specialist was not given the key in the file"
+grep -q "sk-ant-key-in-a-file" "$room/out" "$room/err" && fail "the key was printed"
+grep -qs "sk-ant-key-in-a-file" "$room/env.log" && fail "the key was on a command line"
+
+setup_no_keyring "with no keyring, the file's key is used and not one in the environment"
+key_file anthropic-console sk-ant-key-in-a-file
+(ANTHROPIC_API_KEY=sk-ant-from-the-environment; export ANTHROPIC_API_KEY; launch_no_keyring "$room/job.json")
+call tester | grep -q "^tester key=sk-ant-key-in-a-file " || fail "the specialist was given: $(call tester | cut -d' ' -f2)"
+
+setup_no_keyring "with no keyring and no file, a key in the environment is not used, and it says which file to make"
+(ANTHROPIC_API_KEY=sk-ant-from-the-environment; export ANTHROPIC_API_KEY; launch_no_keyring "$room/job.json")
+[ "$(cat "$room/code")" != 0 ] || fail "exit 0"
+[ "$(calls tester)" = 0 ] || fail "the specialist ran"
+grep -qF "$room/home/.config/mainline/keys/anthropic-console" "$room/err" || fail "it said: $(cat "$room/err")"
+
+setup_no_keyring "with no keyring, a job on openai gets its key from openai's own file"
+echo '{"capability": "tester", "image": "ghcr.io/mainline-dev/specialist@sha256:5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f", "provider": "openai", "model": "the-model"}' > "$room/job.json"
+key_file anthropic-console sk-ant-key-in-a-file
+key_file openai sk-openai-key-in-a-file
+launch_no_keyring "$room/job.json"
+call tester | grep -q "^tester key=OPENAI_API_KEY:sk-openai-key-in-a-file " || fail "the specialist was given: $(call tester | cut -d' ' -f2)"
+
 # The job for a tester on another provider's model.
 on_provider() {
   cat > "$room/job.json" <<JOB
