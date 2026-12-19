@@ -14,6 +14,8 @@ The Mainline tools come from the Mainline MCP server: `list_maps`, `get_map`, `g
 ## 1. Choose one story
 
 - If the person gave a story ID, call `get_story` with it. `get_story` needs the story's full ID. If you only have the 8-character short ID shown on the story card, such as `ABC12345`, find the story in `get_map` (calling `list_maps` first) and use its full `id`.
+- If `get_story` says `coding_agent` is `waiting`, someone on the team handed the story to a coding agent: that is the person asking you to build it. Never ask them to assign themselves. Run `git remote get-url origin`, call `claim_next_story` with that remote exactly as git printed it and the story's full ID as `story_id`, then call `start_story` with the ID. Build it once the start succeeds. If either call is refused, pass on what Mainline says and stop.
+- If `get_story` says `coding_agent` is `claimed` and `claimed_by_you` is false, call `start_story` with the ID: it starts the story when you made the claim. If it is refused, pass on what Mainline says and stop.
 - If the person did not give an ID, call `get_map` and ask which story to work on. If you do not know which map, call `list_maps` first and ask.
 - Work on one story at a time. Do not start a second story until the first is ready for its walkthrough.
 
