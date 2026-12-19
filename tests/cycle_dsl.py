@@ -306,6 +306,24 @@ sys.exit(bad)
                          **({"may_edit": ["checks"], "may_not_read": ["checks/wiring"]} if capability == "tester" else
                             {"may_edit": ["engine", "migrate", "checks/wiring"], "may_not_read": [".git"]}))
 
+    def job_naming_the_suite(self, command, report):
+        """The tester's job, with the suite the repo's setup in Mainline names."""
+        return self._job("tester", "ABC12345", scenario={"name": "Pay by card", "text": "Scenario: Pay by card"},
+                         may_edit=["checks"], may_not_read=["checks/wiring"],
+                         suite={"command": command, "report": report})
+
+    def has_a_remote(self):
+        """The checkout came from a remote, and trunk is pushed to it."""
+        remote = self.room / "remote.git"
+        subprocess.run(["git", "init", "-q", "--bare", str(remote)], check=True, capture_output=True)
+        self.git("remote", "add", "origin", str(remote))
+        self.git("push", "-q", "-u", "origin", "master")
+
+    def pushes(self):
+        ran = subprocess.run(["git", "-C", str(self.checkout), "push", "-q"], check=False, capture_output=True,
+                             text=True, env={**os.environ, "ROOM": str(self.room)})
+        assert ran.returncode == 0, ran.stderr
+
     def red(self, scenario="Pay by card", story="ABC12345", inside=".", job_for="tester"):
         return self._run("red", self._scenario_job(job_for, scenario, story), inside=inside)
 

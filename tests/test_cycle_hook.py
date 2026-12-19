@@ -87,6 +87,53 @@ class TheMainAgentCantWriteTheCode(unittest.TestCase):
                         "mainline-cycle commit --message 'drop old cards'", "git status"):
             self.assertIsNone(self.shop.runs_in_the_shell(command), command)
 
+    def test_a_start_with_the_suite_mainline_names_runs_without_asking(self):
+        job = self.shop.job_naming_the_suite("./suite", "reports/*.xml")
+
+        self.assertIsNone(self.shop.runs_in_the_shell(
+            f"mainline-cycle start {job} --suite ./suite --reports 'reports/*.xml' --lint 'make lint' 2>&1 | tail -2"))
+
+    def test_a_start_with_another_suite_is_asked_about(self):
+        job = self.shop.job_naming_the_suite("./suite", "reports/*.xml")
+
+        for start in (f"mainline-cycle start {job} --suite 'rm -rf .' --reports 'reports/*.xml'",
+                      f"mainline-cycle start {job} --suite ./suite --reports 'elsewhere/*.xml'",
+                      f"mainline-cycle start {job} --suite ./suite",
+                      f"mainline-cycle start {self.shop._scenario_job('tester', 'Pay by card', 'ABC12345')} "
+                      "--suite ./suite --reports 'reports/*.xml'"):
+            with self.subTest(start=start):
+                self.assertEqual(self.shop.runs_in_the_shell(start), "ask")
+
+    def test_stopping_once_every_commit_is_pushed_runs_without_asking(self):
+        self.shop.has_a_remote()
+        self.shop.start()
+        self.shop.scenario_is_committed("cards")
+        self.shop.pushes()
+
+        self.assertIsNone(self.shop.runs_in_the_shell("mainline-cycle stop"))
+
+    def test_stopping_before_the_work_is_pushed_is_asked_about(self):
+        self.shop.has_a_remote()
+        self.shop.start()
+        self.shop.scenario_is_committed("cards")
+
+        self.assertEqual(self.shop.runs_in_the_shell("mainline-cycle stop"), "ask")
+
+    def test_stopping_part_way_through_a_scenario_is_asked_about(self):
+        self.shop.has_a_remote()
+        self.shop.start()
+        self.shop.scenario_is_committed("cards")
+        self.shop.pushes()
+        self.shop.scenario_is_red("coins", "Pay by coins")
+
+        self.assertEqual(self.shop.runs_in_the_shell("mainline-cycle stop"), "ask")
+
+    def test_stopping_before_anything_is_committed_is_asked_about(self):
+        self.shop.has_a_remote()
+        self.shop.start()
+
+        self.assertEqual(self.shop.runs_in_the_shell("mainline-cycle stop"), "ask")
+
     def test_the_developer_sees_the_commands_before_a_story_starts(self):
         self.assertEqual(self.shop.runs_in_the_shell("mainline-cycle start job.json --suite 'make test'"), "ask")
         self.assertTrue(self.shop.said("make test"))

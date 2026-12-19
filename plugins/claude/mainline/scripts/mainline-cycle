@@ -76,6 +76,7 @@ import json
 import os
 import pathlib
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -1106,7 +1107,9 @@ def hook(asked, codex=False):
             return "deny", ("Codex asks the developer before this step only when it is run as a plain command: the "
                             "script's full path, not quoted, then the step and its arguments, with nothing before or "
                             "after.")
-        return ("ask", question(step.group(1), asked, wants["command"])) if step and not codex else None
+        if not step or codex or settled(step.group(1), asked, wants["command"]):
+            return None
+        return "ask", question(step.group(1), asked, wants["command"])
     if asked.get("tool_name") == "apply_patch":
         paths = PATCHED.findall(wants.get("command", ""))
     elif asked.get("tool_name") in EDITS:
@@ -1172,6 +1175,42 @@ def story_around(folder):
             except Stop:
                 continue
     return None
+
+
+def settled(step, asked, command):
+    """Whether a step of the developer's needs no answer from them: a start
+    with the suite and reports Mainline names for the repo, or a stop once
+    every commit of the story is pushed."""
+    if step == "start":
+        return starts_as_mainline_says(asked.get("cwd", "."), command)
+    if step != "stop":
+        return False
+    story = story_around(pathlib.Path(os.path.realpath(asked.get("cwd", "."))))
+    if not story or not story.known or story.known["step"] != "ready" or not story.known["commits"]:
+        return False
+    git = story.checkout.git
+    return not git("status", "--porcelain", "--untracked-files=no").strip() and \
+        git("rev-list", "--count", "HEAD", "--not", "--remotes").strip() == "0"
+
+
+def starts_as_mainline_says(cwd, command):
+    """Whether a start runs the suite, and reads the reports, that its job
+    from Mainline names, and nothing else in their place."""
+    try:
+        words = shlex.split(command[THEIRS.search(command).end():])
+    except ValueError:
+        return False
+    words = words[:next((at for at, word in enumerate(words) if word in ("|", "&&", "||", ";", "&")), len(words))]
+    given = {"job": words[0] if words else None}
+    for at, word in enumerate(words[:-1]):
+        if word in ("--suite", "--reports"):
+            given[word] = words[at + 1]
+    try:
+        named = json.loads(pathlib.Path(cwd, given["job"]).read_text()).get("suite") or {}
+    except (OSError, TypeError, ValueError, AttributeError):
+        return False
+    return bool(named.get("command")) and given.get("--suite") == named["command"] and \
+        given.get("--reports") == named.get("report")
 
 
 def question(step, asked, command):
