@@ -1043,7 +1043,12 @@ def rebase(story, args):
     trunk = git("rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}").strip()
     git("fetch", "-q", trunk.split("/", 1)[0])
     was = story.known["head"]
-    git("rebase", "-q", trunk)
+    if subprocess.run(["git", "-C", str(story.checkout.root), "rebase", "-q", trunk], check=False,
+                      capture_output=True).returncode:
+        stuck = git("log", "-1", "--format=%H %s", "REBASE_HEAD").strip()
+        git("rebase", "--abort")
+        raise Stop(f"Rebasing onto {trunk} conflicts at this commit, and fixing it would change what the commit "
+                   f"does:\n  {stuck[:12]}{stuck[40:]}\nThe checkout is as it was. Ask the developer what to do.")
     story.keep(commits=rebased(git, story.known["commits"], was, trunk))
     story.committed()
     print(f"Rebased onto {trunk}. Next: the tester, on the next scenario.")
