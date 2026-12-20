@@ -58,6 +58,13 @@ The Mainline docs, including how coding agents fit in: https://mainline.dev/docs
 
 Test the scripts with `python3 tests/suite.py`. It runs every test, and leaves JUnit reports in `tmp/junit/`. Run one file's tests with `python3 tests/suite.py tests/test_cycle_red.py`.
 
+Mainline's blind tester writes the acceptance tests, so the tests are in folders it may or may not read:
+
+- `tests/acceptance/` holds a test for each scenario, made only of DSL steps. The tester writes these.
+- `tests/dsl/` holds the steps, in the words of the story. Each one hands over to the driver. The tester writes these too.
+- `tests/drivers/` does the work behind each step. The tester can't read it.
+- The other files in `tests/` are unit tests, for whoever writes the code.
+
 Each plugin folder also holds its own server settings, which are not shared: `.mcp.json` for Claude Code and `mcp.json` for Codex.
 
 ## Licence

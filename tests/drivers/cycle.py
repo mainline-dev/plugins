@@ -1,0 +1,60 @@
+"""How the cycle's steps are done, in the made-up shop."""
+
+from drivers.shop import Shop
+
+
+def word(scenario):
+    """Pay by card is tested for, and built, as card."""
+    return scenario.rsplit(" ", maxsplit=1)[-1].lower()
+
+
+WRITES = {"a good test": "grep -q {word} engine/pay.txt || {{ echo 'the till refused {word}'; exit 1; }}\n",
+          "a test that does not compile": "if grep -q {word} engine/pay.txt; then\n",
+          "a test with a typo": "gerp {word} engine/pay.txt\n"}
+
+
+class CycleDriver:
+    def start_story(self):
+        self.shop = Shop()
+        self.to_close.append(self.shop)
+        self.shop.suite_is_loud("junit")
+        self.shop.start(reports=True)
+        assert self.cycle_went_on(), self.shop.output
+
+    def run_tester(self, scenario, writing):
+        self._tester_will_write(scenario, writing)
+        self.shop.red(scenario)
+
+    def send_the_test_back(self, scenario, writing):
+        self._tester_will_write(scenario, writing)
+        self.shop.sends_the_test_back(scenario)
+
+    def _tester_will_write(self, scenario, writing):
+        what = word(scenario)
+        self.shop.tester_will_write(f"checks/{what}.sh", WRITES[writing].format(word=what))
+
+    def build_scenario(self, scenario):
+        self.shop.write("engine/pay.txt", f"{self.shop.holds('engine/pay.txt')}takes {word(scenario)}\n")
+        self.shop.built()
+
+    def commit_scenario(self, message):
+        self.shop.commit(message)
+
+    def cycle_went_on(self):
+        return self.shop.code == 0
+
+    def what_the_cycle_said(self):
+        return self.shop.output
+
+    def agent_may_edit_the_code(self):
+        # The hook's answer isn't the cycle's last word to the agent.
+        said = self.shop.output
+        allowed = self.shop.edits("engine/pay.txt") is None
+        self.shop.output = said
+        return allowed
+
+    def failure_given_to_the_tester(self):
+        return self.shop.runs("tester")[-1]["failure"]
+
+    def commits_of_the_story(self):
+        return [each.splitlines()[0].removeprefix("[ABC12345] ") for each in self.shop.commits()]
