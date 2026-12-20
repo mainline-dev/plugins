@@ -30,3 +30,6 @@ class TheBlindTesterCanWorkThePluginsRepo(PluginsRepoDSL, Scenario):
         self.build_plugin_scenario(leaving_the_test="skipped")
 
         self.assertEqual(self.how_the_cycle_says_it_ended("test_pay_by_card"), "skipped")
+
+    def test_the_tester_cant_see_how_the_dsl_does_its_work(self):
+        self.assertEqual(self.ways_the_tester_could_see_behind_the_dsl(), [])

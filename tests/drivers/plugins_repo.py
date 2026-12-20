@@ -5,6 +5,7 @@ in place of the many."""
 import re
 import shutil
 
+from drivers import readable
 from drivers.shop import TOP, Shop
 
 SUITE = "python3 tests/suite.py"
@@ -88,3 +89,6 @@ class PluginsRepoDriver:
             return "failed"
         hidden = re.search(rf"^  .*\b{test}: (.+)$", said, re.MULTILINE)
         return hidden.group(1) if hidden else "passed" if self.clone.code == 0 else said
+
+    def ways_the_tester_could_see_behind_the_dsl(self):
+        return readable.behind_the_dsl(TOP)
