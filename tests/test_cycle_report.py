@@ -5,7 +5,7 @@ can't hide a test that still fails, or one that no longer runs."""
 
 import unittest
 
-from cycle_dsl import Shop
+from drivers.shop import Shop
 
 
 class GreenReadsTheSuitesReport(unittest.TestCase):

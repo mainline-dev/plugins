@@ -6,7 +6,7 @@ cycle puts in place."""
 
 import unittest
 
-from cycle_dsl import Shop
+from drivers.shop import Shop
 
 
 class CodexWorksAStoryThroughTheCycle(unittest.TestCase):

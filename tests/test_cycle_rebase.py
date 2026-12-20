@@ -3,7 +3,7 @@ rebases the story's commits onto it and carries on from them."""
 
 import unittest
 
-from cycle_dsl import Shop
+from drivers.shop import Shop
 
 
 class TrunkMovesOn(unittest.TestCase):

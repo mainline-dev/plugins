@@ -3,7 +3,7 @@ MAINLINE_AGENT, or Claude Code, whose plugin the cycle comes with."""
 
 import unittest
 
-from cycle_dsl import Shop
+from drivers.shop import Shop
 
 
 class CommitsNameTheAgent(unittest.TestCase):

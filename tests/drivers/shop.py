@@ -15,10 +15,11 @@ import subprocess
 import sys
 import tempfile
 
-CYCLE = pathlib.Path(__file__).resolve().parent.parent / "bin" / "mainline-cycle"
+TOP = pathlib.Path(__file__).resolve().parent.parent.parent
+CYCLE = TOP / "bin" / "mainline-cycle"
 # How a patch of Codex's names what it does to a file.
 CODEX_SAYS = {"added": "Add", "updated": "Update", "deleted": "Delete"}
-CODEX_HOOKS = pathlib.Path(__file__).resolve().parent.parent / "plugins" / "codex" / "mainline" / "hooks" / "hooks.json"
+CODEX_HOOKS = TOP / "plugins" / "codex" / "mainline" / "hooks" / "hooks.json"
 
 LAUNCHER = """#!/usr/bin/env python3
 import json, os, pathlib, subprocess, sys

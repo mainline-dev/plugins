@@ -4,7 +4,7 @@ shows the older test beside the scenario, and asks."""
 
 import unittest
 
-from cycle_dsl import Shop
+from drivers.shop import Shop
 
 
 class AnOlderTestBreaks(unittest.TestCase):

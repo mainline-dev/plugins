@@ -4,7 +4,7 @@ call, what it was on and when. It stays in the repository's .git folder."""
 import time
 import unittest
 
-from cycle_dsl import Shop
+from drivers.shop import Shop
 
 
 class WhatTheMainAgentDoes(unittest.TestCase):

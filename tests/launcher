@@ -3,6 +3,9 @@
 # are stood in for by scripts on the PATH that note how they were called.
 #
 #   sh tests/launcher     run every test; exit 1 if any fails
+#
+# tests/suite.py reads each test's name from the line that starts TEST, and
+# why one failed from the line that starts FAILED.
 
 set -u
 # The keys this shell may hold would reach the stand-in docker, which can't
@@ -22,6 +25,7 @@ fail() {
 # for docker and the keychain.
 setup() {
   current="$1"
+  echo "TEST $current"
   room="$(cd "$(mktemp -d)" && pwd -P)"
   mkdir -p "$room/bin" "$room/checkout/checks" "$room/checkout/engine"
   echo '{"capability": "tester", "image": "ghcr.io/mainline-dev/specialist@sha256:5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f"}' > "$room/job.json"

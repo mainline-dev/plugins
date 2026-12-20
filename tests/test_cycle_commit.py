@@ -3,7 +3,7 @@ linter and the full suite pass, that scenario is committed on its own."""
 
 import unittest
 
-from cycle_dsl import Shop
+from drivers.shop import Shop
 
 
 class AGreenScenarioIsCommitted(unittest.TestCase):
