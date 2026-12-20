@@ -41,7 +41,9 @@ class CycleDSL:
         return self.driver.what_the_cycle_said()
 
     def agent_may_edit_the_code(self):
-        """Whether the agent may change the shop's code now."""
+        """Whether the cycle lets the coding agent change the code of the repo
+        it is working in (here, the made-up shop's) now. It may not until the
+        tester's test has failed."""
         return self.driver.agent_may_edit_the_code()
 
     def failure_given_to_the_tester(self):
