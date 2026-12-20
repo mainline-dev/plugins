@@ -14,6 +14,12 @@ unset ANTHROPIC_API_KEY OPENAI_API_KEY OPENROUTER_API_KEY
 
 launcher="$(cd "$(dirname "$0")/.." && pwd)/bin/mainline-specialist"
 failures=0
+# Each test has a room of its own in here, and all of them go at the end.
+rooms="$(mktemp -d)" && [ -d "$rooms" ] || { echo "No temporary folder could be made, so no test was run." >&2; exit 1; }
+rooms="$(cd "$rooms" && pwd -P)"
+trap 'rm -rf "$rooms"' EXIT
+trap 'exit 1' HUP INT TERM
+made=0
 room=
 
 fail() {
@@ -26,7 +32,8 @@ fail() {
 setup() {
   current="$1"
   echo "TEST $current"
-  room="$(cd "$(mktemp -d)" && pwd -P)"
+  made=$((made + 1))
+  room="$rooms/$made"
   mkdir -p "$room/bin" "$room/checkout/checks" "$room/checkout/engine"
   echo '{"capability": "tester", "image": "ghcr.io/mainline-dev/specialist@sha256:5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f5e1f"}' > "$room/job.json"
   (
