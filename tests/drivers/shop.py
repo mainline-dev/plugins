@@ -399,17 +399,21 @@ sys.exit(bad)
     def tidy(self, number, step="do"):
         return self._run("tidy", self._job("refactorer", "ABC12345", step=step), str(number))
 
-    def main_agent_tries(self, tool, inside=".", hook=None, **wants):
+    def main_agent_tries(self, tool, inside=".", hook=None, session="one", **wants):
         """What the plugin's hook says when the main agent asks to use a tool:
-        deny, ask, or None to leave it to Claude Code. The hook is the
-        command a plugin's hooks run, Claude Code's by default."""
+        allow, deny, ask, or None to leave it to Claude Code. The hook is the
+        command a plugin's hooks run, Claude Code's by default. The call comes
+        from the agent's session, unless session is None. What the hook sends
+        on in the tool's place is kept as sent_on."""
         asked = json.dumps({"hook_event_name": "PreToolUse", "cwd": str(self.checkout / inside), "tool_name": tool,
-                            "tool_input": wants, "transcript_path": "/sessions/one.jsonl"})
+                            "tool_input": wants, "transcript_path": "/sessions/one.jsonl",
+                            **({"session_id": session} if session else {})})
         hook = hook or [sys.executable, str(self.room / "bin" / "mainline-cycle"), "hook"]
         ran = subprocess.run(hook, input=asked, cwd=self.checkout / inside, capture_output=True, text=True,
                              check=True, env={**self.surroundings, "ROOM": str(self.room)})
         said = json.loads(ran.stdout)["hookSpecificOutput"] if ran.stdout.strip() else {}
         self.output = said.get("permissionDecisionReason", "")
+        self.sent_on = said.get("updatedInput")
         return said.get("permissionDecision")
 
     def reads(self, path):
