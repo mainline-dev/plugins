@@ -419,5 +419,125 @@ class TwoOlderTestsAreOutOfDate(unittest.TestCase):
         self.assertEqual(["engine/pay.txt"], shop.files_in(code))
 
 
+# Two older tests in one file, each with its name in quotes and a line above
+# it that says what it is for.
+KEPT = """case "$1" in
+  # the till opens
+  "till")
+    grep -q t engine/pay.txt
+    ;;
+esac
+"""
+BOTH = KEPT.replace("  # the till", """  # paying with cash
+  "cash")
+    grep -q cash engine/pay.txt
+    ;;
+
+  # the till""")
+
+
+class TheOlderTestShouldGo(unittest.TestCase):
+    """The behaviour the older test checks was dropped on purpose, and the
+    developer says the test should go. The cycle takes out that test alone,
+    with no run to pay for, and tells Mainline what it left."""
+
+    def setUp(self):
+        self.conflict(BOTH)
+
+    def conflict(self, older):
+        self.shop = Shop()
+        self.addCleanup(self.shop.close)
+        self.older = older
+        self.shop.write("checks/cash.sh", older)
+        self.shop.suite_is_loud_by_test("checks/cash.sh", ["cash", "till"])
+        self.shop.start(reports=True)
+        self.shop.scenario_is_red("cards")
+        self.shop.write("engine/pay.txt", "takes cards\n")
+        self.shop.built()
+        self.mainline_takes_it()
+
+    def mainline_takes_it(self):
+        self.shop.mainline_will_answer(201, said="recorded", work="keep", without=["checks/cash.sh: cash"])
+
+    def test_that_test_alone_is_taken_out_and_the_scenario_can_be_committed(self):
+        self.assertEqual(self.shop.says_wrong("gone"), 0, self.shop.output)
+
+        self.assertEqual(KEPT, self.shop.holds("checks/cash.sh"))
+        self.assertEqual("takes cards\n", self.shop.holds("engine/pay.txt"))
+        self.assertEqual(self.shop.commit(), 0, self.shop.output)
+        self.assertEqual([["checks/cards.sh"], ["checks/cash.sh"], ["engine/pay.txt"]],
+                         [self.shop.files_in(commit) for commit in self.shop.commits_made()][-3:])
+        self.assertEqual(1, len(self.shop.runs("tester")))
+
+    def test_mainline_is_told_which_test_went_and_what_that_left(self):
+        self.shop.says_wrong("gone")
+
+        sent = self.shop.sent_to_mainline()
+        left = self.shop.git("hash-object", "checks/cash.sh").strip()
+        self.assertEqual("https://mainline.dev/api/removed-tests", sent["url"])
+        self.assertEqual({"tests": ["checks/cash.sh: cash"], "files": {"checks/cash.sh": left}}, sent["body"])
+        self.assertFalse(sent["pass_on_command_line"])
+
+    def test_the_commit_says_an_older_test_was_removed(self):
+        self.shop.says_wrong("gone")
+        self.shop.commit()
+
+        self.assertIn("older test removed for pay by card", self.shop.git("log", "--format=%s"))
+
+    def test_it_is_put_back_when_mainline_doesnt_take_it(self):
+        self.shop.mainline_will_answer(409, said="not_worked", work="keep", without=[])
+
+        self.assertNotEqual(self.shop.says_wrong("gone"), 0)
+        self.assertEqual(BOTH, self.shop.holds("checks/cash.sh"))
+        self.assertNotEqual(self.shop.commit(), 0)
+        self.assertEqual(self.shop.says_wrong("build"), 0, self.shop.output)
+
+    def test_a_mainline_that_says_nothing_of_the_test_hasnt_taken_it(self):
+        self.shop.mainline_will_answer(201, said="recorded", work="keep")
+
+        self.assertNotEqual(self.shop.says_wrong("gone"), 0)
+        self.assertEqual(BOTH, self.shop.holds("checks/cash.sh"))
+
+    def test_the_developer_can_say_so_after_the_tester_changed_nothing(self):
+        self.shop.mainline_will_answer(201, said="recorded", work="update")
+        self.shop.says_wrong("test")
+        self.assertNotEqual(self.shop.update(), 0)
+        self.mainline_takes_it()
+
+        self.assertEqual(self.shop.says_wrong("gone"), 0, self.shop.output)
+        self.assertEqual(KEPT, self.shop.holds("checks/cash.sh"))
+        self.assertEqual(self.shop.commit(), 0, self.shop.output)
+
+    def test_no_other_answer_is_taken_once_the_test_is_out_of_date(self):
+        self.shop.mainline_will_answer(201, said="recorded", work="update")
+        self.shop.says_wrong("test")
+
+        self.assertNotEqual(self.shop.says_wrong("build"), 0)
+
+    def test_a_name_two_tests_in_the_file_share_is_the_developers_to_sort_out(self):
+        twice = BOTH + BOTH
+        self.conflict(twice)
+
+        self.assertNotEqual(self.shop.says_wrong("gone"), 0)
+        self.assertTrue(self.shop.said("more than once"), self.shop.output)
+        self.assertEqual(twice, self.shop.holds("checks/cash.sh"))
+        self.assertFalse(self.shop.sent_to_mainline()["sent"])
+
+    def test_nothing_goes_while_no_older_test_is_broken(self):
+        self.shop.says_wrong("gone")
+
+        self.assertNotEqual(self.shop.says_wrong("gone"), 0)
+        self.assertEqual(KEPT, self.shop.holds("checks/cash.sh"))
+
+    def test_only_the_developer_gives_the_answer(self):
+        self.assertEqual("ask", self.shop.runs_in_the_shell("mainline-cycle wrong gone"))
+        self.assertTrue(self.shop.said("should go"), self.shop.output)
+
+    def test_the_question_says_the_test_can_go(self):
+        self.shop.built()
+
+        self.assertTrue(self.shop.said("should go"), self.shop.output)
+
+
 if __name__ == "__main__":
     unittest.main()

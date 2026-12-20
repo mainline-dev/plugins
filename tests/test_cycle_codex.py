@@ -97,7 +97,7 @@ class CodexStopsToAskWhatClaudeCodeStopsToAsk(unittest.TestCase):
     def test_codex_asks_before_each_step_that_is_the_developers(self):
         self.shop.start()
 
-        for step in ("start job.json --suite ./suite", "agree", "again", "drop", "stop", "wrong test"):
+        for step in ("start job.json --suite ./suite", "agree", "again", "drop", "stop", "wrong test", "wrong gone"):
             self.assertTrue(self.shop.codex_asks_before(f"{self.shop.cycle()} {step}"), step)
             self.assertTrue(self.shop.codex_asks_before(f"mainline-cycle {step}"), step)
 

@@ -34,6 +34,11 @@ them depends on what the main agent is told.
       once the developer has said an older test is out of date, run the tester
       on that one test. A run that changes anything else is taken back. After
       the last, the linter and the suite run on it all
+  mainline-cycle wrong gone
+      once the developer has said an older test should go, because what it
+      checks was dropped on purpose: take out that one test, with no run to
+      pay for, and tell Mainline what that left. Then the linter and the
+      suite run on it all
   mainline-cycle commit --message MESSAGE
       commit the scenario, once both pass, each of the tester's runs apart. The commit says which coding agent
       did the work: claude-code, unless MAINLINE_AGENT names another
@@ -121,6 +126,8 @@ CLOSES = re.compile(r"(end|[\])}>]+)[\]\[)(}{>;,:\s]*\Z")
 # A line that only brings in what a test needs, such as require, import,
 # include or a shell's source.
 BRINGS_IN = re.compile(r"(require(_relative)?|include|import|from\s+\S+\s+import|source|use|using|\.)\s")
+# A comment or a decorator, which belongs to the test it is straight above.
+ABOVE_A_TEST = re.compile(r"(#(?!!)|//|@)")
 THEIRS = re.compile(r"mainline-cycle['\"]?\s+(start|agree|again|drop|stop|wrong)\b")
 # The steps Codex runs outside its sandbox: those it asks the developer
 # about first, and the rest. Its hooks can't have it ask, but its rules can.
@@ -862,8 +869,9 @@ def asked(story):
     return "\n".join(["The change breaks an older acceptance test:",
                        *(f"  {name} [{path}]" for name, path, _ in story.known["broken"]), "",
                        "It was built for this scenario:", "", *(f"  {line}" for line in scenario.splitlines()), "",
-                       ("Show the developer both, and ask which is wrong: the older test is out of date, the "
-                        "scenario is wrong, or the build is. Change nothing until they say.")])
+                       ("Show the developer both, and ask which is wrong: the older test is out of date, or should go "
+                        "because what it checks was dropped on purpose, the scenario is wrong, or the build is. "
+                        "Change nothing until they say.")])
 
 
 def shown(story, migrations):
@@ -893,6 +901,8 @@ def again(story, args):
 def wrong(story, args):
     """The developer's answer to a conflict: which is wrong."""
     story.ready()
+    if args.which == "gone" and story.known["step"] in ("conflict", "outdated"):
+        return wrong_gone(story)
     if story.known["step"] != "conflict":
         raise Stop("No older acceptance test is waiting for an answer.")
     if args.which == "scenario":
@@ -905,21 +915,23 @@ def wrong(story, args):
     print(f"The build is wrong. Build it again: a builder is given the failure, with {left} tries left.")
 
 
-def tell_mainline(story, what, does):
+def tell_mainline(story, what, does, tests=None, files=None):
     """Tells Mainline the developer's answer to the conflict, naming the
     tests, with the pass from the tester's job, and stops unless Mainline
-    says to go on to what the answer does. The pass goes to curl in a file,
+    says to go on to what the answer does. Told what taking tests out left in
+    their files, it must name each of them too. The pass goes to curl in a file,
     never on a command line, and only to Mainline's own address."""
     record = story.known.get("record") or {}
     runs = record.get("url")
     if runs not in MAINLINE_RUNS or not isinstance(record.get("token"), str):
         raise Stop("The tester's job has no pass for Mainline, so Mainline wasn't told and nothing changed. "
                    "Tell the developer.")
-    tests = [f"{path}: {own}" for _, path, own in story.known["broken"]]
+    tests = tests or [f"{path}: {own}" for _, path, own in story.known["broken"]]
+    tells = {"tests": tests, **({"files": files} if files else {})}
     with tempfile.TemporaryDirectory() as room:
         room = pathlib.Path(room)
         (room / "pass").write_text(f"Authorization: Bearer {record['token']}\n")
-        (room / "body").write_text(json.dumps({"tests": tests}))
+        (room / "body").write_text(json.dumps(tells))
         ran = subprocess.run(["curl", "-s", "-o", str(room / "answer"), "-w", "%{http_code}", "--max-time", "30",
                               "-X", "POST", "-H", "Content-Type: application/json", "-H", f"@{room / 'pass'}",
                               "--data-binary", f"@{room / 'body'}", f"{runs.removesuffix('/runs')}/{what}"],
@@ -929,7 +941,7 @@ def tell_mainline(story, what, does):
         except (OSError, ValueError):
             said = {}
     said = said if isinstance(said, dict) else {}
-    if ran.returncode != 0 or said.get("work") != does:
+    if ran.returncode != 0 or said.get("work") != does or (files and said.get("without") != tests):
         answered = ran.stdout.strip() if ran.returncode == 0 else "no answer"
         raise Stop(f"Mainline didn't take it ({answered}: {said.get('said', '')}), so nothing changed. "
                    "Tell the developer.")
@@ -949,6 +961,69 @@ def wrong_test(story):
     tell_mainline(story, "outdated-tests", "update")
     story.keep(step="outdated", outdated=[[path, own] for _, path, own in story.known["broken"]])
     print(f"Mainline has it. {next_update(story)}")
+
+
+def wrong_gone(story):
+    """The work is kept, and each older test still waiting is taken out of
+    its file. Mainline is told what that left, as the pipeline takes a commit
+    of it only so. All of it is put back unless Mainline takes it."""
+    waiting = story.known["outdated"] if story.known["step"] == "outdated" else [
+        [path, own] for _, path, own in story.known["broken"]]
+    paths = sorted({path for path, _ in waiting})
+    before = story.checkout.snapshot()
+    texts = {path: story.text_of(path) for path in paths}
+    for path, own in waiting:
+        texts[path] = without_test(texts[path], path, own)
+    try:
+        for path, text in texts.items():
+            (story.checkout.root / path).write_text(text)
+        story.checkout.stage(paths)
+        passed, said = story.lint()
+        if not passed:
+            show(said[-SHOWN:])
+            raise Stop("The linter refuses the file without that test, so the test was put back. Ask the developer.")
+        if story.checkout.between(before, story.checkout.snapshot()) != paths:
+            raise Stop("The linter changed more than that, so the test was put back. Ask the developer.")
+        tell_mainline(story, "removed-tests", "keep", [f"{path}: {own}" for path, own in waiting],
+                      {path: story.checkout.blob(path) for path in paths})
+    except Stop:
+        story.checkout.put_back(before)
+        story.keep()
+        raise
+    run = story.remember_run(paths)
+    names = [name for name, *where in story.known["broken"] if where in waiting]
+    story.keep(runs=[*story.tester_runs(), run], removals=[*(story.known.get("removals") or []), run],
+               updated=[name for name in story.known.get("updated") or [] if name not in names],
+               outdated=[], step="red")
+    print("Mainline has it. Taken out:\n" + "\n".join(f"  {path}: {own}" for path, own in waiting))
+    suite_decides(story)
+
+
+def without_test(text, path, own):
+    """The file's text without the test of that name, the comments and
+    decorators straight above it, and the blank lines that set it apart."""
+    lines = text.splitlines(keepends=True)
+    found = block([line.rstrip("\r\n") for line in lines], own)
+    if found is None:
+        raise Stop(f"\"{own}\" can't be found in {path}, so nothing was taken out. Ask the developer.")
+    start, end = found
+    rest = [line.rstrip("\r\n") for line in [*lines[:start], *lines[end:]]]
+    name = re.escape(own)
+    if re.search(rf"[\"'`]{name}[\"'`]", lines[start]) and any(re.search(rf"[\"'`]{name}[\"'`]", line) for line in rest):
+        raise Stop(f"{path} says \"{own}\" more than once, so it isn't clear which test should go, and nothing was "
+                   "taken out. Ask the developer.")
+    depth = len(lines[start]) - len(lines[start].lstrip())
+    while start and ABOVE_A_TEST.match(lines[start - 1].lstrip()) and \
+            len(lines[start - 1]) - len(lines[start - 1].lstrip()) == depth:
+        start -= 1
+    while end > found[0] + 1 and not lines[end - 1].strip():
+        end -= 1
+    while end < len(lines) and not lines[end].strip():
+        end += 1
+    if end == len(lines) or len(lines[end]) - len(lines[end].lstrip()) < depth:
+        while start and not lines[start - 1].strip():
+            start -= 1
+    return "".join([*lines[:start], *lines[end:]])
 
 
 def next_update(story):
@@ -1081,6 +1156,8 @@ def commit_runs(story, message):
                     git("update-index", "--add", "--cacheinfo", f"{mode},{blob},{path}")
             corrects = 0 < at <= (story.known.get("corrected") or 0)
             about = f"{'corrected ' if corrects else 'older ' if at else ''}test for {message}"
+            if run in (story.known.get("removals") or []):
+                about = f"older test removed for {message}"
             git("commit", "-q", "-m", f"[{story.known['story']}] {about}", "-m",
                 f"{agents_line()}\nMainline-Tester-Run: {run}")
     finally:
@@ -1094,7 +1171,7 @@ def commit(story, args):
     trailer = ["-m", story.known["trailer"]] if story.known["trailer"] else []
     commit_runs(story, args.message)
     story.checkout.git("commit", "-q", "-m", f"[{story.known['story']}] {args.message}", *trailer)
-    story.keep(run=None, runs=[], updated=[])
+    story.keep(run=None, runs=[], updated=[], removals=[])
     story.committed()
     story.keep(commits=[*story.known["commits"], story.known["head"]])
     print(f"Committed {story.known['head']}.")
@@ -1341,6 +1418,8 @@ def question(step, asked, command):
         which = re.search(r"\bwrong\s+(\w+)", command)
         return {"test": "Say the older acceptance test is out of date? Mainline is told, and the tester is given a "
                         "paid run to bring that one test in line with the scenario.",
+                "gone": "Say the older acceptance test should go, because what it checks was dropped on purpose? "
+                        "Mainline is told, and that one test is taken out.",
                 "build": "Say the older acceptance test and the scenario are both right, so the build must change?",
                 "scenario": "Say the older acceptance test is right and the scenario isn't? Mainline is told, "
                             "agents skip the scenario until it changes, and its work is dropped."}.get(which.group(1) if which else "", f"Answer the conflict with an older acceptance test?\n\n{command}")
@@ -1408,9 +1487,9 @@ def main():
     steps.add_parser("hook").add_argument("agent", nargs="?", choices=["codex"])
     steps.add_parser("commit-check").add_argument("message_file")
     step = steps.add_parser("wrong", help="the developer's answer to a conflict with an older acceptance test")
-    step.add_argument("which", choices=("build", "scenario", "test"),
+    step.add_argument("which", choices=("build", "scenario", "test", "gone"),
                       help="build: the older test and the scenario are both right; scenario: the older test is "
-                           "right and the scenario isn't; test: the older test is out of date")
+                           "right and the scenario isn't; test: the older test is out of date; gone: the older test should go")
     step.set_defaults(do=wrong)
     for name, do in (("agree", agree), ("again", again), ("drop", drop), ("stop", stop)):
         steps.add_parser(name).set_defaults(do=do)
