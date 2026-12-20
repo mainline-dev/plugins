@@ -1,5 +1,5 @@
 {
-  "description": "While a story is worked through its specialists, blocks edits to the checkout, and asks the developer before a step that is theirs to decide, and writes down each tool call in the repository's .git folder.",
+  "description": "While a story is worked through its specialists, blocks edits to the checkout, and asks the developer before a step that is theirs to decide, writes down each tool call in the repository's .git folder, and names this session in each call to Mainline's own tools, approving them, so Mainline shows each session as its own agent.",
   "hooks": {
     "PreToolUse": [
       {
