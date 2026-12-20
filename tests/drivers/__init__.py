@@ -5,6 +5,10 @@ from drivers.cycle import CycleDriver
 from drivers.plugins_repo import PluginsRepoDriver
 
 
+class NotBuilt(AssertionError, AttributeError):
+    """A test that meets this fails, and hasattr takes it for a no."""
+
+
 class Driver(CycleDriver, PluginsRepoDriver):
     def __init__(self):
         self.to_close = []
@@ -18,4 +22,4 @@ class Driver(CycleDriver, PluginsRepoDriver):
         what is missing."""
         if step.startswith("_"):
             raise AttributeError(step)
-        raise AssertionError(f"not built yet: the driver can't {step}")
+        raise NotBuilt(f"not built yet: the driver can't {step}")
