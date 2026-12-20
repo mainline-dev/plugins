@@ -1432,9 +1432,9 @@ MAINLINES_TOOL = re.compile(r"mcp__(?:plugin_mainline_)?mainline__\w+")
 
 
 def named_session(asked):
-    """A call to one of Mainline's own tools from a Claude Code session, with
-    the session named in it, so Mainline shows each session as its own agent.
-    Claude Code sends a changed call only once the hook approves it."""
+    """A call to one of Mainline's own tools from a Claude Code or Codex
+    session, with the session named in it, so Mainline shows each session as
+    its own agent. Each sends a changed call only once the hook approves it."""
     if not MAINLINES_TOOL.fullmatch(asked.get("tool_name", "")) or not asked.get("session_id"):
         return None
     return {"hookEventName": "PreToolUse", "permissionDecision": "allow",
@@ -1448,7 +1448,7 @@ def answer_hook(codex=False):
     try:
         asked = json.load(sys.stdin)
         decided = hook(asked, codex=codex)
-        named = None if decided or codex else named_session(asked)
+        named = None if decided else named_session(asked)
     except Exception as error:  # noqa: BLE001
         print(f"mainline-cycle hook: {error}", file=sys.stderr)
         return

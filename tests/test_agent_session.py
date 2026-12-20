@@ -1,8 +1,8 @@
 """Mainline story 6D9D55E0: each coding agent's session shows as its own agent
 on the map's agents band. Mainline can't tell two sessions of one app apart,
-so in Claude Code the plugin's hook names the session in each call to one of
-Mainline's own tools. Claude Code sends a changed call only once the hook
-approves it, so the hook approves Mainline's own tools."""
+so in Claude Code and in Codex the plugin's hook names the session in each
+call to one of Mainline's own tools. Each sends a changed call only once the
+hook approves it, so the hook approves Mainline's own tools."""
 
 import unittest
 
@@ -41,8 +41,14 @@ class EachSessionIsItsOwnAgent(unittest.TestCase):
                                                      story_id="1"))
         self.assertIsNone(self.shop.sent_on)
 
-    def test_codex_calls_are_left_as_they_are(self):
-        self.assertIsNone(self.shop.codex_tries("mcp__mainline__get_story", story_id="1"))
+    def test_a_codex_call_to_mainline_names_its_session_too(self):
+        said = self.shop.codex_tries("mcp__mainline__get_story", story_id="1")
+
+        self.assertEqual(said, "allow")
+        self.assertEqual(self.shop.sent_on, {"story_id": "1", "agent_session": "one"})
+
+    def test_another_servers_tool_in_codex_is_left_as_it_is(self):
+        self.assertIsNone(self.shop.codex_tries("mcp__github__create_issue", title="x"))
         self.assertIsNone(self.shop.sent_on)
 
 

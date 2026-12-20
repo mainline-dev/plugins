@@ -1,5 +1,5 @@
 {
-  "description": "While a story is worked through its specialists, blocks Codex's edits to the checkout until the tester's test fails and its edits to the tests at any time, and writes down each tool call in the repository's .git folder. The cycle's own rules for Codex have it ask the developer before a step that is theirs to decide.",
+  "description": "While a story is worked through its specialists, blocks Codex's edits to the checkout until the tester's test fails and its edits to the tests at any time, writes down each tool call in the repository's .git folder, and names this session in each call to Mainline's own tools, approving them, so Mainline shows each session as its own agent. The cycle's own rules for Codex have it ask the developer before a step that is theirs to decide.",
   "hooks": {
     "PreToolUse": [
       {
