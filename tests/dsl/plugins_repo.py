@@ -24,3 +24,8 @@ class PluginsRepoDSL:
         """How the cycle says that test ended when the suite last ran:
         'failed', 'passed', 'skipped' or 'never ran'."""
         return self.driver.how_the_cycle_says_it_ended(test)
+
+    def ways_the_tester_could_see_behind_the_dsl(self):
+        """Each place in the files the tester may read that brings in the code
+        behind a step, as a file and what it imports, or an empty list."""
+        return self.driver.ways_the_tester_could_see_behind_the_dsl()
