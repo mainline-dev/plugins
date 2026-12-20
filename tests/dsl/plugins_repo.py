@@ -15,6 +15,16 @@ class PluginsRepoDSL:
         stops before its first test."""
         self.driver.run_tester_on_plugin_scenario(test, which)
 
+    def tester_changed_only_tests_and_the_dsl(self):
+        """Whether the tester changed something, all of it is acceptance tests
+        and DSL steps, and none of it goes round the DSL."""
+        return self.driver.tester_changed_only_tests_and_the_dsl()
+
+    def step_the_failure_says_is_missing(self):
+        """The DSL step the cycle's account of the failure says nobody has
+        built, or None when it names none."""
+        return self.driver.step_the_failure_says_is_missing()
+
     def build_plugin_scenario(self, leaving_the_test=None):
         """The coding agent builds what the tester's test needs, and has the
         cycle check it. It may leave the test 'skipped'."""

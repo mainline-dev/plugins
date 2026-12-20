@@ -1,0 +1,55 @@
+"""Steps for working a story with mainline-cycle: a coding agent in a made-up
+shop's repo, on the scenario "Pay by card" unless a step is told another. Git
+and the cycle are real. The tester and Mainline are stood in for."""
+
+SCENARIO = "Pay by card"
+
+
+class CycleDSL:
+    def start_story(self):
+        """The coding agent starts the cycle on a story in the shop's repo,
+        whose suite passes and writes a JUnit report."""
+        self.driver.start_story()
+
+    def run_tester(self, scenario=SCENARIO, writing="a good test"):
+        """The agent has the cycle run the tester on the scenario. What the
+        tester writes is 'a good test', which fails because the behaviour is
+        missing, 'a test that does not compile' or 'a test with a typo',
+        which fails before it reaches the behaviour."""
+        self.driver.run_tester(scenario, writing)
+
+    def send_the_test_back(self, scenario=SCENARIO, writing="a good test"):
+        """The agent tells the cycle the tester's test fails for the wrong
+        reason. The tester runs again, and writes as run_tester says."""
+        self.driver.send_the_test_back(scenario, writing)
+
+    def build_scenario(self, scenario=SCENARIO):
+        """The agent writes the code the scenario needs, and has the cycle
+        check it."""
+        self.driver.build_scenario(scenario)
+
+    def commit_scenario(self, message):
+        """The agent has the cycle commit the scenario, with that message."""
+        self.driver.commit_scenario(message)
+
+    def cycle_went_on(self):
+        """Whether the cycle did the last thing it was asked, or refused."""
+        return self.driver.cycle_went_on()
+
+    def what_the_cycle_said(self):
+        """All the cycle said to the agent the last time it was run."""
+        return self.driver.what_the_cycle_said()
+
+    def agent_may_edit_the_code(self):
+        """Whether the agent may change the shop's code now."""
+        return self.driver.agent_may_edit_the_code()
+
+    def failure_given_to_the_tester(self):
+        """The failure the tester was given on its last run, or None when it
+        was given none and started afresh."""
+        return self.driver.failure_given_to_the_tester()
+
+    def commits_of_the_story(self):
+        """The first line of each commit the cycle made, oldest first, without
+        the story's ID in front."""
+        return self.driver.commits_of_the_story()

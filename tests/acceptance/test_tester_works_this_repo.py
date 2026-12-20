@@ -5,6 +5,14 @@ from dsl.scenario import Scenario
 
 
 class TheBlindTesterCanWorkThePluginsRepo(PluginsRepoDSL, Scenario):
+    def test_the_tester_writes_a_plugin_scenarios_test(self):
+        self.start_plugins_story()
+
+        self.run_tester_on_plugin_scenario("test_pay_by_card", "for missing behaviour")
+
+        self.assertTrue(self.tester_changed_only_tests_and_the_dsl())
+        self.assertEqual(self.step_the_failure_says_is_missing(), "pay_by_card")
+
     def test_the_cycle_reads_which_plugin_test_failed(self):
         self.start_plugins_story()
         self.run_tester_on_plugin_scenario("test_pay_by_card", "for missing behaviour")

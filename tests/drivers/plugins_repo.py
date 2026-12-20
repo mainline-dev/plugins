@@ -76,6 +76,15 @@ class PluginsRepoDriver:
             f"cat > {path} <<'TEXT'\n{text}TEXT\n" for path, text in written.items()))
         self.clone.red()
 
+    def tester_changed_only_tests_and_the_dsl(self):
+        changed = self.clone.changed()
+        theirs = all(path.startswith(tuple(f"{folder}/" for folder in TESTS)) for path in changed)
+        return bool(changed) and theirs and readable.behind_the_dsl(self.clone.checkout) == []
+
+    def step_the_failure_says_is_missing(self):
+        missing = re.search(r"not built yet: the driver can't (\w+)", self.clone.output)
+        return missing.group(1) if missing else None
+
     def build_plugin_scenario(self, leaving_the_test):
         does = "raise __import__('unittest').SkipTest('not now')" if leaving_the_test == "skipped" else "pass"
         self.clone.write(DRIVER, f"{self.clone.holds(DRIVER)}\n    def pay_by_card(self):\n        {does}\n")

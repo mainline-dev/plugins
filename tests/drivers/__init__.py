@@ -1,10 +1,11 @@
 """How the steps in tests/dsl do their work. The tester can't read this
 folder, so what is here is the coding agent's to write."""
 
+from drivers.cycle import CycleDriver
 from drivers.plugins_repo import PluginsRepoDriver
 
 
-class Driver(PluginsRepoDriver):
+class Driver(CycleDriver, PluginsRepoDriver):
     def __init__(self):
         self.to_close = []
 
