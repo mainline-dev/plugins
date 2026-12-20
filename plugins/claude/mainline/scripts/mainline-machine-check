@@ -1,12 +1,17 @@
 #!/usr/bin/env python3
 """Checks this machine has what a team's coding agents need, and tells
-Mainline, so setup's "Your machine" step shows each check. For now there is
-one check: Docker, which the tester runs in.
+Mainline, so setup's "Your machine" step shows each check: Docker, which the
+tester runs in, and each specialist Mainline names. A specialist is checked
+with the API key kept on this machine, as the launcher keeps it: one small
+question to its provider, offering its model a file tool, says whether the
+key, the connection, the model and its tools work. Mainline is told only
+whether each did. The key is never sent to it, and never printed.
 
     mainline-machine-check PASS_FILE
 
 PASS_FILE holds what get_machine_check gave, unchanged: the address to send
-to and the pass to send with, for one person's setup on one team. The pass
+to, the pass to send with, for one person's setup on one team, and the
+specialists to check. The pass
 goes only to one of Mainline's own addresses, letter for letter, and is
 never printed. It lasts an hour; Mainline says when it has run out.
 
@@ -14,6 +19,9 @@ Exits 0 when every check passed, 1 when one failed, 2 when Mainline refused
 what was sent, and 3 when nothing was sent."""
 
 import json
+import os
+import shutil
+import stat
 import subprocess
 import sys
 import urllib.error
@@ -21,6 +29,23 @@ import urllib.request
 
 ADDRESSES = ("https://mainline.dev/api/machine-checks", "https://dev.mainline.dev/api/machine-checks")
 NAMES = {"docker": "Docker"}
+CHECK_NAMES = {"key": "API key", "connection": "Connection", "model": "Model", "tools": "Tools"}
+WAIT = 120
+
+# Each provider a specialist runs on: where it is asked, how, and where the
+# launcher keeps its key, under the same keychain service.
+PROVIDERS = {
+    "anthropic": {"name": "Anthropic", "url": "https://api.anthropic.com/v1/messages", "format": "messages",
+                  "service": "anthropic-console"},
+    "openai": {"name": "OpenAI", "url": "https://api.openai.com/v1/responses", "format": "responses",
+               "service": "openai"},
+    "openrouter": {"name": "OpenRouter", "url": "https://openrouter.ai/api/v1/responses", "format": "responses",
+                   "service": "openrouter", "asks": {"provider": {"data_collection": "deny"}}},
+}
+QUESTION = "Read the file hello.txt with the read_file tool."
+TOOL = {"name": "read_file", "description": "Reads a file in the checkout.",
+        "schema": {"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"],
+                   "additionalProperties": False}}
 
 
 def check_docker():
@@ -39,6 +64,116 @@ def check_docker():
         return {"name": "docker", "passed": True}
     return {"name": "docker", "passed": False, "problem": "Docker is installed but not running.",
             "fix": "Start Docker Desktop, or the Docker service, then run the check again."}
+
+
+def read_key(service):
+    """The API key kept under the service, as the launcher keeps it: in the
+    keychain, or in a file of that name only its owner can read, on a
+    computer with no keychain. None when there is none."""
+    for command in (["security", "find-generic-password", "-s", service, "-w"],
+                    ["secret-tool", "lookup", "service", service]):
+        if shutil.which(command[0]):
+            found = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+            return found.stdout.strip() or None if found.returncode == 0 else None
+    kept = os.path.expanduser(os.path.join("~/.config/mainline/keys", service))
+    try:
+        if os.stat(kept).st_mode & (stat.S_IRWXG | stat.S_IRWXO):
+            return None
+        with open(kept) as file:
+            return "".join(file.read().split()) or None
+    except OSError:
+        return None
+
+
+def ask(url, headers, body):
+    """The provider's status and its answer, read as JSON. No answer at all
+    raises OSError."""
+    request = urllib.request.Request(url, data=json.dumps(body).encode(), method="POST",
+                                     headers={"content-type": "application/json", **headers})
+    try:
+        with urllib.request.urlopen(request, timeout=WAIT) as answer:
+            return answer.status, read(answer)
+    except urllib.error.HTTPError as refused:
+        return refused.code, read(refused)
+
+
+def question(provider, model, key):
+    """The headers and the body that ask the model to use the file tool."""
+    if provider["format"] == "messages":
+        return ({"x-api-key": key, "anthropic-version": "2023-06-01"},
+                {"model": model, "max_tokens": 4096, "messages": [{"role": "user", "content": QUESTION}],
+                 "tools": [{"name": TOOL["name"], "description": TOOL["description"], "input_schema": TOOL["schema"]}]})
+    return ({"authorization": "Bearer " + key},
+            {"model": model, "max_output_tokens": 4096, "input": QUESTION, "store": False,
+             "tools": [{"type": "function", "name": TOOL["name"], "description": TOOL["description"],
+                        "parameters": TOOL["schema"], "strict": True}],
+             **provider.get("asks", {})})
+
+
+def used_the_tool(answer):
+    """Whether the model's answer calls the file tool, in either format."""
+    calls = [block for block in answer.get("content") or [] if block.get("type") == "tool_use"]
+    calls += [item for item in answer.get("output") or [] if item.get("type") == "function_call"]
+    return any(call.get("name") == TOOL["name"] for call in calls)
+
+
+def why(answer):
+    error = answer.get("error")
+    return str(error.get("message") if isinstance(error, dict) else error or "").lower()
+
+
+def passed(name):
+    return {"name": name, "passed": True}
+
+
+def failed(name, problem, fix):
+    return {"name": name, "passed": False, "problem": problem, "fix": fix}
+
+
+def check_specialist(specialist, ask=ask, key_for=read_key):
+    """What was found of the specialist, check by check, in the order they
+    are reached: a check that fails stops those after it."""
+    provider = PROVIDERS.get(specialist["provider"])
+    model = specialist["model"]
+    if provider is None:
+        return [failed("connection", "This plugin can't reach the provider %s." % specialist["provider"],
+                       "Update the Mainline plugin, then run the check again.")]
+    name, service = provider["name"], provider["service"]
+    key = key_for(service)
+    if not key:
+        return [failed("key", "There is no API key for %s on this machine." % name,
+                       "Keep your %s key in your keychain under the service %s, as the tester reads it, then run "
+                       "the check again." % (name, service))]
+    headers, body = question(provider, model, key)
+    try:
+        status, answer = ask(provider["url"], headers, body)
+    except OSError:
+        return [failed("connection", "%s didn't answer." % name,
+                       "Check this machine can reach %s on the network, then run the check again." % name)]
+    if status in (401, 403):
+        return [failed("key", "%s refused the API key on this machine." % name,
+                       "Make a new key in your %s account, keep it under the service %s, then run the check "
+                       "again." % (name, service)), passed("connection")]
+    if status in (408, 429) or status >= 500:
+        return [passed("key"), failed("connection", "%s is busy and didn't answer (%s)." % (name, status),
+                                      "Wait a few minutes, then run the check again.")]
+    said = why(answer) if isinstance(answer, dict) else ""
+    reached = [passed("key"), passed("connection")]
+    if status != 200 and "tool" in said:
+        return reached + [passed("model"), cant_use_tools(model)]
+    if status != 200:
+        return reached + [failed("model", "%s has no model called %s." % (name, model),
+                                 "Choose a model %s has in the specialist's settings in Mainline, then run the check "
+                                 "again." % name)]
+    if not used_the_tool(answer):
+        return reached + [passed("model"), cant_use_tools(model)]
+    return reached + [passed("model"), passed("tools")]
+
+
+def cant_use_tools(model):
+    return failed("tools", "%s answered without using the file tool, so it can't do a specialist's work." % model,
+                  "Choose a model that can use tools in the specialist's settings in Mainline, then run the check "
+                  "again.")
 
 
 def send(url, token, body):
@@ -77,15 +212,25 @@ def given_pass(path):
     return None
 
 
-def say(check):
+def say(check, names=NAMES):
     if check["passed"]:
-        print("%s: passed" % NAMES[check["name"]])
+        print("%s: passed" % names[check["name"]])
     else:
-        print("%s: failed. %s" % (NAMES[check["name"]], check["problem"]))
+        print("%s: failed. %s" % (names[check["name"]], check["problem"]))
         print("  To fix it: %s" % check["fix"])
 
 
-def main(argv, send=send):
+def specialists_given(given):
+    """The specialists the pass names, each with its capability, provider and
+    model; none from a Mainline that names none."""
+    named = given.get("specialists")
+    if not isinstance(named, list):
+        return []
+    return [each for each in named if isinstance(each, dict)
+            and all(isinstance(each.get(part), str) for part in ("capability", "provider", "model"))]
+
+
+def main(argv, send=send, ask=ask, key_for=read_key):
     if len(argv) != 1:
         print("usage: mainline-machine-check PASS_FILE", file=sys.stderr)
         return 3
@@ -102,15 +247,27 @@ def main(argv, send=send):
     checks = [check_docker()]
     for check in checks:
         say(check)
+    found = {"checks": checks}
+    specialists = specialists_given(given)
+    if specialists:
+        found["specialists"] = []
+    for specialist in specialists:
+        results = check_specialist(specialist, ask=ask, key_for=key_for)
+        print("%s, on %s:" % (specialist["capability"].capitalize(), specialist["model"]))
+        for check in results:
+            say(check, CHECK_NAMES)
+        found["specialists"].append({**{part: specialist[part] for part in ("capability", "provider", "model")},
+                                     "checks": results})
 
-    status, said = send(given["url"], given["token"], json.dumps({"checks": checks}))
+    status, said = send(given["url"], given["token"], json.dumps(found))
     if status != 201:
         print("mainline-machine-check: Mainline did not take the results (%s)." % status, file=sys.stderr)
         if said.get("fix"):
             print("  " + said["fix"], file=sys.stderr)
         return 2
     print("Sent to Mainline. Setup's \"Your machine\" step shows them.")
-    return 0 if all(check["passed"] for check in checks) else 1
+    every = checks + [check for each in found.get("specialists", []) for check in each["checks"]]
+    return 0 if all(check["passed"] for check in every) else 1
 
 
 if __name__ == "__main__":
