@@ -6,7 +6,7 @@ builder specialist. The tests stay the tester's throughout."""
 
 import unittest
 
-from cycle_dsl import Shop
+from drivers.shop import Shop
 
 
 class ByDefaultTheMainAgentBuilds(unittest.TestCase):

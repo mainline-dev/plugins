@@ -3,7 +3,7 @@ corrects it, so nobody pays for a new one that may break the same way."""
 
 import unittest
 
-from cycle_dsl import Shop
+from drivers.shop import Shop
 
 DOES_NOT_COMPILE = "if grep -q cards engine/pay.txt; then\n"
 

@@ -56,7 +56,7 @@ The Mainline docs, including how coding agents fit in: https://mainline.dev/docs
 
 `skills/` holds the five skills and `assets/` holds the icon. `scripts/sync` copies both into `plugins/claude/mainline` and `plugins/codex/mainline`. It also copies `bin/`, which holds the scripts that run the specialists, into the Claude Code plugin as `scripts/`. CI fails if a copy differs. Edit `skills/`, `assets/` and `bin/`, never the copies.
 
-Test the scripts with `sh tests/launcher` and `python3 -m unittest discover tests`.
+Test the scripts with `python3 tests/suite.py`. It runs every test, and leaves JUnit reports in `tmp/junit/`. Run one file's tests with `python3 tests/suite.py tests/test_cycle_red.py`.
 
 Each plugin folder also holds its own server settings, which are not shared: `.mcp.json` for Claude Code and `mcp.json` for Codex.
 

@@ -3,7 +3,7 @@ after the third try nothing is committed, and the developer is asked."""
 
 import unittest
 
-from cycle_dsl import Shop
+from drivers.shop import Shop
 
 
 class ABuilderThatCantGetToGreenStops(unittest.TestCase):

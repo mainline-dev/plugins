@@ -5,7 +5,7 @@ before a step that is theirs to decide."""
 
 import unittest
 
-from cycle_dsl import Shop
+from drivers.shop import Shop
 
 
 class TheMainAgentCantWriteTheCode(unittest.TestCase):

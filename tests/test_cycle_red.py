@@ -5,7 +5,7 @@ the tester's test is seen to fail before the builder starts.
 
 import unittest
 
-from cycle_dsl import Shop
+from drivers.shop import Shop
 
 
 class TheBuilderStartsFromAFailingTest(unittest.TestCase):

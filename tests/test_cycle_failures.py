@@ -3,7 +3,7 @@ report, wherever in the suite's output it is."""
 
 import unittest
 
-from cycle_dsl import Shop
+from drivers.shop import Shop
 
 
 class WhatFailed(unittest.TestCase):

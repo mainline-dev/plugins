@@ -4,7 +4,7 @@ the suite is what runs it, so the suite waits."""
 
 import unittest
 
-from cycle_dsl import Shop
+from drivers.shop import Shop
 
 MIGRATION = "migrate/001_cards.sql"
 

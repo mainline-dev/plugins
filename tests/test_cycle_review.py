@@ -4,7 +4,7 @@ refactorings they pick are made."""
 
 import unittest
 
-from cycle_dsl import Shop
+from drivers.shop import Shop
 
 
 class TheWholeStoryIsReviewedAndTidied(unittest.TestCase):
