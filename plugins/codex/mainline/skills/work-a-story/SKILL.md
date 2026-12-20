@@ -41,6 +41,8 @@ Writing the test is the tester's job in the story's cycle, and passing it is the
 
 When something goes wrong, call `leave_note` with what kind of thing it was and why, then carry on. That means a test that failed for the wrong reason, a suite or pipeline your change broke, or a question the person had to answer. Use the same words for the same kind of thing. Leave a note each time it happens, even if it has happened before, so the team can see what keeps happening. Write about the work, and name no person. If the tool is not available, carry on without it.
 
+Once the story is started, whenever you stop to ask the person something, such as a scenario that contradicts another or can't be tested, an existing test that must change, or how the team pushes, first call `wait_for_person` with what you need to know and why you stopped, in two or three sentences with the question last. In Mainline the person answers only by picking, so whenever the question allows it, word it so one pick settles it and give the answers as `options`: Yes and No, or two to four short ones, each clear without the others. Leave `options` out only when you need the person's own words: Mainline then tells them to answer here. Ask the same question here too, as they can answer in either place. If they answer here, call `resume_work` before you carry on, so that Mainline stops showing the question. If they say they answered in Mainline, call `get_story`: what they picked is under `answer_to_you`, and the question is already cleared. If `wait_for_person` is not available, ask here alone, and if `resume_work` is not, carry on without it.
+
 ## 4. Protect existing tests
 
 - Never weaken, skip, disable or delete an existing test to get a pass.
