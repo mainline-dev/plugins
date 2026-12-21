@@ -13,6 +13,10 @@ WRITES = {"a good test": "grep -q {word} engine/pay.txt || {{ echo 'the till ref
           "a test with a typo": "gerp {word} engine/pay.txt\n"}
 
 
+# The shop already takes cash, so a test for cash passes.
+PASSING = "grep -q cash engine/pay.txt\n"
+
+
 class CycleDriver:
     def start_story(self):
         self.shop = Shop()
@@ -26,8 +30,7 @@ class CycleDriver:
         self.shop.red(scenario)
 
     def run_tester_writing_a_passing_test(self, scenario):
-        # The shop already takes cash, so a test for cash passes.
-        self.shop.tester_will_write(f"checks/{word(scenario)}.sh", "grep -q cash engine/pay.txt\n")
+        self.shop.tester_will_write(f"checks/{word(scenario)}.sh", PASSING)
         self.shop.red(scenario)
 
     def cycle_waits_for_the_developer(self):
@@ -52,6 +55,22 @@ class CycleDriver:
         commits = self.shop.commits()
         return (f"checks/{word(scenario)}.sh" in self.shop.files_in("HEAD") and bool(commits)
                 and "Mainline-Tester-Run:" in commits[-1] and self.shop.changed() == [])
+
+    def say_the_test_doesnt_test_the_scenario(self, scenario, writing):
+        self.shop.mainline_will_answer(201, said="recorded", work="drop", next="tester")
+        self._tester_will_write(scenario, writing)
+        self.shop.retest(scenario)
+
+    def mainline_was_told_the_test_is_wrong(self, scenario):
+        return self.shop.sent_to_mainline()["url"] == "https://mainline.dev/api/wrong-tests"
+
+    def passing_test_was_taken_back(self, scenario):
+        path = f"checks/{word(scenario)}.sh"
+        committed = any(path in self.shop.files_in(commit) for commit in self.shop.commits_made())
+        return self.shop.holds(path) != PASSING and not committed
+
+    def times_the_tester_ran(self, scenario):
+        return len(self.shop.runs("tester"))
 
     def send_the_test_back(self, scenario, writing):
         self._tester_will_write(scenario, writing)

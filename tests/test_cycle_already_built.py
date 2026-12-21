@@ -57,6 +57,35 @@ class TheScenarioIsAlreadyBuilt(unittest.TestCase):
         self.assertEqual(self.shop.changed(), ["checks/cards.sh"])
 
 
+class TheTestIsWrong(unittest.TestCase):
+    def setUp(self):
+        self.shop = Shop()
+        self.addCleanup(self.shop.close)
+        self.shop.start()
+        self.shop.tester_will_write("checks/card.sh", "grep -q cash engine/pay.txt\n")
+        self.shop.red()
+
+    def test_mainline_is_told_then_the_tester_runs_again(self):
+        self.shop.mainline_will_answer(201, said="recorded", work="drop", next="tester")
+        self.shop.tester_will_test_for("cards")
+
+        self.assertEqual(self.shop.retest(), 0, self.shop.output)
+        sent = self.shop.sent_to_mainline()
+        self.assertEqual("https://mainline.dev/api/wrong-tests", sent["url"])
+        self.assertIn("Authorization: Bearer pass-for-one-run.signed", sent["headers"])
+        self.assertFalse(sent["pass_on_command_line"])
+        self.assertEqual(len(self.shop.runs("tester")), 2)
+        self.assertEqual(self.shop.changed(), ["checks/cards.sh"])
+
+    def test_the_test_is_kept_when_mainline_refuses_it(self):
+        self.shop.mainline_will_answer(409, said="not_passing", work="keep")
+        self.shop.tester_will_test_for("cards")
+
+        self.assertNotEqual(self.shop.retest(), 0)
+        self.assertEqual(len(self.shop.runs("tester")), 1)
+        self.assertEqual(self.shop.changed(), ["checks/card.sh"])
+
+
 class NothingIsWaiting(unittest.TestCase):
     def test_the_developer_cant_say_built_before_a_test_passes(self):
         shop = Shop()
@@ -66,6 +95,17 @@ class NothingIsWaiting(unittest.TestCase):
 
         self.assertNotEqual(shop.says_already_built(), 0)
         self.assertFalse(shop.sent_to_mainline()["sent"])
+
+    def test_the_developer_cant_say_the_test_is_wrong_before_a_test_passes(self):
+        shop = Shop()
+        self.addCleanup(shop.close)
+        shop.start()
+        shop.mainline_will_answer(201, said="recorded", work="drop", next="tester")
+        shop.tester_will_test_for("cards")
+
+        self.assertNotEqual(shop.retest(), 0)
+        self.assertFalse(shop.sent_to_mainline()["sent"])
+        self.assertEqual(shop.runs("tester"), [])
 
 
 if __name__ == "__main__":

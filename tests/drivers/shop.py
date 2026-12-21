@@ -526,6 +526,11 @@ sys.exit(bad)
         earlier scenario's work built this one."""
         return self._run("built")
 
+    def retest(self, scenario="Pay by card"):
+        """The developer's answer to a tester's test that already passes: it
+        doesn't test the scenario, so the tester runs again."""
+        return self._run("retest", self._scenario_job("tester", scenario, "ABC12345"))
+
     def drop(self):
         """The developer throws the scenario's work away."""
         return self._run("drop")

@@ -974,6 +974,22 @@ def already_built(story, args):
           "Next: the tester, on the next scenario.")
 
 
+def retest(story, args):
+    """The developer says the tester's passing test doesn't test the
+    scenario. Once Mainline has it, the test is taken back, and the tester
+    runs again on the new job."""
+    story.ready()
+    if story.known["step"] != "passes":
+        raise Stop("No tester's test is waiting that already passes. The tester goes first: mainline-cycle red.")
+    tests = sorted(path for run in story.tester_runs() for path in story.run_left(run))
+    tell_mainline(story, "wrong-tests", "drop", tests=tests)
+    story.checkout.put_back(story.known["base"])
+    story.keep(step="ready", run=None, runs=[])
+    print("Mainline has it: the tester's passing test was taken back. The tester runs again.")
+    args.broken = False
+    red(story, args)
+
+
 def wrong_scenario(story):
     """The scenario's work is dropped once Mainline has the answer."""
     tell_mainline(story, "wrong-scenarios", "drop")
@@ -1537,6 +1553,9 @@ def main():
     step.set_defaults(do=wrong)
     steps.add_parser("built", help="the developer says an earlier scenario's work built this one").set_defaults(
         do=already_built)
+    step = steps.add_parser("retest", help="the developer says the tester's passing test doesn't test the scenario")
+    step.add_argument("job", help="a new tester's job for the same scenario")
+    step.set_defaults(do=retest)
     for name, do in (("agree", agree), ("again", again), ("drop", drop), ("stop", stop)):
         steps.add_parser(name).set_defaults(do=do)
     args = parser.parse_args()
