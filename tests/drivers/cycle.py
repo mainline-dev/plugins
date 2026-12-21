@@ -41,6 +41,18 @@ class CycleDriver:
     def tester_test_is_kept(self, scenario):
         return self.shop.holds(f"checks/{word(scenario)}.sh") is not None
 
+    def say_the_scenario_is_already_built(self, scenario):
+        self.shop.mainline_will_answer(201, said="recorded", work="keep")
+        self.shop.says_already_built()
+
+    def mainline_was_told_already_built(self, scenario):
+        return self.shop.sent_to_mainline()["url"] == "https://mainline.dev/api/already-built"
+
+    def tester_test_is_committed_as_the_scenarios_test(self, scenario):
+        commits = self.shop.commits()
+        return (f"checks/{word(scenario)}.sh" in self.shop.files_in("HEAD") and bool(commits)
+                and "Mainline-Tester-Run:" in commits[-1] and self.shop.changed() == [])
+
     def send_the_test_back(self, scenario, writing):
         self._tester_will_write(scenario, writing)
         self.shop.sends_the_test_back(scenario)
