@@ -22,4 +22,4 @@ class TheDeveloperAnswersWhenTheTestersNewTestAlreadyPasses(CycleDSL, Scenario):
         self.say_the_scenario_is_already_built()
 
         self.assertTrue(self.mainline_was_told_already_built())
-        self.assertTrue(self.test_is_committed_as_the_scenarios_test())
+        self.assertTrue(self.tester_test_is_committed_as_the_scenarios_test())

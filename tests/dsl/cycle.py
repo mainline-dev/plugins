@@ -75,10 +75,11 @@ class CycleDSL:
         """Whether Mainline was told the scenario is already built."""
         return self._driver_step("mainline_was_told_already_built")(scenario)
 
-    def test_is_committed_as_the_scenarios_test(self, scenario=SCENARIO):
+    def tester_test_is_committed_as_the_scenarios_test(self, scenario=SCENARIO):
         """Whether the tester's test is in a commit of the story, as the test
         of that scenario."""
-        return self._driver_step("test_is_committed_as_the_scenarios_test")(scenario)
+        return self._driver_step(
+            "tester_test_is_committed_as_the_scenarios_test")(scenario)
 
     def _driver_step(self, name):
         if not hasattr(self.driver, name):
