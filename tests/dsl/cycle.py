@@ -81,6 +81,28 @@ class CycleDSL:
         return self._driver_step(
             "tester_test_is_committed_as_the_scenarios_test")(scenario)
 
+    def say_the_test_doesnt_test_the_scenario(self, scenario=SCENARIO,
+                                              writing="a good test"):
+        """The developer answers the waiting cycle that the tester's passing
+        test doesn't test the scenario. The tester runs again, and writes as
+        run_tester says."""
+        self._driver_step("say_the_test_doesnt_test_the_scenario")(
+            scenario, writing)
+
+    def mainline_was_told_the_test_is_wrong(self, scenario=SCENARIO):
+        """Whether Mainline was told the tester's test doesn't test the
+        scenario."""
+        return self._driver_step("mainline_was_told_the_test_is_wrong")(scenario)
+
+    def passing_test_was_taken_back(self, scenario=SCENARIO):
+        """Whether the passing test the tester first wrote for the scenario
+        is gone from the repo, neither committed nor left in the work tree."""
+        return self._driver_step("passing_test_was_taken_back")(scenario)
+
+    def times_the_tester_ran(self, scenario=SCENARIO):
+        """How many times the cycle has run the tester on the scenario."""
+        return self._driver_step("times_the_tester_ran")(scenario)
+
     def _driver_step(self, name):
         if not hasattr(self.driver, name):
             raise NotImplementedError(f"not built yet: driver.{name}")
