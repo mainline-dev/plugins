@@ -51,6 +51,26 @@ class CycleDSL:
         was given none and started afresh."""
         return self.driver.failure_given_to_the_tester()
 
+    def run_tester_writing_a_passing_test(self, scenario=SCENARIO):
+        """The agent has the cycle run the tester on the scenario, and the
+        test the tester writes already passes, so the cycle sees it pass."""
+        self._driver_step("run_tester_writing_a_passing_test")(scenario)
+
+    def tester_test_is_kept(self, scenario=SCENARIO):
+        """Whether the tester's test for the scenario is still in the repo,
+        neither thrown away nor sent back to the tester."""
+        return self._driver_step("tester_test_is_kept")(scenario)
+
+    def cycle_waits_for_the_developer(self):
+        """Whether the cycle is waiting for the developer to answer what to do
+        about the tester's test, before it goes on."""
+        return self._driver_step("cycle_waits_for_the_developer")()
+
+    def _driver_step(self, name):
+        if not hasattr(self.driver, name):
+            raise NotImplementedError(f"not built yet: driver.{name}")
+        return getattr(self.driver, name)
+
     def commits_of_the_story(self):
         """The first line of each commit the cycle made, oldest first, without
         the story's ID in front."""
