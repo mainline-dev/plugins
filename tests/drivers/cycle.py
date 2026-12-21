@@ -25,6 +25,22 @@ class CycleDriver:
         self._tester_will_write(scenario, writing)
         self.shop.red(scenario)
 
+    def run_tester_writing_a_passing_test(self, scenario):
+        # The shop already takes cash, so a test for cash passes.
+        self.shop.tester_will_write(f"checks/{word(scenario)}.sh", "grep -q cash engine/pay.txt\n")
+        self.shop.red(scenario)
+
+    def cycle_waits_for_the_developer(self):
+        # Neither building nor another tester's run goes on, and asking
+        # isn't the cycle's last word to the agent.
+        said, code, runs = self.shop.output, self.shop.code, len(self.shop.runs("tester"))
+        waits = self.shop.built() != 0 and self.shop.red() != 0 and len(self.shop.runs("tester")) == runs
+        self.shop.output, self.shop.code = said, code
+        return waits
+
+    def tester_test_is_kept(self, scenario):
+        return self.shop.holds(f"checks/{word(scenario)}.sh") is not None
+
     def send_the_test_back(self, scenario, writing):
         self._tester_will_write(scenario, writing)
         self.shop.sends_the_test_back(scenario)

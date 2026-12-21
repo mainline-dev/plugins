@@ -106,6 +106,10 @@ NOTED = 300  # lines of it given to the specialist
 MOST_FAILURES = 20  # told in full, and the rest by name
 MOST_LINES = 40  # of any one failure
 TRIES = 3  # the builder's, on one scenario
+ALREADY_PASSES = ("The tester's test already passes, so it shows nothing is missing. It is kept until the developer "
+                  "answers. Ask them. If an earlier scenario's work already built this one, run mainline-cycle "
+                  "built. If the test doesn't test the scenario, get a new tester's job for it and run "
+                  "mainline-cycle retest JOB.")
 BUILDING = ("red", "migration", "passed")  # the steps in which the main agent may change the code
 AGENT = "claude-code"  # whose plugin this comes with, unless MAINLINE_AGENT or Codex names another
 TESTERS_RUN = re.compile(r"^Mainline-Tester-Run: (\S+)\s*$", re.MULTILINE)
@@ -696,6 +700,8 @@ def red(story, args):
     scenario = job["scenario"]["name"]
     if story.known["step"] == "passed":
         raise Stop(f"\"{story.known['scenario']}\" passes and isn't committed yet. Commit it first.")
+    if story.known["step"] == "passes":
+        raise Stop(ALREADY_PASSES)
     if story.known["tries"] >= TRIES:
         raise Stop(STUCK)
     # A test the linter refused is put right, and so is one that is broken.
@@ -722,12 +728,13 @@ def red(story, args):
         show(said[-SHOWN:])
         raise Stop("The linter refuses the new test. Run the tester again: it's given what the linter said.")
     passed, said = story.test(story.known["suite"], story.known["reports"])
-    if passed:
-        story.checkout.put_back(story.known["base"])
-        story.keep(step="ready")
-        raise Stop("The tester's test already passes, so it shows nothing is missing. It was taken back. Run the "
-                   "tester again, or ask the developer whether the scenario is already built.")
     run = story.remember_run(story.testers_paths(story.checkout.between(since, story.checkout.snapshot())))
+    if passed:
+        story.keep(step="passes", scenario=scenario, scenario_text=job["scenario"].get("text", scenario),
+                   failure=[], run=None, runs=[*earlier, run], corrected=len(earlier), updated=[], failing=[],
+                   record=job.get("record"))
+        print(f"Tester's run: {run}")
+        raise Stop(ALREADY_PASSES)
     failing = sorted(name for name, ended in story.reported.items() if ended == "failed")
     ran = failing or not story.known.get("reported")
     story.keep(step="red" if ran else "broken", scenario=scenario,
