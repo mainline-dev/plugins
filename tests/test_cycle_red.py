@@ -58,15 +58,25 @@ class TheBuilderStartsFromAFailingTest(unittest.TestCase):
         self.assertNotEqual(self.shop.green("Pay by invoice"), 0)
         self.assertEqual(self.shop.runs("builder"), [])
 
-    def test_a_test_that_already_passes_is_taken_back(self):
+    def test_a_test_that_already_passes_waits_for_the_developer(self):
         self.shop.start()
         self.shop.tester_will_test_for("cash")
 
         self.assertNotEqual(self.shop.red(), 0)
         self.assertTrue(self.shop.said("already passes"))
-        self.assertEqual(self.shop.changed(), [])
+        self.assertEqual(self.shop.changed(), ["checks/cash.sh"])
         self.assertNotEqual(self.shop.green(), 0)
         self.assertEqual(self.shop.runs("builder"), [])
+
+    def test_the_tester_is_not_run_again_while_the_developer_is_asked(self):
+        self.shop.start()
+        self.shop.tester_will_test_for("cash")
+        self.shop.red()
+        self.shop.tester_will_test_for("cards")
+
+        self.assertNotEqual(self.shop.red(), 0)
+        self.assertEqual(len(self.shop.runs("tester")), 1)
+        self.assertEqual(self.shop.changed(), ["checks/cash.sh"])
 
     def test_the_tester_can_be_run_again_from_a_clean_start(self):
         self.shop.start()
@@ -101,7 +111,7 @@ class TheBuilderStartsFromAFailingTest(unittest.TestCase):
         self.shop.red()
 
         self.assertEqual(self.shop.holds("my notes.txt"), "half an idea")
-        self.assertEqual(self.shop.changed(), ['"my notes.txt"'])
+        self.assertEqual(self.shop.changed(), ['"my notes.txt"', "checks/cash.sh"])
 
     def test_a_change_no_specialist_made_stops_the_cycle(self):
         self.shop.start()
