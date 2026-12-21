@@ -8,6 +8,11 @@ def word(scenario):
     return scenario.rsplit(" ", maxsplit=1)[-1].lower()
 
 
+def check_path(scenario):
+    """Pay by card's test lives at checks/card.sh."""
+    return f"checks/{word(scenario)}.sh"
+
+
 WRITES = {"a good test": "grep -q {word} engine/pay.txt || {{ echo 'the till refused {word}'; exit 1; }}\n",
           "a test that does not compile": "if grep -q {word} engine/pay.txt; then\n",
           "a test with a typo": "gerp {word} engine/pay.txt\n"}
@@ -30,7 +35,7 @@ class CycleDriver:
         self.shop.red(scenario)
 
     def run_tester_writing_a_passing_test(self, scenario):
-        self.shop.tester_will_write(f"checks/{word(scenario)}.sh", PASSING)
+        self.shop.tester_will_write(check_path(scenario), PASSING)
         self.shop.red(scenario)
 
     def cycle_waits_for_the_developer(self):
@@ -42,7 +47,7 @@ class CycleDriver:
         return waits
 
     def tester_test_is_kept(self, scenario):
-        return self.shop.holds(f"checks/{word(scenario)}.sh") is not None
+        return self.shop.holds(check_path(scenario)) is not None
 
     def say_the_scenario_is_already_built(self, scenario):
         self.shop.mainline_will_answer(201, said="recorded", work="keep")
@@ -53,7 +58,7 @@ class CycleDriver:
 
     def tester_test_is_committed_as_the_scenarios_test(self, scenario):
         commits = self.shop.commits()
-        return (f"checks/{word(scenario)}.sh" in self.shop.files_in("HEAD") and bool(commits)
+        return (check_path(scenario) in self.shop.files_in("HEAD") and bool(commits)
                 and "Mainline-Tester-Run:" in commits[-1] and self.shop.changed() == [])
 
     def say_the_test_doesnt_test_the_scenario(self, scenario, writing):
@@ -65,7 +70,7 @@ class CycleDriver:
         return self.shop.sent_to_mainline()["url"] == "https://mainline.dev/api/wrong-tests"
 
     def passing_test_was_taken_back(self, scenario):
-        path = f"checks/{word(scenario)}.sh"
+        path = check_path(scenario)
         committed = any(path in self.shop.files_in(commit) for commit in self.shop.commits_made())
         return self.shop.holds(path) != PASSING and not committed
 
@@ -77,8 +82,7 @@ class CycleDriver:
         self.shop.sends_the_test_back(scenario)
 
     def _tester_will_write(self, scenario, writing):
-        what = word(scenario)
-        self.shop.tester_will_write(f"checks/{what}.sh", WRITES[writing].format(word=what))
+        self.shop.tester_will_write(check_path(scenario), WRITES[writing].format(word=word(scenario)))
 
     def build_scenario(self, scenario):
         self.shop.write("engine/pay.txt", f"{self.shop.holds('engine/pay.txt')}takes {word(scenario)}\n")
