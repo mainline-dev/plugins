@@ -953,14 +953,20 @@ def tell_mainline(story, what, does, tests=None, files=None, taken=None):
                    "Tell the developer.")
 
 
-def already_built(story, args):
-    """The developer says an earlier scenario's work built this one, so the
-    tester's passing test is committed as its test, once Mainline has it."""
+def passing_tests(story):
+    """The paths of the tester's test waiting because it already passes,
+    once the checkout is ready."""
     story.ready()
     if story.known["step"] != "passes":
         raise Stop("No tester's test is waiting that already passes. The tester goes first: mainline-cycle red.")
+    return sorted(path for run in story.tester_runs() for path in story.run_left(run))
+
+
+def already_built(story, args):
+    """The developer says an earlier scenario's work built this one, so the
+    tester's passing test is committed as its test, once Mainline has it."""
+    tests = passing_tests(story)
     scenario = story.known["scenario"]
-    tests = sorted(path for run in story.tester_runs() for path in story.run_left(run))
     tell_mainline(story, "already-built", "keep", tests=tests, taken=("recorded", "used"))
     commit_runs(story, scenario)
     story.keep(run=None, runs=[], updated=[], removals=[])
@@ -974,10 +980,7 @@ def retest(story, args):
     """The developer says the tester's passing test doesn't test the
     scenario. Once Mainline has it, the test is taken back, and the tester
     runs again on the new job."""
-    story.ready()
-    if story.known["step"] != "passes":
-        raise Stop("No tester's test is waiting that already passes. The tester goes first: mainline-cycle red.")
-    tests = sorted(path for run in story.tester_runs() for path in story.run_left(run))
+    tests = passing_tests(story)
     tell_mainline(story, "wrong-tests", "drop", tests=tests)
     story.checkout.put_back(story.known["base"])
     story.keep(step="ready", run=None, runs=[])
