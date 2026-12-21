@@ -729,18 +729,14 @@ def red(story, args):
         raise Stop("The linter refuses the new test. Run the tester again: it's given what the linter said.")
     passed, said = story.test(story.known["suite"], story.known["reports"])
     run = story.remember_run(story.testers_paths(story.checkout.between(since, story.checkout.snapshot())))
-    if passed:
-        story.keep(step="passes", scenario=scenario, scenario_text=job["scenario"].get("text", scenario),
-                   failure=[], run=None, runs=[*earlier, run], corrected=len(earlier), updated=[], failing=[],
-                   record=job.get("record"))
-        print(f"Tester's run: {run}")
-        raise Stop(ALREADY_PASSES)
-    failing = sorted(name for name, ended in story.reported.items() if ended == "failed")
+    failing = [] if passed else sorted(name for name, ended in story.reported.items() if ended == "failed")
     ran = failing or not story.known.get("reported")
-    story.keep(step="red" if ran else "broken", scenario=scenario,
+    story.keep(step="passes" if passed else "red" if ran else "broken", scenario=scenario,
                scenario_text=job["scenario"].get("text", scenario), failure=said, run=None, runs=[*earlier, run],
                corrected=len(earlier), updated=[], failing=failing, record=job.get("record"))
     print(f"Tester's run: {run}")
+    if passed:
+        raise Stop(ALREADY_PASSES)
     if not ran:
         raise Stop(NEVER_RAN)
     if not failing:
