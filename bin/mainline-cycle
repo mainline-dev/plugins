@@ -702,8 +702,12 @@ def start(story, args):
 
 
 def red(story, args):
+    run_tester(story, args.job, broken=args.broken)
+
+
+def run_tester(story, job_path, broken=False):
     story.ready()
-    job = story.job(args.job, "tester")
+    job = story.job(job_path, "tester")
     scenario = job["scenario"]["name"]
     if story.known["step"] == "passed":
         raise Stop(f"\"{story.known['scenario']}\" passes and isn't committed yet. Commit it first.")
@@ -714,7 +718,7 @@ def red(story, args):
     # A test the linter refused is put right, and so is one that is broken.
     # Any other is thrown away.
     again = story.known["step"] if story.known.get("scenario") == scenario else None
-    if args.broken:
+    if broken:
         can_go_back(story, again, scenario)
         again = "broken"
     said = {"unlinted": "lint", "broken": "failure"}.get(again)
@@ -726,7 +730,7 @@ def red(story, args):
             story.checkout.put_back(story.known["base"])
             story.keep(step="ready")
         earlier, since, said = [], story.known["base"], {}
-    answer, changed = story.specialist(args.job, linter=story.known["lint"], **said)
+    answer, changed = story.specialist(job_path, linter=story.known["lint"], **said)
     if not changed:
         raise Stop(f"The tester wrote nothing. It said: {answer.get('said', '')}")
     passed, said = story.lint()
@@ -990,8 +994,7 @@ def retest(story, args):
     story.checkout.put_back(story.known["base"])
     story.keep(step="ready", run=None, runs=[])
     print("Mainline has it: the tester's passing test was taken back. The tester runs again.")
-    args.broken = False
-    red(story, args)
+    run_tester(story, args.job)
 
 
 def wrong_scenario(story):
