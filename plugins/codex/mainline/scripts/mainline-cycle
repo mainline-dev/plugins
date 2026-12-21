@@ -382,6 +382,13 @@ class Story:
         self.keep(step="ready", tries=0, agreed={})
         self.keep(base=self.known["tree"])
 
+    def remember_commit(self):
+        """Clears the scenario's runs, resets the checkout for the next
+        scenario, and remembers the new commit."""
+        self.keep(run=None, runs=[], updated=[], removals=[])
+        self.committed()
+        self.keep(commits=[*self.known["commits"], self.known["head"]])
+
     def forget(self):
         self.file.unlink()
 
@@ -969,9 +976,7 @@ def already_built(story, args):
     scenario = story.known["scenario"]
     tell_mainline(story, "already-built", "keep", tests=tests, taken=("recorded", "used"))
     commit_runs(story, scenario)
-    story.keep(run=None, runs=[], updated=[], removals=[])
-    story.committed()
-    story.keep(commits=[*story.known["commits"], story.known["head"]])
+    story.remember_commit()
     print(f"Mainline has it: \"{scenario}\" was already built, and the tester's test is committed as its test. "
           "Next: the tester, on the next scenario.")
 
@@ -1213,9 +1218,7 @@ def commit(story, args):
     trailer = ["-m", story.known["trailer"]] if story.known["trailer"] else []
     commit_runs(story, args.message)
     story.checkout.git("commit", "-q", "-m", f"[{story.known['story']}] {args.message}", *trailer)
-    story.keep(run=None, runs=[], updated=[], removals=[])
-    story.committed()
-    story.keep(commits=[*story.known["commits"], story.known["head"]])
+    story.remember_commit()
     print(f"Committed {story.known['head']}.")
 
 
