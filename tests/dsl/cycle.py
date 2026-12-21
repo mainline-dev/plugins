@@ -66,6 +66,20 @@ class CycleDSL:
         about the tester's test, before it goes on."""
         return self._driver_step("cycle_waits_for_the_developer")()
 
+    def say_the_scenario_is_already_built(self, scenario=SCENARIO):
+        """The developer answers the waiting cycle that the scenario is
+        already built, so the tester's passing test needs no new code."""
+        self._driver_step("say_the_scenario_is_already_built")(scenario)
+
+    def mainline_was_told_already_built(self, scenario=SCENARIO):
+        """Whether Mainline was told the scenario is already built."""
+        return self._driver_step("mainline_was_told_already_built")(scenario)
+
+    def test_is_committed_as_the_scenarios_test(self, scenario=SCENARIO):
+        """Whether the tester's test is in a commit of the story, as the test
+        of that scenario."""
+        return self._driver_step("test_is_committed_as_the_scenarios_test")(scenario)
+
     def _driver_step(self, name):
         if not hasattr(self.driver, name):
             raise NotImplementedError(f"not built yet: driver.{name}")
