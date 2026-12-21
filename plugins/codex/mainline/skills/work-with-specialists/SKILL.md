@@ -52,4 +52,4 @@ By default a team has no reviewer and no refactorer, and Mainline refuses a job 
 
 ## 4. Finish
 
-Run `mainline-cycle stop`, which the person is asked to confirm. Then use `prepare-walkthrough`. Never mark a scenario done or a story released: people do that in Mainline.
+Run `mainline-cycle stop`, which the person is asked to confirm. Then use `prepare-walkthrough`, which tells Mainline the story is ready for its walkthrough. Never mark a scenario done or a story released: people do that in Mainline.

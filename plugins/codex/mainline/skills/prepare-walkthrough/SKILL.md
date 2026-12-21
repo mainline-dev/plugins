@@ -44,6 +44,7 @@ Not finished or worth a closer look
 
 ## Finish
 
-- If every scenario has a passing test, end with: "ABC12345 is ready for its walkthrough. A person records the walkthrough in Mainline." Use the story's real short ID.
+- If every scenario has a passing test and the story's commits are pushed, call `ready_for_walkthrough` for the story, so its history says it is ready. Then end with: "ABC12345 is ready for its walkthrough. A person records the walkthrough in Mainline." Use the story's real short ID.
+- If `ready_for_walkthrough` is refused, tell the person each scenario it names as not built yet, and say the story is not ready for its walkthrough yet.
 - If any scenario has no passing test, say which, and say the story is not ready for its walkthrough yet.
-- Do not mark anything in Mainline, push or deploy as part of this skill.
+- Do not push or deploy as part of this skill.

@@ -66,4 +66,4 @@ Never mark a scenario done or a story released. People do that in Mainline, and 
 
 ## 8. Stop for the walkthrough
 
-When every scenario has a passing test and the whole suite passes, stop. Do not start another story. Run the `prepare-walkthrough` skill so a person can be walked through the change.
+When every scenario has a passing test and the whole suite passes, stop. Do not start another story. Run the `prepare-walkthrough` skill so a person can be walked through the change. It tells Mainline the story is ready for its walkthrough.
