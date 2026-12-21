@@ -521,6 +521,11 @@ sys.exit(bad)
         scenario and the build is wrong."""
         return self._run("wrong", which)
 
+    def says_already_built(self):
+        """The developer's answer to a tester's test that already passes: an
+        earlier scenario's work built this one."""
+        return self._run("built")
+
     def drop(self):
         """The developer throws the scenario's work away."""
         return self._run("drop")

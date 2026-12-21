@@ -922,12 +922,14 @@ def wrong(story, args):
     print(f"The build is wrong. Build it again: a builder is given the failure, with {left} tries left.")
 
 
-def tell_mainline(story, what, does, tests=None, files=None):
+def tell_mainline(story, what, does, tests=None, files=None, taken=None):
     """Tells Mainline the developer's answer to the conflict, naming the
     tests, with the pass from the tester's job, and stops unless Mainline
     says to go on to what the answer does. Told what taking tests out left in
-    their files, it must name each of them too. The pass goes to curl in a file,
-    never on a command line, and only to Mainline's own address."""
+    their files, it must name each of them too. Where Mainline answers the
+    same work whether it took the answer or not, what it said must be one of
+    taken. The pass goes to curl in a file, never on a command line, and only
+    to Mainline's own address."""
     record = story.known.get("record") or {}
     runs = record.get("url")
     if runs not in MAINLINE_RUNS or not isinstance(record.get("token"), str):
@@ -948,10 +950,28 @@ def tell_mainline(story, what, does, tests=None, files=None):
         except (OSError, ValueError):
             said = {}
     said = said if isinstance(said, dict) else {}
-    if ran.returncode != 0 or said.get("work") != does or (files and said.get("without") != tests):
+    if (ran.returncode != 0 or said.get("work") != does or (files and said.get("without") != tests)
+            or (taken and said.get("said") not in taken)):
         answered = ran.stdout.strip() if ran.returncode == 0 else "no answer"
         raise Stop(f"Mainline didn't take it ({answered}: {said.get('said', '')}), so nothing changed. "
                    "Tell the developer.")
+
+
+def already_built(story, args):
+    """The developer says an earlier scenario's work built this one, so the
+    tester's passing test is committed as its test, once Mainline has it."""
+    story.ready()
+    if story.known["step"] != "passes":
+        raise Stop("No tester's test is waiting that already passes. The tester goes first: mainline-cycle red.")
+    scenario = story.known["scenario"]
+    tests = sorted(path for run in story.tester_runs() for path in story.run_left(run))
+    tell_mainline(story, "already-built", "keep", tests=tests, taken=("recorded", "used"))
+    commit_runs(story, scenario)
+    story.keep(run=None, runs=[], updated=[], removals=[])
+    story.committed()
+    story.keep(commits=[*story.known["commits"], story.known["head"]])
+    print(f"Mainline has it: \"{scenario}\" was already built, and the tester's test is committed as its test. "
+          "Next: the tester, on the next scenario.")
 
 
 def wrong_scenario(story):
@@ -1515,6 +1535,8 @@ def main():
                       help="build: the older test and the scenario are both right; scenario: the older test is "
                            "right and the scenario isn't; test: the older test is out of date; gone: the older test should go")
     step.set_defaults(do=wrong)
+    steps.add_parser("built", help="the developer says an earlier scenario's work built this one").set_defaults(
+        do=already_built)
     for name, do in (("agree", agree), ("again", again), ("drop", drop), ("stop", stop)):
         steps.add_parser(name).set_defaults(do=do)
     args = parser.parse_args()
