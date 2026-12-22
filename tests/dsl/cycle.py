@@ -103,6 +103,11 @@ class CycleDSL:
         """How many times the cycle has run the tester on the scenario."""
         return self._driver_step("times_the_tester_ran")(scenario)
 
+    def specialists_the_plugin_offers(self):
+        """The names of the specialists the plugin offers the agent to run,
+        such as 'tester', as a list."""
+        return self._driver_step("specialists_the_plugin_offers")()
+
     def _driver_step(self, name):
         if not hasattr(self.driver, name):
             raise NotImplementedError(f"not built yet: driver.{name}")
