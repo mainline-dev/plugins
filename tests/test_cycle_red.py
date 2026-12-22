@@ -21,20 +21,14 @@ class TheBuilderStartsFromAFailingTest(unittest.TestCase):
         self.assertTrue(self.shop.said("the till refused cards"))
         self.assertEqual(self.shop.runs("builder"), [])
 
-        self.shop.builder_will_add("cards")
-        self.shop.green()
+        self.assertIn("coding agent", self.shop.output)
+        self.assertIsNone(self.shop.edits("engine/pay.txt"))
 
-        self.assertEqual(len(self.shop.runs("builder")), 1)
-
-    def test_the_builder_is_given_the_failure(self):
+    def test_a_legacy_builder_job_gets_no_failure_and_cannot_build(self):
         self.shop.start()
-        self.shop.tester_will_test_for("cards")
-        self.shop.red()
-        self.shop.builder_will_add("cards")
-
-        self.shop.green()
-
-        self.assertIn("the till refused cards", self.shop.runs("builder")[0]["note"])
+        self.shop.scenario_is_red("cards")
+        self.assertNotEqual(self.shop.green(), 0)
+        self.assertEqual(self.shop.runs("builder"), [])
 
     def test_the_tester_is_given_its_job_and_nothing_else(self):
         self.shop.start()
@@ -47,7 +41,7 @@ class TheBuilderStartsFromAFailingTest(unittest.TestCase):
     def test_the_builder_does_not_start_before_the_tester(self):
         self.shop.start()
 
-        self.assertNotEqual(self.shop.green(), 0)
+        self.assertNotEqual(self.shop.built(), 0)
         self.assertEqual(self.shop.runs("builder"), [])
 
     def test_the_builder_does_not_start_on_another_scenario(self):
@@ -65,7 +59,7 @@ class TheBuilderStartsFromAFailingTest(unittest.TestCase):
         self.assertNotEqual(self.shop.red(), 0)
         self.assertTrue(self.shop.said("already passes"))
         self.assertEqual(self.shop.changed(), ["checks/cash.sh"])
-        self.assertNotEqual(self.shop.green(), 0)
+        self.assertNotEqual(self.shop.built(), 0)
         self.assertEqual(self.shop.runs("builder"), [])
 
     def test_the_tester_is_not_run_again_while_the_developer_is_asked(self):
@@ -92,7 +86,7 @@ class TheBuilderStartsFromAFailingTest(unittest.TestCase):
 
         self.assertNotEqual(self.shop.red(), 0)
         self.assertTrue(self.shop.said("Said by the tester"))
-        self.assertNotEqual(self.shop.green(), 0)
+        self.assertNotEqual(self.shop.built(), 0)
 
     def test_a_run_that_broke_its_job_is_taken_back(self):
         self.shop.start()
@@ -100,7 +94,7 @@ class TheBuilderStartsFromAFailingTest(unittest.TestCase):
 
         self.assertNotEqual(self.shop.red(), 0)
         self.assertEqual(self.shop.holds("engine/pay.txt"), "takes cash\n")
-        self.assertNotEqual(self.shop.green(), 0)
+        self.assertNotEqual(self.shop.built(), 0)
         self.assertEqual(self.shop.runs("builder"), [])
 
     def test_the_developers_own_files_stay_as_they_were(self):
@@ -113,14 +107,14 @@ class TheBuilderStartsFromAFailingTest(unittest.TestCase):
         self.assertEqual(self.shop.holds("my notes.txt"), "half an idea")
         self.assertEqual(self.shop.changed(), ['"my notes.txt"', "checks/cash.sh"])
 
-    def test_a_change_no_specialist_made_stops_the_cycle(self):
+    def test_without_reports_even_a_working_change_cannot_be_committed(self):
         self.shop.start()
         self.shop.tester_will_test_for("cards")
         self.shop.red()
         self.shop.write("engine/pay.txt", "takes cash and cards\n")
 
-        self.assertNotEqual(self.shop.green(), 0)
-        self.assertTrue(self.shop.said("engine/pay.txt"))
+        self.assertNotEqual(self.shop.built(), 0)
+        self.assertTrue(self.shop.said("--reports"))
         self.assertEqual(self.shop.holds("engine/pay.txt"), "takes cash and cards\n")
         self.assertEqual(self.shop.runs("builder"), [])
 
@@ -130,7 +124,7 @@ class TheBuilderStartsFromAFailingTest(unittest.TestCase):
         self.shop.red()
         self.shop.git("commit", "-q", "--no-verify", "-m", "sneaked in")
 
-        self.assertNotEqual(self.shop.green(), 0)
+        self.assertNotEqual(self.shop.built(), 0)
         self.assertEqual(self.shop.runs("builder"), [])
 
     def test_a_story_starts_only_from_a_suite_that_passes(self):

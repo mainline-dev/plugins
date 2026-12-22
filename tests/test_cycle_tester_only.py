@@ -51,11 +51,12 @@ class OnlyTheTesterChangesTheTests(unittest.TestCase):
         self.assertEqual(self.shop.git("show", "--name-only", "--format=").split(), ["checks/cards.sh"])
 
     def test_the_cycle_commits_the_testers_work_on_its_own(self):
-        self.shop.start()
+        self.shop.suite_is_loud("junit")
+        self.shop.start(reports=True)
         self.shop.scenario_is_red("cards")
         run = self.shop.tester_run()
-        self.shop.builder_will_add("cards")
-        self.shop.green()
+        self.shop.agent_adds("cards")
+        self.shop.built()
 
         self.assertEqual(self.shop.commit("take cards"), 0, self.shop.output)
         tests, code = self.shop.all_commits()

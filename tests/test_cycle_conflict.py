@@ -24,11 +24,12 @@ class AnOlderTestBreaks(unittest.TestCase):
         self.assertTrue(self.shop.said("which is wrong"), self.shop.output)
         self.assertNotEqual(self.shop.commit(), 0)
 
-    def test_the_builders_change_stops_there_too(self):
-        self.shop.builder_will_write("engine/pay.txt", "takes cards\n")
-
+    def test_a_builder_job_cannot_resolve_a_conflict(self):
+        self.shop.write("engine/pay.txt", "takes cards\n")
+        self.assertNotEqual(self.shop.built(), 0)
         self.assertNotEqual(self.shop.green(), 0)
-        self.assertTrue(self.shop.said("Till cash"), self.shop.output)
+        self.assertEqual(self.shop.runs("builder"), [])
+        self.assertNotEqual(self.shop.built(), 0)
         self.assertTrue(self.shop.said("which is wrong"), self.shop.output)
 
     def test_until_the_developer_answers_green_asks_again_and_nothing_is_edited(self):
@@ -105,25 +106,18 @@ class TheBuildIsWrong(unittest.TestCase):
         self.shop.start(reports=True)
         self.shop.scenario_is_red("cards")
 
-    def test_the_builder_tries_again_with_the_failure(self):
-        self.shop.builder_will_write("engine/pay.txt", "takes cards\n")
-        self.shop.green()
-
-        self.assertEqual(self.shop.says_wrong("build"), 0, self.shop.output)
-        self.shop.builder_will_write("engine/pay.txt", "takes cash and cards\n")
-        self.assertEqual(self.shop.green(), 0, self.shop.output)
-        self.assertIn("Till cash", self.shop.runs("builder")[-1]["note"])
-        self.assertEqual(self.shop.commit(), 0, self.shop.output)
-
-    def test_that_try_is_one_of_its_three(self):
+    def test_repeated_conflicts_stay_with_the_agent(self):
         for _ in range(3):
-            self.shop.builder_will_write("engine/pay.txt", "takes cards\n")
-            self.assertNotEqual(self.shop.green(), 0)
+            self.shop.write("engine/pay.txt", "takes cards\n")
+            self.assertNotEqual(self.shop.built(), 0)
+            self.assertTrue(self.shop.said("Till cash"), self.shop.output)
             self.assertEqual(self.shop.says_wrong("build"), 0, self.shop.output)
+            self.assertNotIn("builder", self.shop.output)
 
-        self.assertNotEqual(self.shop.green(), 0)
-        self.assertTrue(self.shop.said("three tries"), self.shop.output)
-        self.assertEqual(len(self.shop.runs("builder")), 3)
+        self.shop.agent_adds("cash")
+        self.assertEqual(self.shop.built(), 0, self.shop.output)
+        self.assertEqual(self.shop.runs("builder"), [])
+        self.assertEqual(self.shop.commit(), 0, self.shop.output)
 
     def test_the_main_agent_builds_again_when_it_built(self):
         self.shop.write("engine/pay.txt", "takes cards\n")

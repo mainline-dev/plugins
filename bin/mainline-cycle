@@ -19,17 +19,12 @@ them depends on what the main agent is told.
       the test fails for the wrong reason, such as a typo or broken setup:
       give the tester that failure, to correct the test it wrote
   mainline-cycle green
-      by default the main agent builds. Once the tester's test has been seen
+      the coding agent builds. Once the tester's test has been seen
       to fail it may change the code, never the tests, and this runs the
       linter and the suite on what it changed. Run it again after each change.
       A suite that exits 0 is not enough: its report must show that the test
       the tester's run left failing ran and passed, so the story needs
-      --reports. A builder's work is held to the same wherever a report
-      named the failing test
-  mainline-cycle green BUILDER_JOB [--say WORDS]
-      for a team with a builder of its own: run the builder on that scenario,
-      from the failure. Run it again if the linter or the suite still refuses
-      what it wrote. After the third try it stops
+      --reports.
   mainline-cycle update TESTER_JOB
       once the developer has said an older test is out of date, run the tester
       on that one test. A run that changes anything else is taken back. After
@@ -57,8 +52,7 @@ them depends on what the main agent is told.
 
 Some steps are the developer's to decide, and Claude Code asks them first:
 
-  mainline-cycle agree     run the migration the builder wrote, with the suite
-  mainline-cycle again     give the builder three more tries
+  mainline-cycle agree     run the migration the coding agent wrote, with the suite
   mainline-cycle drop      throw away everything since the last commit
   mainline-cycle stop      end the cycle, and leave the checkout as it is
 
@@ -105,7 +99,6 @@ SHOWN = 60  # lines printed for the main agent, of output nothing better can be 
 NOTED = 300  # lines of it given to the specialist
 MOST_FAILURES = 20  # told in full, and the rest by name
 MOST_LINES = 40  # of any one failure
-TRIES = 3  # the builder's, on one scenario
 ALREADY_PASSES = ("The tester's test already passes, so it shows nothing is missing. It is kept until the developer "
                   "answers. Ask them. If an earlier scenario's work already built this one, run mainline-cycle "
                   "built. If the test doesn't test the scenario, get a new tester's job for it and run "
@@ -132,10 +125,10 @@ CLOSES = re.compile(r"(end|[\])}>]+)[\]\[)(}{>;,:\s]*\Z")
 BRINGS_IN = re.compile(r"(require(_relative)?|include|import|from\s+\S+\s+import|source|use|using|\.)\s")
 # A comment or a decorator, which belongs to the test it is straight above.
 ABOVE_A_TEST = re.compile(r"(#(?!!)|//|@)")
-THEIRS = re.compile(r"mainline-cycle['\"]?\s+(start|agree|again|drop|stop|wrong)\b")
+THEIRS = re.compile(r"mainline-cycle['\"]?\s+(start|agree|drop|stop|wrong)\b")
 # The steps Codex runs outside its sandbox: those it asks the developer
 # about first, and the rest. Its hooks can't have it ask, but its rules can.
-CODEX_ASKS = ("start", "agree", "again", "drop", "stop", "wrong")
+CODEX_ASKS = ("start", "agree", "drop", "stop", "wrong")
 CODEX_RUNS = ("red", "green", "commit", "rebase", "update", "review", "suggest", "tidy")
 # A step of the cycle's as Codex's rules see it: one plain command, whose
 # program isn't quoted. Codex applies no rule to anything else.
@@ -151,12 +144,6 @@ MINITEST_COUNTS = re.compile(r"^\d+ (?:runs|tests), \d+ assertions, ")
 NEVER_RAN = """The suite fails, and its report names no test that failed, so the tester's test never ran. Most likely it
 doesn't compile. Nothing can be built for it yet. If the failure is the test's own, run mainline-cycle red again, with
 a new job for the same scenario: the tester is given the failure, and corrects its test."""
-STUCK = """The builder has had three tries, and nothing is committed. Ask the developer which they want:
-  give it three more, with anything they can tell it: mainline-cycle again, then green with --say
-  throw this scenario's work away and start it afresh: mainline-cycle drop
-  take over by hand from here: mainline-cycle stop"""
-
-
 HIDDEN = "The suite passed, but its report doesn't show that the tester's test ran and passed:"
 
 
@@ -379,7 +366,7 @@ class Story:
 
     def committed(self):
         """Remembers the checkout as it is, for the next scenario."""
-        self.keep(step="ready", tries=0, agreed={})
+        self.keep(step="ready", agreed={})
         self.keep(base=self.known["tree"])
 
     def remember_commit(self):
@@ -476,7 +463,7 @@ class Story:
 
     def test(self, suite, reports):
         """Runs the suite, and prints what failed. Whether it passed, and what
-        to tell the builder. When what failed can't be read, both are the end
+        to show the coding agent. When what failed can't be read, both are the end
         of what the suite said. A report from an earlier run is never read."""
         paths = os.path.join(glob.escape(str(self.checkout.root)), reports) if reports else ""
         before = written(paths)
@@ -713,8 +700,6 @@ def run_tester(story, job_path, broken=False):
         raise Stop(f"\"{story.known['scenario']}\" passes and isn't committed yet. Commit it first.")
     if story.known["step"] == "passes":
         raise Stop(ALREADY_PASSES)
-    if story.known["tries"] >= TRIES:
-        raise Stop(STUCK)
     # A test the linter refused is put right, and so is one that is broken.
     # Any other is thrown away.
     again = story.known["step"] if story.known.get("scenario") == scenario else None
@@ -752,9 +737,10 @@ def run_tester(story, job_path, broken=False):
         raise Stop(NEVER_RAN)
     if not failing:
         print(no_report(story.known))
-    print("The suite fails with the new test. Check that it fails because the behaviour is missing. If so, next: the "
-          "builder. If it's a typo or broken setup, get a new job for the same scenario and run mainline-cycle red with "
-          "it and --broken: the tester is given the failure, and corrects its test.")
+    print("The suite fails with the new test. Check that it fails because the behaviour is missing. If so, the "
+          "coding agent builds and runs mainline-cycle green. If it's a typo or broken setup, get a new job for the "
+          "same scenario and run mainline-cycle red with it and --broken. The tester gets the failure and corrects "
+          "its test.")
 
 
 def can_go_back(story, step, scenario):
@@ -771,8 +757,8 @@ def can_go_back(story, step, scenario):
                    + "\n".join(f"  {path}" for path in code))
 
 
-def built(story):
-    """The main agent built the scenario itself, as it does by default: the
+def green(story, args):
+    """The main agent built the scenario itself: the
     linter and the suite run on what it changed since the tester's test
     failed. The tests are still only the tester's."""
     story.worked()
@@ -819,53 +805,6 @@ def suite_decides(story):
     print("The linter and the suite pass. Next: commit the scenario.")
 
 
-def green(story, args):
-    if args.job is None:
-        return built(story)
-    story.ready()
-    job = story.job(args.job, "builder")
-    if story.known["step"] not in ("red", "migration"):
-        raise Stop("No test is waiting for the builder. Run the tester first.")
-    if job["scenario"]["name"] != story.known["scenario"]:
-        raise Stop(f"The failing test is for \"{story.known['scenario']}\", and the job is for "
-                   f"\"{job['scenario']['name']}\".")
-    if story.known["tries"] >= TRIES:
-        raise Stop(STUCK)
-    story.keep(step="red", tries=story.known["tries"] + 1)
-    note = "This fails:\n\n" + "\n".join(story.known["failure"]) + "\n"
-    if args.say:
-        note += f"\nThe developer says:\n\n{args.say}\n"
-    try:
-        story.specialist(args.job, note=note)
-    except Stop as why:
-        still_red(story, str(why))
-    passed, said = story.lint()
-    if not passed:
-        show(said[-SHOWN:])
-        still_red(story, "The linter refuses that.", said[-NOTED:])
-    migrations = story.migrations()
-    if migrations:
-        story.keep(step="migration")
-        print(shown(story, migrations))
-        raise Stop("The builder wrote a migration, and nothing has run it yet. Show it to the developer. If they "
-                   "agree: mainline-cycle agree. If not, run the builder again with their reason, as --say.")
-    run_suite(story)
-
-
-def run_suite(story):
-    passed, said = story.test(story.known["suite"], story.known["reports"])
-    if not passed:
-        story.keep(failure=said)
-        conflict(story)
-        still_red(story, "The suite still fails.", said)
-    hidden = story.hidden()
-    if hidden:
-        told = [HIDDEN, *hidden, *not_run(story.known, hidden)]
-        still_red(story, "\n".join(told), told)
-    story.keep(step="passed", trailer=agents_line())
-    print("The linter and the suite pass. Next: commit the scenario.")
-
-
 def conflict(story):
     """Stops when the change broke an older acceptance test. One of the two
     is wrong, or the build is, and only the developer can say which."""
@@ -892,24 +831,12 @@ def shown(story, migrations):
     return "\n".join(f"\n{path}\n\n{(story.checkout.root / path).read_text(errors='replace')}" for path in migrations)
 
 
-def still_red(story, why, said=None):
-    story.keep(step="red", **({"failure": said} if said else {}))
-    left = TRIES - story.known["tries"]
-    raise Stop(f"{why} {STUCK if left <= 0 else f'Run the builder again: it is given the failure. Tries left: {left}.'}")
-
-
 def agree(story, args):
     story.ready()
     if story.known["step"] != "migration":
         raise Stop("No migration is waiting for the developer.")
-    story.keep(agreed={**story.known["agreed"], **story.migrations()})
-    run_suite(story)
-
-
-def again(story, args):
-    story.ready()
-    story.keep(tries=0)
-    print("The builder has three more tries.")
+    story.keep(step="red", agreed={**story.known["agreed"], **story.migrations()})
+    suite_decides(story)
 
 
 def wrong(story, args):
@@ -923,10 +850,8 @@ def wrong(story, args):
         return wrong_scenario(story)
     if args.which == "test":
         return wrong_test(story)
-    both = "The developer says the older test and the scenario are both right. Change the code so that both pass."
-    story.keep(step="red", failure=[*story.known["failure"], "", both])
-    left = TRIES - story.known["tries"]
-    print(f"The build is wrong. Build it again: a builder is given the failure, with {left} tries left.")
+    story.keep(step="red")
+    print("The older test and the scenario are both right. Change the code, then run mainline-cycle green.")
 
 
 def tell_mainline(story, what, does, tests=None, files=None, taken=None):
@@ -1373,12 +1298,12 @@ def edit(asked, path):
         return None
     tests, hidden = story.known["testers"]
     testers = inside(name, tests) and not inside(name, hidden)
-    # By default the main agent builds, once the tester's test has failed.
+    # The coding agent builds once the tester's test has failed.
     if not testers and name.split("/")[0] != ".git" and story.known["step"] in BUILDING:
         return None
-    who, step = ("tester", "red") if testers else ("builder", "green")
-    return "deny", (f"{story.known['story']} is being worked through its specialists, so nothing else edits this "
-                    f"checkout. {name} is the {who}'s to change: run mainline-cycle {step}.")
+    if testers:
+        return "deny", f"{name} is the tester's to change. Run mainline-cycle red."
+    return "deny", f"{story.known['story']} is being worked. The coding agent may edit code only after a failing test."
 
 
 def write_down(asked):
@@ -1471,8 +1396,7 @@ def question(step, asked, command):
                 "build": "Say the older acceptance test and the scenario are both right, so the build must change?",
                 "scenario": "Say the older acceptance test is right and the scenario isn't? Mainline is told, "
                             "agents skip the scenario until it changes, and its work is dropped."}.get(which.group(1) if which else "", f"Answer the conflict with an older acceptance test?\n\n{command}")
-    return {"again": "Give the builder three more tries on this scenario? Each one is a paid run.",
-            "drop": "Throw away everything since the last commit?",
+    return {"drop": "Throw away everything since the last commit?",
             "stop": "Stop working this story through its specialists? The main agent can then edit the checkout."}[step]
 
 
@@ -1531,10 +1455,7 @@ def main():
     step.add_argument("--broken", action="store_true",
                       help="the test fails for the wrong reason: the tester is given the failure, and corrects it")
     step.set_defaults(do=red)
-    step = steps.add_parser("green")
-    step.add_argument("job", nargs="?", help="a builder's job, for a team with one; none when the main agent built")
-    step.add_argument("--say", metavar="WORDS", help="what the developer wants the builder told")
-    step.set_defaults(do=green)
+    steps.add_parser("green", help="check the coding agent's work").set_defaults(do=green)
     step = steps.add_parser("commit")
     step.add_argument("--message", required=True, help="the commit's message, without the story's ID")
     step.set_defaults(do=commit)
@@ -1561,7 +1482,7 @@ def main():
     step = steps.add_parser("retest", help="the developer says the tester's passing test doesn't test the scenario")
     step.add_argument("job", help="a new tester's job for the same scenario")
     step.set_defaults(do=retest)
-    for name, do in (("agree", agree), ("again", again), ("drop", drop), ("stop", stop)):
+    for name, do in (("agree", agree), ("drop", drop), ("stop", stop)):
         steps.add_parser(name).set_defaults(do=do)
     args = parser.parse_args()
     if args.step == "hook":

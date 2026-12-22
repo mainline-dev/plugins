@@ -11,7 +11,7 @@ class WhatFailed(unittest.TestCase):
         self.shop = Shop()
         self.addCleanup(self.shop.close)
 
-    def test_a_failure_far_up_the_output_is_shown_and_given_to_the_builder(self):
+    def test_a_failure_far_up_the_output_is_shown_to_the_agent(self):
         for runner in ("minitest", "junit"):
             with self.subTest(runner):
                 shop = Shop()
@@ -24,33 +24,24 @@ class WhatFailed(unittest.TestCase):
                 self.assertTrue(shop.said("checks/cards.sh"))
                 self.assertFalse(shop.said("worker 2 passed"))
 
-                shop.green()
-
-                note = shop.runs("builder")[0]["note"]
-                self.assertIn("the till refused cards", note)
-                self.assertNotIn("worker 2 passed", note)
-
-    def test_the_builder_is_given_what_its_own_change_broke(self):
-        self.shop.suite_is_loud("minitest")
-        self.shop.start()
+    def test_the_agent_sees_what_its_own_change_broke(self):
+        self.shop.suite_is_loud("junit")
+        self.shop.start(reports=True)
         self.shop.scenario_is_red("cards")
-        self.shop.builder_will("echo 'takes cards' > engine/pay.txt")
-        self.assertNotEqual(self.shop.green(), 0)
+        self.shop.write("engine/pay.txt", "takes cards\n")
 
+        self.assertNotEqual(self.shop.built(), 0)
         self.assertTrue(self.shop.said("checks/cash.sh"))
         self.assertFalse(self.shop.said("the till refused cards"))
-        self.shop.green()
-
-        self.assertIn("checks/cash.sh", self.shop.runs("builder")[1]["note"])
 
     def test_every_failure_is_given(self):
-        self.shop.suite_is_loud("minitest")
-        self.shop.start()
+        self.shop.suite_is_loud("junit")
+        self.shop.start(reports=True)
         self.shop.tester_will_write("checks/cards.sh", "echo 'the till refused cards'; exit 1")
         self.shop.red()
-        self.shop.builder_will("echo 'takes nothing' > engine/pay.txt")
+        self.shop.write("engine/pay.txt", "takes nothing\n")
 
-        self.shop.green()
+        self.shop.built()
 
         self.assertTrue(self.shop.said("the till refused cards"))
         self.assertTrue(self.shop.said("checks/cash.sh"))
@@ -60,9 +51,9 @@ class WhatFailed(unittest.TestCase):
         self.shop.start(reports=True)
         self.shop.scenario_is_red("cards")
         self.shop.suite_stops_reporting()
-        self.shop.builder_will("echo 'takes cards' > engine/pay.txt")
+        self.shop.write("engine/pay.txt", "takes cards\n")
 
-        self.assertNotEqual(self.shop.green(), 0)
+        self.assertNotEqual(self.shop.built(), 0)
         self.assertFalse(self.shop.said("the till refused cards"))
         self.assertTrue(self.shop.said("worker 2 passed test 399"))
 
