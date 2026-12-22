@@ -54,11 +54,12 @@ class GreenReadsTheSuitesReport(unittest.TestCase):
         self.shop.write("engine/pay.txt", "takes cash and cards\n")
         self.assertEqual(self.shop.built(), 0, self.shop.output)
 
-    def test_a_builder_cant_hide_the_testers_test_either(self):
+    def test_a_builder_job_cannot_change_the_suite(self):
         self.shop.builder_will_change_the_suite(leaves_out="cards")
 
         self.assertNotEqual(self.shop.green(), 0)
-        self.assertTrue(self.shop.said("Till cards"))
+        self.assertEqual(self.shop.runs("builder"), [])
+        self.assertNotIn("suite", self.shop.changed())
         self.assertNotEqual(self.shop.commit(), 0)
 
 
@@ -106,13 +107,13 @@ class WithNoReportOfTheFailingTest(unittest.TestCase):
         self.assertEqual(self.shop.suite_runs(), runs)
         self.assertNotEqual(self.shop.commit(), 0)
 
-    def test_a_builder_of_the_teams_own_is_judged_by_the_suite_as_before(self):
+    def test_a_builder_job_cannot_bypass_the_missing_report(self):
         self.shop.start()
         self.shop.scenario_is_red("cards")
         self.shop.builder_will_add("cards")
-
-        self.assertEqual(self.shop.green(), 0, self.shop.output)
-        self.assertEqual(self.shop.commit(), 0, self.shop.output)
+        self.assertNotEqual(self.shop.green(), 0)
+        self.assertEqual(self.shop.runs("builder"), [])
+        self.assertNotEqual(self.shop.commit(), 0)
 
 
 if __name__ == "__main__":

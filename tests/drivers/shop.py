@@ -264,14 +264,12 @@ sys.exit(bad)
     def tester_will_break_its_job(self):
         self._will("tester", "breaks its job")
 
-    def builder_will(self, does):
-        self._will("builder", does)
+    def agent_adds(self, word):
+        with (self.checkout / "engine/pay.txt").open("a") as pay:
+            print(f"takes {word}", file=pay)
 
     def builder_will_add(self, word):
         self._will("builder", f"echo 'takes {word}' >> engine/pay.txt")
-
-    def builder_will_write(self, path, text):
-        self._will("builder", f"mkdir -p $(dirname {path}); cat > {path} <<'TEXT'\n{text}\nTEXT")
 
     def main_agent_is(self, name):
         """The agent that runs the cycle, as its settings name it."""
@@ -351,14 +349,23 @@ sys.exit(bad)
         more = [] if says is None else ["--say", says]
         return self._run("green", self._scenario_job(job_for, scenario, story), *more)
 
+    def help_for(self, step):
+        code, output = self.code, self.output
+        try:
+            self._run(step, "--help")
+            assert self.code == 0, self.output
+            return self.output
+        finally:
+            self.code, self.output = code, output
+
     def built(self):
         """The main agent says it has built the scenario itself."""
         return self._run("green")
 
     def scenario_is_committed(self, word="cards"):
         self.scenario_is_red(word, f"Pay by {word}")
-        self.builder_will_add(word)
-        assert self.green(f"Pay by {word}") == 0, self.output
+        self.agent_adds(word)
+        assert self.built() == 0, self.output
         assert self.commit(f"take {word}") == 0, self.output
 
     def files_in(self, commit):
@@ -488,10 +495,6 @@ sys.exit(bad)
     def agree(self):
         """The developer agrees to the migration they were shown."""
         return self._run("agree")
-
-    def again(self):
-        """The developer gives the builder three more tries."""
-        return self._run("again")
 
     def mainline_will_answer(self, status, **said):
         """Mainline's answer to what the cycle sends it, which a stand-in for

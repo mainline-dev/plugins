@@ -10,8 +10,9 @@ class TrunkMovesOn(unittest.TestCase):
     def setUp(self):
         self.shop = Shop()
         self.addCleanup(self.shop.close)
+        self.shop.suite_is_loud("junit")
         self.shop.follows_a_trunk()
-        self.shop.start()
+        self.shop.start(reports=True)
         self.shop.scenario_is_committed("cards")
         self.shop.trunk_moves("engine/refunds.txt", "refunds cash\n")
 
@@ -35,8 +36,9 @@ class TheRebasedResultIsChecked(unittest.TestCase):
     def setUp(self):
         self.shop = Shop()
         self.addCleanup(self.shop.close)
+        self.shop.suite_is_loud("junit")
         self.shop.follows_a_trunk()
-        self.shop.start(lint=self.shop.linter_wants(allowed=80))
+        self.shop.start(reports=True, lint=self.shop.linter_wants(allowed=80))
         self.shop.scenario_is_committed("cards")
         self.was = self.shop.head()
         self.ran = len(self.shop.order())
@@ -77,8 +79,9 @@ class TrunkChangesWhatACommitChanges(unittest.TestCase):
     def setUp(self):
         self.shop = Shop()
         self.addCleanup(self.shop.close)
+        self.shop.suite_is_loud("junit")
         self.shop.follows_a_trunk()
-        self.shop.start()
+        self.shop.start(reports=True)
         self.shop.scenario_is_committed("cards")
         self.shop.trunk_moves("engine/pay.txt", "takes cash only\n")
         self.was = self.shop.head()
@@ -104,8 +107,9 @@ class ACommitTheCycleDidntMake(unittest.TestCase):
     def setUp(self):
         self.shop = Shop()
         self.addCleanup(self.shop.close)
+        self.shop.suite_is_loud("junit")
         self.shop.follows_a_trunk()
-        self.shop.start()
+        self.shop.start(reports=True)
         self.shop.scenario_is_committed("cards")
         self.shop.trunk_moves("engine/refunds.txt", "refunds cash\n")
         self.shop.commits_by_hand("note it", {"engine/notes.txt": "by hand\n"})

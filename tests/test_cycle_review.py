@@ -11,7 +11,8 @@ class TheWholeStoryIsReviewedAndTidied(unittest.TestCase):
     def setUp(self):
         self.shop = Shop()
         self.addCleanup(self.shop.close)
-        self.shop.start(migrations=["migrate"])
+        self.shop.suite_is_loud("junit")
+        self.shop.start(reports=True, migrations=["migrate"])
         self.shop.scenario_is_committed("cards")
 
     def suggested(self, *names):

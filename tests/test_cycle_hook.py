@@ -13,11 +13,11 @@ class TheMainAgentCantWriteTheCode(unittest.TestCase):
         self.shop = Shop()
         self.addCleanup(self.shop.close)
 
-    def test_an_edit_to_the_code_is_blocked_and_the_builder_is_named(self):
+    def test_an_edit_to_the_code_is_blocked_and_the_coding_agent_is_named(self):
         self.shop.start()
 
         self.assertEqual(self.shop.edits("engine/pay.txt"), "deny")
-        self.assertTrue(self.shop.said("builder"))
+        self.assertTrue(self.shop.said("coding agent"))
         self.assertFalse(self.shop.said("tester"))
 
     def test_an_edit_to_the_tests_is_blocked_and_the_tester_is_named(self):
@@ -25,19 +25,19 @@ class TheMainAgentCantWriteTheCode(unittest.TestCase):
 
         self.assertEqual(self.shop.edits("checks/cash.sh"), "deny")
         self.assertTrue(self.shop.said("tester"))
-        self.assertFalse(self.shop.said("builder"))
+        self.assertFalse(self.shop.said("coding agent"))
 
-    def test_what_the_tester_may_not_see_is_the_builders(self):
+    def test_what_the_tester_may_not_see_is_the_coding_agents(self):
         self.shop.start()
 
         self.assertEqual(self.shop.edits("checks/wiring/till.sh"), "deny")
-        self.assertTrue(self.shop.said("builder"))
+        self.assertTrue(self.shop.said("coding agent"))
 
     def test_a_folder_named_like_the_tests_is_not_the_testers(self):
         self.shop.start()
 
         self.assertEqual(self.shop.edits("checks_old/cash.sh"), "deny")
-        self.assertTrue(self.shop.said("builder"))
+        self.assertTrue(self.shop.said("coding agent"))
 
     def test_every_tool_that_writes_is_blocked(self):
         self.shop.start()
@@ -76,14 +76,14 @@ class TheMainAgentCantWriteTheCode(unittest.TestCase):
     def test_a_step_that_is_the_developers_is_asked_about(self):
         self.shop.start()
 
-        for step in ("again", "drop", "stop"):
+        for step in ("drop", "stop"):
             self.assertEqual(self.shop.runs_in_the_shell(f"mainline-cycle {step}"), "ask", step)
         self.assertEqual(self.shop.runs_in_the_shell("cd x && /some/where/mainline-cycle  stop"), "ask")
 
     def test_the_other_steps_are_left_to_claude_code(self):
         self.shop.start()
 
-        for command in ("mainline-cycle red job.json", "mainline-cycle green job.json --say 'stop it'",
+        for command in ("mainline-cycle red job.json", "mainline-cycle green",
                         "mainline-cycle commit --message 'drop old cards'", "git status"):
             self.assertIsNone(self.shop.runs_in_the_shell(command), command)
 
@@ -105,23 +105,26 @@ class TheMainAgentCantWriteTheCode(unittest.TestCase):
                 self.assertEqual(self.shop.runs_in_the_shell(start), "ask")
 
     def test_stopping_once_every_commit_is_pushed_runs_without_asking(self):
+        self.shop.suite_is_loud("junit")
         self.shop.has_a_remote()
-        self.shop.start()
+        self.shop.start(reports=True)
         self.shop.scenario_is_committed("cards")
         self.shop.pushes()
 
         self.assertIsNone(self.shop.runs_in_the_shell("mainline-cycle stop"))
 
     def test_stopping_before_the_work_is_pushed_is_asked_about(self):
+        self.shop.suite_is_loud("junit")
         self.shop.has_a_remote()
-        self.shop.start()
+        self.shop.start(reports=True)
         self.shop.scenario_is_committed("cards")
 
         self.assertEqual(self.shop.runs_in_the_shell("mainline-cycle stop"), "ask")
 
     def test_stopping_part_way_through_a_scenario_is_asked_about(self):
+        self.shop.suite_is_loud("junit")
         self.shop.has_a_remote()
-        self.shop.start()
+        self.shop.start(reports=True)
         self.shop.scenario_is_committed("cards")
         self.shop.pushes()
         self.shop.scenario_is_red("coins", "Pay by coins")
@@ -139,10 +142,11 @@ class TheMainAgentCantWriteTheCode(unittest.TestCase):
         self.assertTrue(self.shop.said("make test"))
 
     def test_the_developer_sees_the_migration_they_are_agreeing_to(self):
-        self.shop.start(migrations=["migrate"])
+        self.shop.suite_is_loud("junit")
+        self.shop.start(reports=True, migrations=["migrate"])
         self.shop.scenario_is_red("cards")
-        self.shop.builder_will_write("migrate/001.sql", "create table cards")
-        self.shop.green()
+        self.shop.write("migrate/001.sql", "create table cards")
+        self.shop.built()
 
         self.assertEqual(self.shop.runs_in_the_shell("mainline-cycle agree", inside="engine"), "ask")
         self.assertTrue(self.shop.said("migrate/001.sql"))

@@ -161,7 +161,29 @@ class ByDefaultTheMainAgentBuilds(unittest.TestCase):
         self.assertEqual(self.shop.suite_runs(), runs)
         self.assertNotEqual(self.shop.commit(), 0)
 
-    # A team's own builder still works as before.
+    def test_red_tells_the_coding_agent_to_build(self):
+        self.shop.start(reports=True)
+        self.shop.scenario_is_red("cards")
+
+        self.assertIn("coding agent", self.shop.output)
+        self.assertNotIn("builder", self.shop.output)
+
+    def test_green_offers_no_builder_job(self):
+        help_text = self.shop.help_for("green")
+        self.assertNotIn("job", help_text)
+        self.assertNotIn("--say", help_text)
+
+    def test_even_a_previously_issued_builder_job_cannot_run(self):
+        self.shop.start(reports=True)
+        self.shop.scenario_is_red("cards")
+        self.shop.builder_will_add("cards")
+
+        self.assertNotEqual(self.shop.green(), 0, self.shop.output)
+        self.assertEqual(self.shop.runs("builder"), [])
+        self.assertEqual(self.shop.holds("engine/pay.txt"), "takes cash\n")
+
+        self.shop.write("engine/pay.txt", "takes cash and cards\n")
+        self.assertEqual(self.shop.built(), 0, self.shop.output)
 
     def test_a_builder_specialist_is_not_run_over_the_main_agents_changes(self):
         self.shop.start(reports=True)

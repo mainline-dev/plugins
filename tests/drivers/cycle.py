@@ -91,6 +91,10 @@ class CycleDriver:
     def commit_scenario(self, message):
         self.shop.commit(message)
 
+    def specialists_the_plugin_offers(self):
+        steps = {"red": "tester", "green": "builder", "review": "reviewer", "suggest": "refactorer"}
+        return [role for step, role in steps.items() if "job" in self.shop.help_for(step).splitlines()[0]]
+
     def cycle_went_on(self):
         return self.shop.code == 0
 

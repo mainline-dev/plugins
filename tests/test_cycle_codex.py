@@ -16,12 +16,13 @@ class CodexWorksAStoryThroughTheCycle(unittest.TestCase):
         self.shop = Shop()
         self.addCleanup(self.shop.close)
         self.shop.in_codex()
+        self.shop.suite_is_loud("junit")
         self.shop.start()
-        self.shop.start()
+        self.shop.start(reports=True)
 
     def test_codex_cant_change_the_code_before_the_testers_test_fails(self):
         self.assertEqual(self.shop.codex_edits("engine/pay.txt"), "deny")
-        self.assertTrue(self.shop.said("builder"))
+        self.assertTrue(self.shop.said("coding agent"))
 
     def test_codex_cant_change_the_tests(self):
         self.shop.scenario_is_red("cards")
@@ -49,8 +50,8 @@ class CodexWorksAStoryThroughTheCycle(unittest.TestCase):
     def test_each_commit_says_codex_did_the_work(self):
         self.shop.scenario_is_red("cards")
         run = self.shop.tester_run()
-        self.shop.builder_will_add("cards")
-        self.assertEqual(self.shop.green(), 0, self.shop.output)
+        self.shop.agent_adds("cards")
+        self.assertEqual(self.shop.built(), 0, self.shop.output)
 
         self.assertEqual(self.shop.commit("take cards"), 0, self.shop.output)
         self.assertEqual(self.shop.commits(), [
@@ -97,7 +98,7 @@ class CodexStopsToAskWhatClaudeCodeStopsToAsk(unittest.TestCase):
     def test_codex_asks_before_each_step_that_is_the_developers(self):
         self.shop.start()
 
-        for step in ("start job.json --suite ./suite", "agree", "again", "drop", "stop", "wrong test", "wrong gone"):
+        for step in ("start job.json --suite ./suite", "agree", "drop", "stop", "wrong test", "wrong gone"):
             self.assertTrue(self.shop.codex_asks_before(f"{self.shop.cycle()} {step}"), step)
             self.assertTrue(self.shop.codex_asks_before(f"mainline-cycle {step}"), step)
 
@@ -114,10 +115,11 @@ class CodexStopsToAskWhatClaudeCodeStopsToAsk(unittest.TestCase):
 
     def test_codex_asks_before_the_migration_once_the_build_needs_one(self):
         self.shop.start()
-        self.shop.start(migrations=["migrate"])
+        self.shop.suite_is_loud("junit")
+        self.shop.start(reports=True, migrations=["migrate"])
         self.shop.scenario_is_red("cards")
-        self.shop.builder_will_write("migrate/001.sql", "create table cards")
-        self.shop.green()
+        self.shop.write("migrate/001.sql", "create table cards")
+        self.shop.built()
 
         self.assertTrue(self.shop.said("agree"))
         self.assertTrue(self.shop.codex_asks_before(f"{self.shop.cycle()} agree"))
@@ -134,7 +136,7 @@ class CodexStopsToAskWhatClaudeCodeStopsToAsk(unittest.TestCase):
         self.shop.start()
 
         for command in (f'"{self.shop.cycle()}" agree', f"'{self.shop.cycle()}' drop",
-                        f"cd engine && {self.shop.cycle()} agree", f"{self.shop.cycle()} again; true",
+                        f"cd engine && {self.shop.cycle()} agree", f"{self.shop.cycle()} drop; true",
                         f"sh -c '{self.shop.cycle()} stop'"):
             with self.subTest(command=command):
                 self.assertFalse(self.shop.codex_asks_before(command))
