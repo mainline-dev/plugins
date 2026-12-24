@@ -137,6 +137,22 @@ class CycleDSL:
         commit it. cycle_went_on says whether the cycle did, or refused."""
         self._driver_step("commit_refactoring")(title)
 
+    def change_acceptance_test(self, scenario=SCENARIO):
+        """The coding agent goes to change the acceptance test already
+        committed for the scenario, the way it edits any file of the shop's
+        repo. The change is made only if the cycle lets it through."""
+        self._driver_step("change_acceptance_test")(scenario)
+
+    def cycle_refused_the_change(self):
+        """Whether the cycle itself refused the last change the agent went to
+        make to a file. False when it let the change through."""
+        return self._driver_step("cycle_refused_the_change")()
+
+    def acceptance_test_is_as_committed(self, scenario=SCENARIO):
+        """Whether the scenario's acceptance test, in the work tree, still
+        reads just as it did when the scenario was committed."""
+        return self._driver_step("acceptance_test_is_as_committed")(scenario)
+
     def cycle_showed_what_failed(self, failing):
         """Whether the cycle, the last time it was run, showed the agent what
         failed in 'the linter' or 'the suite': the linter's own complaint, or
