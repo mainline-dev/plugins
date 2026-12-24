@@ -3,7 +3,8 @@ inside the cycle": once the refactorer has suggested refactorings and the
 developer has picked, the main agent makes each one itself. The cycle lets it
 change the code, with no refactorer's job to make the change. A refactoring
 the linter or the suite refuses is shown to it, and isn't committed. The
-tests stay the tester's while it is made."""
+tests stay the tester's while it is made. Each refactoring is a commit of its
+own, which says the agent made it."""
 
 import unittest
 
@@ -161,6 +162,61 @@ class TheMainAgentMakesTheRefactoringsPicked(unittest.TestCase):
 
         self.assertNotEqual(self.shop.built(), 0)
         self.assertTrue(self.shop.said("checks/coins.sh"))
+
+    # A refactoring's commit is marked as the agent's.
+
+    def made(self, number, text="takes cash, takes cards\n"):
+        self.shop.tidies(number)
+        self.shop.write("engine/pay.txt", text)
+        self.assertEqual(self.shop.built(), 0, self.shop.output)
+
+    def test_a_refactoring_that_passes_is_a_commit_of_its_own(self):
+        self.suggested("Extract Function", "Rename Variable")
+        self.made(2)
+
+        self.assertEqual(self.shop.commit("rename variable"), 0, self.shop.output)
+
+        self.assertEqual(self.shop.commits()[-1], "[ABC12345] rename variable\n\nMainline-Agent: claude-code")
+        self.assertEqual(len(self.shop.all_commits()), 3)
+        self.assertEqual(self.shop.files_in("HEAD"), ["engine/pay.txt"])
+        self.assertEqual(self.shop.changed(), [])
+
+    def test_the_commit_names_the_agent_that_made_the_refactoring(self):
+        self.suggested("Extract Function")
+        self.shop.main_agent_is("codex")
+        self.made(1)
+
+        self.shop.commit("extract function")
+
+        self.assertEqual(self.shop.commits()[-1], "[ABC12345] extract function\n\nMainline-Agent: codex")
+
+    def test_the_same_one_is_not_made_twice(self):
+        self.suggested("Extract Function", "Rename Variable")
+        self.made(1)
+        self.shop.commit("extract function")
+
+        self.assertNotEqual(self.shop.tidies(1), 0)
+        self.assertEqual(self.shop.edits("engine/pay.txt"), "deny")
+        self.assertEqual(self.shop.tidies(2), 0, self.shop.output)
+
+    def test_one_that_was_dropped_can_be_made_again(self):
+        self.suggested("Extract Function")
+        self.made(1)
+        self.assertEqual(self.shop.drop(), 0, self.shop.output)
+
+        self.assertEqual(self.shop.holds("engine/pay.txt"), "takes cash and cards\n")
+        self.assertEqual(self.shop.edits("engine/pay.txt"), "deny")
+        self.assertEqual(self.shop.tidies(1), 0, self.shop.output)
+
+    def test_a_change_after_the_suite_passed_is_run_again_before_the_commit(self):
+        self.suggested("Extract Function")
+        self.made(1)
+        self.shop.write("engine/pay.txt", "takes cash; takes cards\n")
+
+        self.assertNotEqual(self.shop.commit("extract function"), 0)
+        self.assertEqual(self.shop.built(), 0, self.shop.output)
+        self.assertEqual(self.shop.commit("extract function"), 0, self.shop.output)
+        self.assertEqual(self.shop.holds_at("HEAD", "engine/pay.txt"), "takes cash; takes cards\n")
 
 
 if __name__ == "__main__":
