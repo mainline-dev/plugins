@@ -406,6 +406,11 @@ sys.exit(bad)
     def tidy(self, number, step="do"):
         return self._run("tidy", self._job("refactorer", "ABC12345", step=step), str(number))
 
+    def tidies(self, number):
+        """The main agent starts a refactoring the developer picked, to make
+        it itself, with no refactorer's job."""
+        return self._run("tidy", str(number))
+
     def main_agent_tries(self, tool, inside=".", hook=None, session="one", **wants):
         """What the plugin's hook says when the main agent asks to use a tool:
         allow, deny, ask, or None to leave it to Claude Code. The hook is the
