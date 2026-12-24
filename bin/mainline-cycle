@@ -47,8 +47,12 @@ them depends on what the main agent is told.
   mainline-cycle suggest REFACTORER_JOB
       once every scenario is committed, run the reviewer, and the refactorer
       for its suggestions, on the whole story
+  mainline-cycle tidy NUMBER
+      the main agent makes each suggestion the developer picked. This starts
+      one, so it may change the code, never the tests
   mainline-cycle tidy REFACTORER_JOB NUMBER
-      make one suggestion the developer picked, then commit it
+      for a team whose refactorer makes them: run it on one suggestion the
+      developer picked, then commit it
 
 Some steps are the developer's to decide, and Claude Code asks them first:
 
@@ -103,7 +107,7 @@ ALREADY_PASSES = ("The tester's test already passes, so it shows nothing is miss
                   "answers. Ask them. If an earlier scenario's work already built this one, run mainline-cycle "
                   "built. If the test doesn't test the scenario, get a new tester's job for it and run "
                   "mainline-cycle retest JOB.")
-BUILDING = ("red", "migration", "passed")  # the steps in which the main agent may change the code
+BUILDING = ("red", "migration", "passed", "tidying")  # the steps in which the main agent may change the code
 AGENT = "claude-code"  # whose plugin this comes with, unless MAINLINE_AGENT or Codex names another
 TESTERS_RUN = re.compile(r"^Mainline-Tester-Run: (\S+)\s*$", re.MULTILINE)
 # Git's hooks. While a story is worked, git runs the cycle's own copy of each,
@@ -1228,17 +1232,26 @@ def suggest(story, args):
     print("Ask the developer which of these to make. Make only those, one at a time: mainline-cycle tidy.")
 
 
-def tidy(story, args):
-    story.ready()
-    job = story.job(args.job, "refactorer")
-    if job.get("step") != "do":
-        raise Stop("That job is to suggest. Ask Mainline for the refactorer's job with the step do.")
+def picked(story, number):
+    """The suggestion of that number, once nothing is left to commit and
+    nobody has made it yet."""
     if story.known["step"] != "ready":
         raise Stop("There is work not committed yet. Commit it first.")
     suggested = story.known["suggested"]
-    if not 1 <= args.number <= len(suggested) or suggested[args.number - 1].get("made"):
-        raise Stop(f"{args.number} is not a suggestion waiting to be made.")
-    pick = suggested[args.number - 1]
+    if not 1 <= number <= len(suggested) or suggested[number - 1].get("made"):
+        raise Stop(f"{number} is not a suggestion waiting to be made.")
+    return suggested[number - 1]
+
+
+def tidy(story, args):
+    story.ready()
+    if args.job is None:
+        return starts_tidying(story, args.number)
+    job = story.job(args.job, "refactorer")
+    if job.get("step") != "do":
+        raise Stop("That job is to suggest. Ask Mainline for the refactorer's job with the step do.")
+    pick = picked(story, args.number)
+    suggested = story.known["suggested"]
     answer, changed = story.specialist(args.job, note=json.dumps(pick))
     why = None
     if not answer.get("done") or not changed:
@@ -1258,6 +1271,15 @@ def tidy(story, args):
     story.keep(step="passed", trailer=None,
                suggested=[{**each, "made": True} if each is pick else each for each in suggested])
     print("The linter and the suite pass. Next: commit the refactoring.")
+
+
+def starts_tidying(story, number):
+    """The main agent makes the suggestion the developer picked, as it does
+    by default: from here it may change the code, with no refactorer's job."""
+    pick = picked(story, number)
+    story.keep(step="tidying")
+    print(f"{pick['refactoring']}, {pick['path']}:{pick['line']}\n   {pick['what']}\n"
+          "Make this refactoring yourself. Change the code, never the tests.")
 
 
 def hook(asked, codex=False):
@@ -1466,9 +1488,12 @@ def main():
     step.set_defaults(do=update)
     for name, do in (("review", review), ("suggest", suggest), ("tidy", tidy)):
         step = steps.add_parser(name)
-        step.add_argument("job")
         if do is tidy:
+            step.add_argument("job", nargs="?", help="a refactorer's job, for a team whose refactorer makes the "
+                                                     "refactorings; none when the main agent makes them")
             step.add_argument("number", type=int, help="the suggestion's number")
+        else:
+            step.add_argument("job")
         step.set_defaults(do=do)
     steps.add_parser("hook").add_argument("agent", nargs="?", choices=["codex"])
     steps.add_parser("commit-check").add_argument("message_file")

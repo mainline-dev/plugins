@@ -95,6 +95,22 @@ class CycleDriver:
         steps = {"red": "tester", "green": "builder", "review": "reviewer", "suggest": "refactorer"}
         return [role for step, role in steps.items() if "job" in self.shop.help_for(step).splitlines()[0]]
 
+    def suggest_refactorings(self, titles):
+        self.suggested = list(titles)
+        self.shop.refactorer_will_suggest(*titles)
+        self.shop.suggest()
+        assert self.cycle_went_on(), self.shop.output
+
+    def pick_refactoring(self, title):
+        # The developer picks in Mainline, and the cycle hears of it only when the agent starts that one.
+        assert title in self.suggested, title
+
+    def start_refactoring(self, title):
+        self.shop.tidies(self.suggested.index(title) + 1)
+
+    def refactorer_jobs_started(self):
+        return len(self.shop.runs("refactorer"))
+
     def cycle_went_on(self):
         return self.shop.code == 0
 
