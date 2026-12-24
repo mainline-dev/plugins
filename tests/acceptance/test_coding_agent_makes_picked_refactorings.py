@@ -42,6 +42,27 @@ class MyCodingAgentMakesTheRefactoringsIPickInsideTheCycle(CycleDSL, Scenario):
                 self.assertEqual(self.commits_of_the_story(), commits_before)
                 self.assertTrue(self.cycle_showed_what_failed(failing))
 
+    def test_a_refactorings_commit_is_marked_as_the_agents(self):
+        self.start_story()
+        self.run_tester(writing="a good test")
+        self.build_scenario()
+        self.commit_scenario("take cards")
+        self.suggest_refactorings(["Extract the card check"])
+        self.pick_refactoring("Extract the card check")
+        self.start_refactoring("Extract the card check")
+        self.make_refactoring("Extract the card check")
+        commits_before = self.commits_of_the_story()
+
+        self.commit_refactoring("Extract the card check")
+
+        self.assertTrue(self.cycle_went_on())
+        commits_after = self.commits_of_the_story()
+        self.assertEqual(commits_after[:-1], commits_before)
+        self.assertTrue(
+            self.last_commit_is_only_the_refactoring("Extract the card check"))
+        self.assertTrue(self.last_commit_has_the_storys_id())
+        self.assertIn("Mainline-Agent: claude-code", self.last_commit_trailers())
+
     def test_a_refactoring_cant_change_acceptance_tests(self):
         self.start_story()
         self.run_tester(writing="a good test")
