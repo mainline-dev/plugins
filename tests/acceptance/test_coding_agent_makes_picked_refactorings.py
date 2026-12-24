@@ -21,3 +21,23 @@ class MyCodingAgentMakesTheRefactoringsIPickInsideTheCycle(CycleDSL, Scenario):
         self.assertTrue(self.cycle_went_on())
         self.assertTrue(self.agent_may_edit_the_code())
         self.assertEqual(self.refactorer_jobs_started(), jobs_before)
+
+    def test_a_refactoring_must_pass_before_its_committed(self):
+        self.start_story()
+        self.run_tester(writing="a good test")
+        self.build_scenario()
+        self.commit_scenario("take cards")
+        self.suggest_refactorings(["Extract the card check"])
+        self.pick_refactoring("Extract the card check")
+        self.start_refactoring("Extract the card check")
+        commits_before = self.commits_of_the_story()
+
+        for failing in ("the linter", "the suite"):
+            with self.subTest(failing=failing):
+                self.make_refactoring("Extract the card check", failing=failing)
+
+                self.commit_refactoring("Extract the card check")
+
+                self.assertFalse(self.cycle_went_on())
+                self.assertEqual(self.commits_of_the_story(), commits_before)
+                self.assertTrue(self.cycle_showed_what_failed(failing))
