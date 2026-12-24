@@ -120,6 +120,37 @@ class TheMainAgentMakesTheRefactoringsPicked(unittest.TestCase):
 
         self.assertEqual(self.shop.built(), 0, self.shop.output)
 
+    def test_a_refactoring_that_changed_nothing_is_not_checked(self):
+        self.suggested("Extract Function")
+        self.shop.tidies(1)
+        ran = self.shop.order()
+
+        self.assertNotEqual(self.shop.built(), 0)
+        self.assertTrue(self.shop.said("Nothing has changed"))
+        self.assertTrue(self.shop.said("mainline-cycle drop"))
+        self.assertEqual(self.shop.order(), ran)
+        self.assertNotEqual(self.shop.commit("extract function"), 0)
+        self.assertIsNone(self.shop.edits("engine/pay.txt"))
+
+    def test_a_refactoring_that_was_undone_is_not_checked(self):
+        self.suggested("Extract Function")
+        self.made(1)
+        self.shop.write("engine/pay.txt", "takes cash and cards\n")
+
+        self.assertNotEqual(self.shop.built(), 0)
+        self.assertTrue(self.shop.said("Nothing has changed"))
+        self.assertNotEqual(self.shop.commit("extract function"), 0)
+        self.assertEqual(len(self.shop.all_commits()), 2)
+
+    def test_a_refactoring_that_changed_nothing_can_be_given_up(self):
+        self.suggested("Extract Function")
+        self.shop.tidies(1)
+        self.shop.built()
+
+        self.assertEqual(self.shop.drop(), 0, self.shop.output)
+        self.assertEqual(self.shop.edits("engine/pay.txt"), "deny")
+        self.assertEqual(self.shop.tidies(1), 0, self.shop.output)
+
     # A refactoring can't change acceptance tests.
 
     def test_the_tests_cant_be_edited_while_a_refactoring_is_made(self):

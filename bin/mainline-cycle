@@ -1303,8 +1303,13 @@ def starts_tidying(story, number):
 def tidied(story):
     """The main agent made the refactoring the developer picked: the linter
     and the suite run on what it changed. One that either refuses can't be
-    committed, and a refactoring changes no test and no migration."""
+    committed, and a refactoring changes no test and no migration. One that
+    changed nothing isn't a refactoring yet."""
     stage_own_changes(story)
+    if not story.checkout.between(story.known["base"], story.checkout.snapshot()):
+        story.keep(step="tidying")
+        raise Stop("Nothing has changed since the last commit, so there is no refactoring to check. Make it, then "
+                   "run mainline-cycle green again. To give it up: mainline-cycle drop.")
     passed, said = story.lint()
     story.keep(step="tidying")
     if not passed:
