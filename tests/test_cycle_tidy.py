@@ -160,6 +160,54 @@ class TheMainAgentMakesTheRefactoringsPicked(unittest.TestCase):
         self.assertEqual(self.shop.edits("checks/cards.sh"), "deny")
         self.assertTrue(self.shop.said("tester"))
 
+    def test_a_refused_edit_doesnt_send_the_agent_to_the_tester(self):
+        self.suggested("Extract Function")
+        self.shop.tidies(1)
+
+        self.shop.edits("checks/cards.sh")
+
+        self.assertTrue(self.shop.said("A refactoring changes no test"))
+        self.assertFalse(self.shop.said("mainline-cycle red"))
+
+    def test_the_tester_doesnt_run_over_a_refactoring_being_made(self):
+        self.suggested("Extract Function")
+        self.shop.tidies(1)
+        self.shop.write("engine/pay.txt", "takes cash, takes cards\n")
+        runs = len(self.shop.runs("tester"))
+
+        self.assertNotEqual(self.shop.red("Pay by invoice"), 0)
+
+        self.assertTrue(self.shop.said("Commit it first"))
+        self.assertTrue(self.shop.said("mainline-cycle drop"))
+        self.assertEqual(len(self.shop.runs("tester")), runs)
+        self.assertEqual(self.shop.holds("engine/pay.txt"), "takes cash, takes cards\n")
+        self.assertIsNone(self.shop.edits("engine/pay.txt"))
+
+    def test_the_tester_doesnt_run_over_a_refactoring_that_was_refused(self):
+        self.suggested("Extract Function")
+        self.shop.tidies(1)
+        self.shop.write("engine/pay.txt", "takes cash\n")
+        self.shop.built()
+        runs = len(self.shop.runs("tester"))
+
+        self.assertNotEqual(self.shop.red("Pay by invoice"), 0)
+
+        self.assertTrue(self.shop.said("mainline-cycle drop"))
+        self.assertEqual(len(self.shop.runs("tester")), runs)
+        self.assertEqual(self.shop.holds("engine/pay.txt"), "takes cash\n")
+        self.assertIsNone(self.shop.edits("engine/pay.txt"))
+
+    def test_the_tester_doesnt_run_over_a_refactoring_that_passed(self):
+        self.suggested("Extract Function")
+        self.made(1)
+        runs = len(self.shop.runs("tester"))
+
+        self.assertNotEqual(self.shop.red("Pay by invoice"), 0)
+
+        self.assertEqual(len(self.shop.runs("tester")), runs)
+        self.assertEqual(self.shop.holds("engine/pay.txt"), "takes cash, takes cards\n")
+        self.assertEqual(self.shop.commit("extract function"), 0, self.shop.output)
+
     def test_a_refactoring_that_changed_a_test_is_refused(self):
         self.suggested("Extract Function")
         self.shop.tidies(1)
