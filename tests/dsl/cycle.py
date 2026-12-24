@@ -124,6 +124,26 @@ class CycleDSL:
         title, to make it itself. cycle_went_on says whether the cycle did."""
         self._driver_step("start_refactoring")(title)
 
+    def make_refactoring(self, title, failing=None):
+        """The coding agent changes the shop's code to make the refactoring of
+        that title, which the cycle has started, in place of any change it
+        made for it before. The shop's repo has a linter as well as a suite.
+        failing says which one the change fails, 'the linter' or 'the suite',
+        while the other passes. With None, both pass."""
+        self._driver_step("make_refactoring")(title, failing)
+
+    def commit_refactoring(self, title):
+        """The agent has the cycle check the refactoring of that title and
+        commit it. cycle_went_on says whether the cycle did, or refused."""
+        self._driver_step("commit_refactoring")(title)
+
+    def cycle_showed_what_failed(self, failing):
+        """Whether the cycle, the last time it was run, showed the agent what
+        failed in 'the linter' or 'the suite': the linter's own complaint, or
+        the name of the failing test with its failure. Only saying that the
+        linter or the suite failed isn't enough."""
+        return self._driver_step("cycle_showed_what_failed")(failing)
+
     def refactorer_jobs_started(self):
         """How many jobs for the refactorer have been started on the story so
         far, whether to suggest refactorings or to make one, as a number."""
