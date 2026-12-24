@@ -18,6 +18,15 @@ WRITES = {"a good test": "grep -q {word} engine/pay.txt || {{ echo 'the till ref
           "a test with a typo": "gerp {word} engine/pay.txt\n"}
 
 
+# The longest line the shop's linter lets through.
+LINE = 100
+
+# How the cycle says each check refused the agent's work, and what it shows of that check: the linter's own
+# complaint, or the failing test's name and its failure.
+REFUSED = {"the linter": ("mainline-cycle: The linter refuses", ["engine/pay.txt: line too long"]),
+           "the suite": ("mainline-cycle: The suite fails", ["[checks/", "the till refused"])}
+
+
 # The shop already takes cash, so a test for cash passes.
 PASSING = "grep -q cash engine/pay.txt\n"
 
@@ -27,7 +36,7 @@ class CycleDriver:
         self.shop = Shop()
         self.to_close.append(self.shop)
         self.shop.suite_is_loud("junit")
-        self.shop.start(reports=True)
+        self.shop.start(reports=True, lint=self.shop.linter_wants(allowed=LINE))
         assert self.cycle_went_on(), self.shop.output
 
     def run_tester(self, scenario, writing):
@@ -107,6 +116,27 @@ class CycleDriver:
 
     def start_refactoring(self, title):
         self.shop.tidies(self.suggested.index(title) + 1)
+
+    def make_refactoring(self, title, failing):
+        # The till takes what it took, said on one line.
+        takes = self.shop.holds_at("HEAD", "engine/pay.txt").splitlines()
+        made = {None: ", ".join(takes), "the linter": ", ".join(takes) + " and so on" * LINE, "the suite": takes[0]}
+        self.shop.write("engine/pay.txt", f"{made[failing]}\n")
+
+    def commit_refactoring(self, title):
+        # The cycle commits only what it has seen pass.
+        if self.shop.built() == 0:
+            self.shop.commit(title.lower())
+
+    def cycle_showed_what_failed(self, failing):
+        refused, shows = REFUSED[failing]
+        said = self.shop.output.splitlines()
+        if not any(line.startswith(refused) for line in said):
+            return False
+        ran = next(at for at, line in enumerate(said) if line.startswith(f"Running {failing}: "))
+        end = next(at for at, line in enumerate(said) if line.startswith("mainline-cycle: "))
+        shown = "\n".join(said[ran + 1:end])
+        return all(each in shown for each in shows)
 
     def refactorer_jobs_started(self):
         return len(self.shop.runs("refactorer"))

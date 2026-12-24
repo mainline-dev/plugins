@@ -49,7 +49,9 @@ them depends on what the main agent is told.
       for its suggestions, on the whole story
   mainline-cycle tidy NUMBER
       the main agent makes each suggestion the developer picked. This starts
-      one, so it may change the code, never the tests
+      one, so it may change the code, never the tests. Then mainline-cycle
+      green runs the linter and the suite on the refactoring, and one that
+      either refuses is not committed
   mainline-cycle tidy REFACTORER_JOB NUMBER
       for a team whose refactorer makes them: run it on one suggestion the
       developer picked, then commit it
@@ -107,7 +109,8 @@ ALREADY_PASSES = ("The tester's test already passes, so it shows nothing is miss
                   "answers. Ask them. If an earlier scenario's work already built this one, run mainline-cycle "
                   "built. If the test doesn't test the scenario, get a new tester's job for it and run "
                   "mainline-cycle retest JOB.")
-BUILDING = ("red", "migration", "passed", "tidying")  # the steps in which the main agent may change the code
+TIDYING = ("tidying", "tidied")  # the steps in which the main agent makes a refactoring the developer picked
+BUILDING = ("red", "migration", "passed", *TIDYING)  # the steps in which the main agent may change the code
 AGENT = "claude-code"  # whose plugin this comes with, unless MAINLINE_AGENT or Codex names another
 TESTERS_RUN = re.compile(r"^Mainline-Tester-Run: (\S+)\s*$", re.MULTILINE)
 # Git's hooks. While a story is worked, git runs the cycle's own copy of each,
@@ -768,6 +771,8 @@ def green(story, args):
     story.worked()
     if story.known["step"] == "conflict":
         raise Stop(asked(story))
+    if story.known["step"] in TIDYING:
+        return tidied(story)
     if story.known["step"] not in BUILDING:
         raise Stop("No test is waiting to be built for. The tester goes first: mainline-cycle red.")
     if not story.known.get("failing"):
@@ -1280,6 +1285,28 @@ def starts_tidying(story, number):
     story.keep(step="tidying")
     print(f"{pick['refactoring']}, {pick['path']}:{pick['line']}\n   {pick['what']}\n"
           "Make this refactoring yourself. Change the code, never the tests.")
+
+
+def tidied(story):
+    """The main agent made the refactoring the developer picked: the linter
+    and the suite run on what it changed. One that either refuses can't be
+    committed, and a refactoring changes no migration."""
+    story.checkout.stage(story.checkout.between(story.known["tree"], story.checkout.snapshot()))
+    passed, said = story.lint()
+    story.keep(step="tidying")
+    if not passed:
+        show(said[-SHOWN:])
+        raise Stop("The linter refuses the refactoring, so it can't be committed. Put it right, then run "
+                   "mainline-cycle green again.")
+    migrations = story.migrations()
+    if migrations:
+        raise Stop("A refactoring changes no migration. Put these back as they were, then run mainline-cycle green "
+                   "again:\n" + "\n".join(f"  {path}" for path in migrations))
+    if not story.test(story.known["suite"], story.known["reports"])[0]:
+        raise Stop("The suite fails with the refactoring, so it can't be committed. Put it right, then run "
+                   "mainline-cycle green again.")
+    story.keep(step="tidied")
+    print("The linter and the suite pass. Next: commit the refactoring.")
 
 
 def hook(asked, codex=False):
