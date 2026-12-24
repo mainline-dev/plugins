@@ -128,9 +128,11 @@ class CycleDriver:
         self.shop.write("engine/pay.txt", self.refactored)
 
     def commit_refactoring(self, title):
-        # The cycle commits only what it has seen pass.
-        if self.shop.built() == 0:
-            self.shop.commit(title.lower())
+        # The agent asks for the commit whatever the check said: only the cycle holds it back.
+        self.shop.built()
+        checked = self.shop.output
+        self.shop.commit(title.lower())
+        self.shop.output = f"{checked}{self.shop.output}"
 
     def change_acceptance_test(self, scenario):
         # The agent asks to edit the test, and writes only what the cycle's hook lets through.
