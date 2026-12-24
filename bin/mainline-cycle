@@ -50,8 +50,8 @@ them depends on what the main agent is told.
   mainline-cycle tidy NUMBER
       the main agent makes each suggestion the developer picked. This starts
       one, so it may change the code, never the tests. Then mainline-cycle
-      green runs the linter and the suite on the refactoring, and one that
-      either refuses is not committed
+      green runs the linter and the suite on the refactoring. One that either
+      refuses, or that changed a test, is not committed
   mainline-cycle tidy REFACTORER_JOB NUMBER
       for a team whose refactorer makes them: run it on one suggestion the
       developer picked, then commit it
@@ -777,12 +777,7 @@ def green(story, args):
         raise Stop("No test is waiting to be built for. The tester goes first: mainline-cycle red.")
     if not story.known.get("failing"):
         raise Stop(no_report(story.known))
-    changed = story.checkout.between(story.known["tree"], story.checkout.snapshot())
-    theirs = story.testers_paths(changed)
-    if theirs:
-        raise Stop("Only the tester changes these, and they changed since its run. Put them back as it left them:\n"
-                   + "\n".join(f"  {path}" for path in theirs))
-    story.checkout.stage(changed)
+    stage_own_changes(story)
     story.keep(step="red")
     passed, said = story.lint()
     if not passed:
@@ -796,6 +791,17 @@ def green(story, args):
         raise Stop("There is a migration, and nothing has run it yet. Show it to the developer. If they agree: "
                    "mainline-cycle agree. If not, change it, then run mainline-cycle green again.")
     suite_decides(story)
+
+
+def stage_own_changes(story):
+    """Stages what the main agent changed since the last step. The tests are
+    still only the tester's, so a change to one of them stops it."""
+    changed = story.checkout.between(story.known["tree"], story.checkout.snapshot())
+    theirs = story.testers_paths(changed)
+    if theirs:
+        raise Stop("Only the tester changes these, and they changed since the last step. Put them back as they were:\n"
+                   + "\n".join(f"  {path}" for path in theirs))
+    story.checkout.stage(changed)
 
 
 def suite_decides(story):
@@ -1290,8 +1296,8 @@ def starts_tidying(story, number):
 def tidied(story):
     """The main agent made the refactoring the developer picked: the linter
     and the suite run on what it changed. One that either refuses can't be
-    committed, and a refactoring changes no migration."""
-    story.checkout.stage(story.checkout.between(story.known["tree"], story.checkout.snapshot()))
+    committed, and a refactoring changes no test and no migration."""
+    stage_own_changes(story)
     passed, said = story.lint()
     story.keep(step="tidying")
     if not passed:

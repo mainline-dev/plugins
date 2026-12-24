@@ -2,7 +2,8 @@
 inside the cycle": once the refactorer has suggested refactorings and the
 developer has picked, the main agent makes each one itself. The cycle lets it
 change the code, with no refactorer's job to make the change. A refactoring
-the linter or the suite refuses is shown to it, and isn't committed."""
+the linter or the suite refuses is shown to it, and isn't committed. The
+tests stay the tester's while it is made."""
 
 import unittest
 
@@ -117,6 +118,49 @@ class TheMainAgentMakesTheRefactoringsPicked(unittest.TestCase):
         self.shop.write("engine/pay.txt", "takes cash, takes cards\n")
 
         self.assertEqual(self.shop.built(), 0, self.shop.output)
+
+    # A refactoring can't change acceptance tests.
+
+    def test_the_tests_cant_be_edited_while_a_refactoring_is_made(self):
+        self.suggested("Extract Function")
+        self.shop.tidies(1)
+
+        self.assertEqual(self.shop.edits("checks/cards.sh"), "deny")
+        self.assertTrue(self.shop.said("tester"))
+
+    def test_a_refactoring_that_changed_a_test_is_refused(self):
+        self.suggested("Extract Function")
+        self.shop.tidies(1)
+        ran = self.shop.order()
+        self.shop.write("engine/pay.txt", "takes cash, takes cards\n")
+        self.shop.write("checks/cards.sh", "true\n")
+
+        self.assertNotEqual(self.shop.built(), 0)
+        self.assertTrue(self.shop.said("Only the tester changes these"))
+        self.assertTrue(self.shop.said("checks/cards.sh"))
+        self.assertFalse(self.shop.said("engine/pay.txt"))
+        self.assertEqual(self.shop.order(), ran)
+        self.assertNotEqual(self.shop.commit("extract function"), 0)
+        self.assertEqual(len(self.shop.all_commits()), 2)
+
+    def test_a_refactoring_is_checked_once_the_test_is_put_back(self):
+        self.suggested("Extract Function")
+        self.shop.tidies(1)
+        self.shop.write("engine/pay.txt", "takes cash, takes cards\n")
+        was = self.shop.holds("checks/cards.sh")
+        self.shop.write("checks/cards.sh", "true\n")
+        self.shop.built()
+
+        self.shop.write("checks/cards.sh", was)
+        self.assertEqual(self.shop.built(), 0, self.shop.output)
+
+    def test_a_refactoring_that_adds_a_test_is_refused(self):
+        self.suggested("Extract Function")
+        self.shop.tidies(1)
+        self.shop.write("checks/coins.sh", "true\n")
+
+        self.assertNotEqual(self.shop.built(), 0)
+        self.assertTrue(self.shop.said("checks/coins.sh"))
 
 
 if __name__ == "__main__":

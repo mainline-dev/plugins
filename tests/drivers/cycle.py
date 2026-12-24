@@ -128,6 +128,18 @@ class CycleDriver:
         if self.shop.built() == 0:
             self.shop.commit(title.lower())
 
+    def change_acceptance_test(self, scenario):
+        # The agent asks to edit the test, and writes only what the cycle's hook lets through.
+        self.refused = self.shop.edits(check_path(scenario)) is not None
+        if not self.refused:
+            self.shop.write(check_path(scenario), "true\n")
+
+    def cycle_refused_the_change(self):
+        return self.refused
+
+    def acceptance_test_is_as_committed(self, scenario):
+        return self.shop.holds(check_path(scenario)) == self.shop.holds_at("HEAD", check_path(scenario))
+
     def cycle_showed_what_failed(self, failing):
         refused, shows = REFUSED[failing]
         said = self.shop.output.splitlines()
