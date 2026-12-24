@@ -1,7 +1,8 @@
 """Mainline story 618CB3FC, "My coding agent makes the refactorings I pick,
 inside the cycle": once the refactorer has suggested refactorings and the
 developer has picked, the main agent makes each one itself. The cycle lets it
-change the code, with no refactorer's job to make the change."""
+change the code, with no refactorer's job to make the change. A refactoring
+the linter or the suite refuses is shown to it, and isn't committed."""
 
 import unittest
 
@@ -13,7 +14,7 @@ class TheMainAgentMakesTheRefactoringsPicked(unittest.TestCase):
         self.shop = Shop()
         self.addCleanup(self.shop.close)
         self.shop.suite_is_loud("junit")
-        self.shop.start(reports=True)
+        self.shop.start(reports=True, lint=self.shop.linter_wants(allowed=100), migrations=["migrate"])
         self.shop.scenario_is_red("cards")
         self.shop.write("engine/pay.txt", "takes cash and cards\n")
         self.assertEqual(self.shop.built(), 0, self.shop.output)
@@ -57,6 +58,65 @@ class TheMainAgentMakesTheRefactoringsPicked(unittest.TestCase):
 
         self.assertNotEqual(self.shop.tidies(2), 0)
         self.assertTrue(self.shop.said("Commit it first"))
+
+    # A refactoring must pass before it's committed.
+
+    def test_a_refactoring_the_linter_refuses_is_not_committed(self):
+        self.suggested("Extract Function")
+        self.shop.tidies(1)
+        runs = self.shop.suite_runs()
+        self.shop.write("engine/pay.txt", "takes cash and cards " + "x" * 100 + "\n")
+
+        self.assertNotEqual(self.shop.built(), 0)
+        self.assertTrue(self.shop.said("engine/pay.txt: line too long"))
+        self.assertTrue(self.shop.said("The linter refuses the refactoring"))
+        self.assertEqual(self.shop.suite_runs(), runs)
+        self.assertNotEqual(self.shop.commit("extract function"), 0)
+
+    def test_a_refactoring_the_suite_refuses_is_not_committed(self):
+        self.suggested("Extract Function")
+        self.shop.tidies(1)
+        self.shop.write("engine/pay.txt", "takes cash\n")
+
+        self.assertNotEqual(self.shop.built(), 0)
+        self.assertTrue(self.shop.said("the till refused cards"))
+        self.assertTrue(self.shop.said("The suite fails with the refactoring"))
+        self.assertFalse(self.shop.said("older acceptance test"))
+        self.assertNotEqual(self.shop.commit("extract function"), 0)
+        self.assertEqual(len(self.shop.all_commits()), 2)
+
+    def test_a_refactoring_that_was_refused_is_put_right_and_checked_again(self):
+        self.suggested("Extract Function")
+        self.shop.tidies(1)
+        self.shop.write("engine/pay.txt", "takes cash\n")
+        self.shop.built()
+        ran = self.shop.order()
+
+        self.assertIsNone(self.shop.edits("engine/pay.txt"))
+        self.shop.write("engine/pay.txt", "takes cash,\ttakes cards\n")
+        self.assertEqual(self.shop.built(), 0, self.shop.output)
+        self.assertEqual(self.shop.order()[len(ran):], ["lint", "suite"])
+        self.assertTrue(self.shop.said("commit the refactoring"))
+        self.assertEqual(self.shop.holds("engine/pay.txt"), "takes cash,  takes cards\n")
+
+    def test_a_refactoring_that_writes_a_migration_is_refused(self):
+        self.suggested("Extract Function")
+        self.shop.tidies(1)
+        runs = self.shop.suite_runs()
+        self.shop.write("migrate/1.sql", "drop table orders\n")
+
+        self.assertNotEqual(self.shop.built(), 0)
+        self.assertTrue(self.shop.said("migrate/1.sql"))
+        self.assertEqual(self.shop.suite_runs(), runs)
+        self.assertNotEqual(self.shop.agree(), 0)
+
+    def test_a_refactoring_needs_no_failing_test(self):
+        self.suggested("Extract Function")
+        self.shop.suite_stops_reporting()
+        self.shop.tidies(1)
+        self.shop.write("engine/pay.txt", "takes cash, takes cards\n")
+
+        self.assertEqual(self.shop.built(), 0, self.shop.output)
 
 
 if __name__ == "__main__":
