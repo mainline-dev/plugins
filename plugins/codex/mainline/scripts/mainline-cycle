@@ -701,6 +701,11 @@ def red(story, args):
 
 
 def run_tester(story, job_path, broken=False):
+    story.worked()
+    # Said before anything else: what the main agent changed for it is its own to change.
+    if story.known["step"] in TIDYING:
+        raise Stop("A refactoring is started and isn't committed yet. Commit it first, or give it up: "
+                   "mainline-cycle drop.")
     story.ready()
     job = story.job(job_path, "tester")
     scenario = job["scenario"]["name"]
@@ -1368,6 +1373,8 @@ def edit(asked, path):
     # The coding agent builds once the tester's test has failed.
     if not testers and name.split("/")[0] != ".git" and story.known["step"] in BUILDING:
         return None
+    if testers and story.known["step"] in TIDYING:
+        return "deny", f"{name} is the tester's to change. A refactoring changes no test."
     if testers:
         return "deny", f"{name} is the tester's to change. Run mainline-cycle red."
     return "deny", f"{story.known['story']} is being worked. The coding agent may edit code only after a failing test."
