@@ -18,6 +18,9 @@ WRITES = {"a good test": "grep -q {word} engine/pay.txt || {{ echo 'the till ref
           "a test with a typo": "gerp {word} engine/pay.txt\n"}
 
 
+# The story the shop works, as its commits name it.
+STORY = "ABC12345"
+
 # The longest line the shop's linter lets through.
 LINE = 100
 
@@ -121,7 +124,8 @@ class CycleDriver:
         # The till takes what it took, said on one line.
         takes = self.shop.holds_at("HEAD", "engine/pay.txt").splitlines()
         made = {None: ", ".join(takes), "the linter": ", ".join(takes) + " and so on" * LINE, "the suite": takes[0]}
-        self.shop.write("engine/pay.txt", f"{made[failing]}\n")
+        self.refactored = f"{made[failing]}\n"
+        self.shop.write("engine/pay.txt", self.refactored)
 
     def commit_refactoring(self, title):
         # The cycle commits only what it has seen pass.
@@ -170,4 +174,15 @@ class CycleDriver:
         return self.shop.runs("tester")[-1]["failure"]
 
     def commits_of_the_story(self):
-        return [each.splitlines()[0].removeprefix("[ABC12345] ") for each in self.shop.commits()]
+        return [each.splitlines()[0].removeprefix(f"[{STORY}] ") for each in self.shop.commits()]
+
+    def last_commit_is_only_the_refactoring(self, title):
+        # The agent's change was to the till alone, and none of it is left out of the commit.
+        return (self.shop.files_in("HEAD") == ["engine/pay.txt"] and not self.shop.changed()
+                and self.shop.holds_at("HEAD", "engine/pay.txt") == self.refactored)
+
+    def last_commit_has_the_storys_id(self):
+        return self.shop.commits()[-1].splitlines()[0].startswith(f"[{STORY}] ")
+
+    def last_commit_trailers(self):
+        return [line for line in self.shop.git("log", "-1", "--format=%(trailers:only,unfold)").splitlines() if line]

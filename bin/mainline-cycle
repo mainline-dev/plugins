@@ -51,7 +51,8 @@ them depends on what the main agent is told.
       the main agent makes each suggestion the developer picked. This starts
       one, so it may change the code, never the tests. Then mainline-cycle
       green runs the linter and the suite on the refactoring. One that either
-      refuses, or that changed a test, is not committed
+      refuses, or that changed a test, is not committed. One that passes is
+      a commit of its own: mainline-cycle commit
   mainline-cycle tidy REFACTORER_JOB NUMBER
       for a team whose refactorer makes them: run it on one suggestion the
       developer picked, then commit it
@@ -1156,12 +1157,15 @@ def commit_runs(story, message):
 
 def commit(story, args):
     story.ready()
-    if story.known["step"] != "passed":
+    if story.known["step"] not in ("passed", "tidied"):
         raise Stop("Nothing has passed the linter and the suite since the last commit.")
+    tidied = story.known["step"] == "tidied"
     trailer = ["-m", story.known["trailer"]] if story.known["trailer"] else []
     commit_runs(story, args.message)
     story.checkout.git("commit", "-q", "-m", f"[{story.known['story']}] {args.message}", *trailer)
     story.remember_commit()
+    if tidied:
+        story.keep(suggested=with_made(story.known["suggested"], story.known["tidying"]))
     print(f"Committed {story.known['head']}.")
 
 
@@ -1254,6 +1258,11 @@ def picked(story, number):
     return suggested[number - 1]
 
 
+def with_made(suggested, number):
+    """The suggestions, with the one of that number marked as made."""
+    return [{**each, "made": True} if at == number else each for at, each in enumerate(suggested, 1)]
+
+
 def tidy(story, args):
     story.ready()
     if args.job is None:
@@ -1262,7 +1271,6 @@ def tidy(story, args):
     if job.get("step") != "do":
         raise Stop("That job is to suggest. Ask Mainline for the refactorer's job with the step do.")
     pick = picked(story, args.number)
-    suggested = story.known["suggested"]
     answer, changed = story.specialist(args.job, note=json.dumps(pick))
     why = None
     if not answer.get("done") or not changed:
@@ -1279,8 +1287,7 @@ def tidy(story, args):
         story.checkout.put_back(story.known["base"])
         story.keep()
         raise Stop(f"{why} It was taken back.")
-    story.keep(step="passed", trailer=None,
-               suggested=[{**each, "made": True} if each is pick else each for each in suggested])
+    story.keep(step="passed", trailer=None, suggested=with_made(story.known["suggested"], args.number))
     print("The linter and the suite pass. Next: commit the refactoring.")
 
 
@@ -1288,7 +1295,7 @@ def starts_tidying(story, number):
     """The main agent makes the suggestion the developer picked, as it does
     by default: from here it may change the code, with no refactorer's job."""
     pick = picked(story, number)
-    story.keep(step="tidying")
+    story.keep(step="tidying", tidying=number)
     print(f"{pick['refactoring']}, {pick['path']}:{pick['line']}\n   {pick['what']}\n"
           "Make this refactoring yourself. Change the code, never the tests.")
 
@@ -1311,8 +1318,8 @@ def tidied(story):
     if not story.test(story.known["suite"], story.known["reports"])[0]:
         raise Stop("The suite fails with the refactoring, so it can't be committed. Put it right, then run "
                    "mainline-cycle green again.")
-    story.keep(step="tidied")
-    print("The linter and the suite pass. Next: commit the refactoring.")
+    story.keep(step="tidied", trailer=agents_line())
+    print("The linter and the suite pass. Next: commit the refactoring, on its own.")
 
 
 def hook(asked, codex=False):
