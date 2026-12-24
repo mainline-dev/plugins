@@ -137,6 +137,22 @@ class CycleDSL:
         commit it. cycle_went_on says whether the cycle did, or refused."""
         self._driver_step("commit_refactoring")(title)
 
+    def last_commit_is_only_the_refactoring(self, title):
+        """Whether the newest commit in the shop's repo holds the whole change
+        the agent made for the refactoring of that title, and no other
+        change."""
+        return self._driver_step("last_commit_is_only_the_refactoring")(title)
+
+    def last_commit_has_the_storys_id(self):
+        """Whether the message of the newest commit in the shop's repo, as git
+        holds it, has the ID of the story the cycle was started on."""
+        return self._driver_step("last_commit_has_the_storys_id")()
+
+    def last_commit_trailers(self):
+        """The trailers git reads at the end of the newest commit's message in
+        the shop's repo, each a whole line such as 'Name: value', as a list."""
+        return self._driver_step("last_commit_trailers")()
+
     def change_acceptance_test(self, scenario=SCENARIO):
         """The coding agent goes to change the acceptance test already
         committed for the scenario, the way it edits any file of the shop's
