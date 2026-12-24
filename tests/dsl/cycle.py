@@ -108,6 +108,27 @@ class CycleDSL:
         such as 'tester', as a list."""
         return self._driver_step("specialists_the_plugin_offers")()
 
+    def suggest_refactorings(self, titles):
+        """The refactorer has looked at the built story and suggested
+        refactorings with these titles, which Mainline now holds. None is
+        picked yet."""
+        self._driver_step("suggest_refactorings")(titles)
+
+    def pick_refactoring(self, title):
+        """The developer picks the suggested refactoring of that title, in
+        Mainline, to be made."""
+        self._driver_step("pick_refactoring")(title)
+
+    def start_refactoring(self, title):
+        """The coding agent has the cycle start the picked refactoring of that
+        title, to make it itself. cycle_went_on says whether the cycle did."""
+        self._driver_step("start_refactoring")(title)
+
+    def refactorer_jobs_started(self):
+        """How many jobs for the refactorer have been started on the story so
+        far, whether to suggest refactorings or to make one, as a number."""
+        return self._driver_step("refactorer_jobs_started")()
+
     def _driver_step(self, name):
         if not hasattr(self.driver, name):
             raise NotImplementedError(f"not built yet: driver.{name}")
