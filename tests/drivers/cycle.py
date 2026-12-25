@@ -1,5 +1,7 @@
 """How the cycle's steps are done, in the made-up shop."""
 
+import subprocess
+
 from drivers.shop import Shop
 
 
@@ -35,8 +37,22 @@ PASSING = "grep -q cash engine/pay.txt\n"
 
 
 class CycleDriver:
+    # What the developer set the plugin to call their machine: nothing, as it comes.
+    machine_name = None
+
+    def turn_on_naming_my_machine(self):
+        self.machine_name = "on"
+
+    def machine_mainline_was_told(self):
+        return self.told_mainline.get("agent_machine")
+
+    def computers_own_name(self):
+        named = subprocess.run(["uname", "-n"], capture_output=True, text=True, check=True).stdout.strip()
+        return named.split(".")[0]
+
     def start_story(self):
         self.shop = Shop()
+        self.shop.machine_name_is_set_to(self.machine_name)
         self.to_close.append(self.shop)
         self.shop.suite_is_loud("junit")
         self.shop.start(reports=True, lint=self.shop.linter_wants(allowed=LINE))
@@ -44,6 +60,9 @@ class CycleDriver:
 
     def run_tester(self, scenario, writing):
         self._tester_will_write(scenario, writing)
+        # The agent tells Mainline of each run just before it.
+        self.shop.main_agent_tries("mcp__plugin_mainline_mainline__record_run_start", story_id="1", capability="tester")
+        self.told_mainline = self.shop.sent_on
         self.shop.red(scenario)
 
     def run_tester_writing_a_passing_test(self, scenario):

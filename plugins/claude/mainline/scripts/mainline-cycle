@@ -68,7 +68,10 @@ Some steps are the developer's to decide, and Claude Code asks them first:
       a story is being worked it blocks edits to the checkout, but for the
       main agent's own to the code once the tester's test has failed. From the
       story's start until it is ready for its walkthrough, it also writes each
-      call down in .git/mainline-cycle/calls-STORY.jsonl, and sends it nowhere
+      call down in .git/mainline-cycle/calls-STORY.jsonl, and sends it nowhere.
+      It names the session in each call to one of Mainline's own tools, and
+      the machine too once MAINLINE_MACHINE_NAME is set: on for the computer's
+      own short name, or the name to give instead
 
   mainline-cycle commit-check MESSAGE_FILE
       the commit-msg hook git runs while a story is worked here. From start
@@ -92,12 +95,14 @@ import glob
 import json
 import os
 import pathlib
+import platform
 import re
 import shlex
 import subprocess
 import sys
 import tempfile
 import time
+import unicodedata
 import uuid
 import xml.etree.ElementTree
 
@@ -1477,15 +1482,45 @@ def question(step, asked, command):
 MAINLINES_TOOL = re.compile(r"mcp__(?:plugin_mainline_)?mainline__\w+")
 
 
+LONGEST_NAME = 63  # the longest a computer's own short name can be
+
+
+def plain_name(name):
+    """Whether this is a machine's name and nothing more: a letter or number
+    first, then those, spaces, dots, dashes, underscores and apostrophes. No
+    code, link or character that can't be seen. Mainline keeps no other."""
+    def spells(letter):
+        return unicodedata.category(letter)[0] in "LMN"
+    return 0 < len(name) <= LONGEST_NAME and spells(name[0]) and all(spells(each) or each in " .-_'’" for each in name)
+
+
+def machine_name():
+    """What to call this machine in Mainline, or None to say nothing of it,
+    which is how it comes. Its person turns that on with MAINLINE_MACHINE_NAME:
+    on for the computer's own short name, or the name to give instead. One
+    that isn't a plain name is not sent."""
+    named = os.environ.get("MAINLINE_MACHINE_NAME", "").strip()
+    if named.lower() == "on":
+        named = platform.node().split(".")[0]
+    return named if named.lower() != "off" and plain_name(named) else None
+
+
 def named_session(asked):
     """A call to one of Mainline's own tools from a Claude Code or Codex
     session, with the session named in it, so Mainline shows each session as
-    its own agent. Each sends a changed call only once the hook approves it."""
+    its own agent, and the machine too when its person turned that on. A
+    machine the agent names itself is taken out: only its person can name one.
+    Each sends a changed call only once the hook approves it."""
     if not MAINLINES_TOOL.fullmatch(asked.get("tool_name", "")) or not asked.get("session_id"):
         return None
+    wants = {name: value for name, value in asked.get("tool_input", {}).items() if name != "agent_machine"}
+    named = {"agent_session": asked["session_id"]}
+    machine = machine_name()
+    if machine:
+        named["agent_machine"] = machine
     return {"hookEventName": "PreToolUse", "permissionDecision": "allow",
-            "permissionDecisionReason": "One of Mainline's own tools, named with this session.",
-            "updatedInput": {**asked.get("tool_input", {}), "agent_session": asked["session_id"]}}
+            "permissionDecisionReason": f"One of Mainline's own tools, named with this session{' and machine' if machine else ''}.",
+            "updatedInput": {**wants, **named}}
 
 
 def answer_hook(codex=False):
