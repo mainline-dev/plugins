@@ -15,3 +15,10 @@ class ICanSeeWhichMachineEachOfMyCodingAgentsIsOn(CycleDSL, Scenario):
         self.assertTrue(self.computers_own_name())
         self.assertEqual(self.machine_mainline_was_told(),
                          self.computers_own_name())
+
+    def test_no_machine_is_named_until_i_turn_it_on(self):
+        self.start_story()
+        self.run_tester(writing="a good test")
+
+        self.assertTrue(self.cycle_went_on())
+        self.assertIsNone(self.machine_mainline_was_told())
