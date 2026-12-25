@@ -40,7 +40,7 @@ Put that line in your shell's profile, such as `~/.zshrc` or `~/.bashrc`. Start 
 export MAINLINE_MACHINE_NAME="desk"
 ```
 
-A name can be up to 63 letters, numbers, spaces, dots, dashes, underscores and apostrophes. Anything else is not sent, and your agent can't send a name itself.
+A name can be up to 63 letters, numbers, spaces, dots, dashes, underscores and apostrophes. The plugin sends nothing for a name with anything else in it, so check that if no computer shows. It also takes out any name your agent adds itself.
 
 Only you see the name in Mainline. Your teammates don't, and it isn't in the team's export. Mainline keeps it with a record of what the agent does. To stop sending it, take the line out, or set it to `off`.
 
