@@ -181,6 +181,23 @@ class CycleDSL:
         far, whether to suggest refactorings or to make one, as a number."""
         return self._driver_step("refactorer_jobs_started")()
 
+    def turn_on_naming_my_machine(self):
+        """The developer, who has the Mainline plugin, turns on naming their
+        machine, the way the plugin has them do it. Nobody types a name for
+        the machine. It is done before the agent starts a story."""
+        self._driver_step("turn_on_naming_my_machine")()
+
+    def machine_mainline_was_told(self):
+        """The name of the machine the coding agent is on, as the stand-in for
+        Mainline last received it while the agent worked the story, or None
+        when it was told none."""
+        return self._driver_step("machine_mainline_was_told")()
+
+    def computers_own_name(self):
+        """The name the computer running this test has for itself, asked of
+        the operating system and not of the plugin."""
+        return self._driver_step("computers_own_name")()
+
     def _driver_step(self, name):
         if not hasattr(self.driver, name):
             raise NotImplementedError(f"not built yet: driver.{name}")
