@@ -20,6 +20,8 @@ CYCLE = TOP / "bin" / "mainline-cycle"
 # How a patch of Codex's names what it does to a file.
 CODEX_SAYS = {"added": "Add", "updated": "Update", "deleted": "Delete"}
 CODEX_HOOKS = TOP / "plugins" / "codex" / "mainline" / "hooks" / "hooks.json"
+# What the developer sets for the plugin to name their machine.
+MACHINE_NAME = "MAINLINE_MACHINE_NAME"
 
 LAUNCHER = """#!/usr/bin/env python3
 import json, os, pathlib, subprocess, sys
@@ -146,10 +148,10 @@ class Shop:
         self.turns = 0
         self.elsewhere = False
         self.code, self.output = None, ""
-        # The agent running these tests says nothing of itself, and Codex's
-        # settings are the shop's own.
+        # The agent running these tests says nothing of itself or of its
+        # machine, and Codex's settings are the shop's own.
         self.surroundings = {name: value for name, value in os.environ.items()
-                             if name != "MAINLINE_AGENT" and not name.startswith("CODEX_")}
+                             if name not in ("MAINLINE_AGENT", MACHINE_NAME) and not name.startswith("CODEX_")}
         self.surroundings["CODEX_HOME"] = str(self.room / "codex")
 
     def close(self):
@@ -410,6 +412,13 @@ sys.exit(bad)
         """The main agent starts a refactoring the developer picked, to make
         it itself, with no refactorer's job."""
         return self._run("tidy", str(number))
+
+    def machine_name_is_set_to(self, setting):
+        """The developer sets what the plugin calls their machine, or with
+        None leaves it as it comes, not set."""
+        self.surroundings.pop(MACHINE_NAME, None)
+        if setting is not None:
+            self.surroundings[MACHINE_NAME] = setting
 
     def main_agent_tries(self, tool, inside=".", hook=None, session="one", **wants):
         """What the plugin's hook says when the main agent asks to use a tool:
