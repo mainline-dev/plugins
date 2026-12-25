@@ -44,6 +44,15 @@ class AnAgentsMachineIsNamedOnlyWhenAsked(unittest.TestCase):
             with self.subTest(setting=setting):
                 self.assertEqual(self.machine_named(setting), "none named")
 
+    def test_no_hidden_character_is_sent_though_it_counts_as_a_letter_or_an_accent(self):
+        for hidden in (0x115F, 0x1160, 0x3164, 0xFFA0, 0x034F, 0x17B4, 0xFE0F, 0xE0100):
+            with self.subTest(hidden=f"U+{hidden:04X}"):
+                self.assertEqual(self.machine_named(f"desk{chr(hidden)}top"), "none named")
+        self.assertEqual(self.machine_named("desk" + "\u0301" * 40), "none named")
+
+    def test_a_letter_typed_apart_from_its_accent_is_sent_as_one(self):
+        self.assertEqual(self.machine_named("Zoe\u0308"), "Zo\u00eb")
+
     def test_a_name_the_agent_gives_itself_is_taken_out(self):
         for setting, named in ((None, {}), ("desk", {"agent_machine": "desk"})):
             with self.subTest(setting=setting):

@@ -1483,6 +1483,7 @@ MAINLINES_TOOL = re.compile(r"mcp__(?:plugin_mainline_)?mainline__\w+")
 
 
 LONGEST_NAME = 63  # the longest a computer's own short name can be
+UNSEEN_LETTERS = "\u115f\u1160\u3164\uffa0"  # Unicode calls these letters, and nobody can see them
 
 
 def plain_name(name):
@@ -1490,7 +1491,7 @@ def plain_name(name):
     first, then those, spaces, dots, dashes, underscores and apostrophes. No
     code, link or character that can't be seen. Mainline keeps no other."""
     def spells(letter):
-        return unicodedata.category(letter)[0] in "LMN"
+        return unicodedata.category(letter)[0] in "LN" and letter not in UNSEEN_LETTERS
     return 0 < len(name) <= LONGEST_NAME and spells(name[0]) and all(spells(each) or each in " .-_'’" for each in name)
 
 
@@ -1499,7 +1500,7 @@ def machine_name():
     which is how it comes. Its person turns that on with MAINLINE_MACHINE_NAME:
     on for the computer's own short name, or the name to give instead. One
     that isn't a plain name is not sent."""
-    named = os.environ.get("MAINLINE_MACHINE_NAME", "").strip()
+    named = unicodedata.normalize("NFC", os.environ.get("MAINLINE_MACHINE_NAME", "")).strip()
     if named.lower() == "on":
         named = platform.node().split(".")[0]
     return named if named.lower() != "off" and plain_name(named) else None
