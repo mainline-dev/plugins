@@ -60,6 +60,19 @@ class TheAntigravityPluginLayout(unittest.TestCase):
                              capture_output=True, text=True, check=False)
         self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
 
+    def test_skills_tell_antigravity_how_to_find_bundled_scripts_without_path(self):
+        for skill, script in (("check-machine", "mainline-machine-check"),
+                              ("work-with-specialists", "mainline-cycle")):
+            with self.subTest(skill=skill):
+                skill_file = ANTIGRAVITY / "skills" / skill / "SKILL.md"
+                text = skill_file.read_text()
+                self.assertIn("Antigravity", text)
+                self.assertIn(f"../../scripts/{script}", text)
+                resolved = (skill_file.parent / f"../../scripts/{script}").resolve()
+                self.assertEqual(resolved, (ANTIGRAVITY / "scripts" / script).resolve())
+                self.assertTrue(resolved.is_file())
+                self.assertTrue(resolved.stat().st_mode & 0o111)
+
 
 class TheAntigravityHook(unittest.TestCase):
     def setUp(self):

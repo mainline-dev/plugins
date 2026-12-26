@@ -9,7 +9,7 @@ Mainline's setup has a "Your machine" step. It is done once every check has pass
 
 It checks Docker, and each of the team's specialists that Mainline names: with the person's API key, kept on this machine as the tester's launcher keeps it, it asks the provider one short question, which costs a fraction of a cent, and finds whether the key, the connection, the model and the model's use of tools work. Mainline is told only whether each passed. The key is never sent, and never printed.
 
-The script is `"${CLAUDE_PLUGIN_ROOT}/scripts/mainline-machine-check"`. If that path still begins with a dollar sign where you read this, you are in Codex: the script is `scripts/mainline-machine-check` in the plugin's own folder, two folders above this skill's folder. If you find no script there, tell the person the machine check can't run here, and stop.
+The script is `"${CLAUDE_PLUGIN_ROOT}/scripts/mainline-machine-check"`. If that path still begins with a dollar sign where you read this, you are in Codex or Antigravity: the script is `scripts/mainline-machine-check` in the plugin's own folder, two folders above this skill's folder (`../../scripts/mainline-machine-check`). If you find no script there, tell the person the machine check can't run here, and stop.
 
 ## 1. Get the pass
 
