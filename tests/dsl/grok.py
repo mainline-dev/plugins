@@ -37,6 +37,34 @@ class GrokDSL:
         the stand-in itself and not of Grok, as a list."""
         return self._grok_step("grok_tools_mainline_offers")()
 
+    def run_machine_check_in_grok(self):
+        """The developer asks Grok for the plugin's machine check.
+        Grok follows the installed skill for it, and runs the command
+        the skill gives, as the skill gives it. The plugin's scripts are not
+        on the PATH, and the step neither puts them there nor corrects the
+        command."""
+        self._grok_step("run_machine_check_in_grok")()
+
+    def start_story_cycle_in_grok(self):
+        """The developer has Grok start the cycle on a story, in a
+        made-up shop's repo which has no copy of the plugin. Grok
+        follows the installed skill for it, on the same terms as
+        run_machine_check_in_grok."""
+        self._grok_step("start_story_cycle_in_grok")()
+
+    def grok_ran_the_plugins_own_script(self):
+        """Whether the last thing asked of Grok had it run a script,
+        and every plugin script it ran was the one inside the directory where
+        Grok installed the plugin. False when it ran none, or ran one
+        from the PATH, this repo's checkout or anywhere else."""
+        return self._grok_step("grok_ran_the_plugins_own_script")()
+
+    def script_grok_ran_did_its_work(self):
+        """Whether the script Grok ran for the last thing asked of it
+        was found and did that work: the machine check reported on this
+        machine, whatever it found, or the cycle was started on the story."""
+        return self._grok_step("script_grok_ran_did_its_work")()
+
     def _grok_step(self, name):
         if not hasattr(self.driver, name):
             raise NotImplementedError(f"not built yet: driver.{name}")

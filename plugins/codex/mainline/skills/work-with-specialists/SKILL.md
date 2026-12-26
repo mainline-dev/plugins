@@ -1,13 +1,13 @@
 ---
 name: work-with-specialists
-description: Work one Mainline story through its specialists in Claude Code, Codex or Antigravity, one scenario at a time, where a tester, a reviewer, a security specialist and a refactorer each run in a container on a job Mainline makes. Use instead of work-a-story when Mainline's get_job tool is available and the team has set up this repo for coding agents, or when the person asks for the specialists. Do not use when get_job is not available.
+description: Work one Mainline story through its specialists in Claude Code, Codex, Antigravity or Grok, one scenario at a time, where a tester, a reviewer, a security specialist and a refactorer each run in a container on a job Mainline makes. Use instead of work-a-story when Mainline's get_job tool is available and the team has set up this repo for coding agents, or when the person asks for the specialists. Do not use when get_job is not available.
 ---
 
 # Work a story with specialists
 
 You coordinate, and you build. The tester writes each acceptance test first, without seeing the code. Once that test has been seen to fail, you write the code and its unit tests yourself. A script, `mainline-cycle`, holds the rules: it sees each test fail before anything is built, runs the linter and the suite, and makes each commit. While a story is being worked you can't edit the checkout until the tester's test fails, and you can never edit the acceptance tests. If the script stops, do what it says. Never work round it.
 
-The script is `"${CLAUDE_PLUGIN_ROOT}/scripts/mainline-cycle"`. If that path still begins with a dollar sign where you read this, you are in Codex or Antigravity: the script is `scripts/mainline-cycle` in the plugin's own folder, two folders above this skill's folder (`../../scripts/mainline-cycle`). Write its full path, without quotes, wherever this page says `mainline-cycle`, and in Codex run each step as a plain command, with nothing before or after it, so Codex's rules can tell which step it is. If you find no script there, use work-a-story.
+The script is `"${CLAUDE_PLUGIN_ROOT}/scripts/mainline-cycle"`. If that path still begins with a dollar sign where you read this, you are in Codex, Antigravity or Grok: the script is `scripts/mainline-cycle` in the plugin's own folder, two folders above this skill's folder (`../../scripts/mainline-cycle`). Write its full path, without quotes, wherever this page says `mainline-cycle`, and in Codex run each step as a plain command, with nothing before or after it, so Codex's rules can tell which step it is. If you find no script there, use work-a-story.
 
 Each specialist run is paid for with the developer's own API key. Follow what they have said about cost, and tell them what each run cost.
 

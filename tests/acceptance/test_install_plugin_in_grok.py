@@ -16,3 +16,14 @@ class ADeveloperInstallsTheMainlinePluginInGrok(GrokDSL, Scenario):
         self.assertTrue(self.tools_mainline_offers())
         self.assertCountEqual(self.mainline_tools_grok_lists(),
                               self.tools_mainline_offers())
+
+    def test_plugin_skills_and_scripts_work_without_manual_path_setup(self):
+        self.install_plugin_in_grok()
+
+        self.run_machine_check_in_grok()
+        self.assertTrue(self.grok_ran_the_plugins_own_script())
+        self.assertTrue(self.script_grok_ran_did_its_work())
+
+        self.start_story_cycle_in_grok()
+        self.assertTrue(self.grok_ran_the_plugins_own_script())
+        self.assertTrue(self.script_grok_ran_did_its_work())
