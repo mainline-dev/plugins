@@ -44,7 +44,8 @@ Not finished or worth a closer look
 
 ## Finish
 
+- If the story's commits are pushed and any scenario's test is not linked yet, call `link_executable_specification` once for each test that executes a scenario, with the commit, the test's file, the line it starts on at that commit, and its kind: acceptance, browser, component, contract or unit. If a test that was there before the story executes the scenario, link that with `existing` set to true. A check made by hand is refused. Mainline refuses the walkthrough while any scenario has no test linked. If the tool is not available, carry on without it.
 - If every scenario has a passing test and the story's commits are pushed, call `ready_for_walkthrough` for the story, so its history says it is ready. Then end with: "ABC12345 is ready for its walkthrough. A person records the walkthrough in Mainline." Use the story's real short ID.
-- If `ready_for_walkthrough` is refused, tell the person each scenario it names as not built yet, and say the story is not ready for its walkthrough yet.
+- If `ready_for_walkthrough` is refused, tell the person each scenario it names as not built yet or with no test linked, and say the story is not ready for its walkthrough yet.
 - If any scenario has no passing test, say which, and say the story is not ready for its walkthrough yet.
 - Do not push or deploy as part of this skill.

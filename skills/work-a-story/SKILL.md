@@ -29,7 +29,7 @@ The Mainline tools come from the Mainline MCP server: `list_maps`, `get_map`, `g
 
 Take the scenarios one at a time, and finish each one before you start the next:
 
-1. Write an executable test for this scenario only. Use the project's existing test framework, layout and naming, and any feature files or step definitions already present. Make the test traceable to its scenario, for example by using the scenario's name as the test name.
+1. Write an executable test for this scenario only. Use the project's existing test framework, layout and naming, and any feature files or step definitions already present. Make the test traceable to its scenario, for example by using the scenario's name as the test name. When `start_story` returned `tests` with the `play`, use the first kind in `cheapest_first` that fits the scenario, going by its `use_when`, and write no dearer test as well.
 2. Run it and confirm it fails for the expected reason: the behaviour is missing. A failure from a typo, a missing import or broken setup does not count. Fix the test until it fails for the right reason.
 3. Make the smallest change that passes it.
 4. Run the whole suite, not only the new test. If something else breaks, fix the code. When `start_story` returned a `suite`, that is how the repo runs it: show the person its `command` and run it only once they confirm it, then read how each test ended in the JUnit report it leaves at `report`. They confirm a command once for the story, and again if it changes. Without a `suite`, use the command in the repo's own instructions, or ask.
@@ -54,6 +54,7 @@ Once the story is started, whenever you stop to ask the person something, such a
 - Put the story's short ID in square brackets in every commit message, for example `[ABC12345] Show the delivery date on the order summary`.
 - Integrate the way the team does: follow the branching, rebasing and review conventions you can see in the repository and its contributing notes. If they are unclear, ask.
 - Push the way the team's play says. Mainline sends the team's play with the story, under `plays` in what `get_story` and `start_story` return. Follow its `instructions` for when to push and what to do when trunk goes red. Call `get_story` again just before each push and follow the play as it is then: a team can change a setting while you work. If the person tells you otherwise, do as they say. If the answer carries no play, do not push unless the person has told you to.
+- Once a scenario's commit is pushed, call `link_executable_specification` once for each test that executes a scenario, with the commit, the test's file, the line it starts on at that commit, and its kind: acceptance, browser, component, contract or unit. If a test that was there before the story executes the scenario, link that with `existing` set to true. A check made by hand is refused. Mainline refuses the walkthrough while any scenario has no test linked. If the tool is not available, carry on without it.
 - Do not deploy unless the person has told you to.
 
 ## 6. Keep unfinished work hidden
