@@ -17,7 +17,9 @@ bin:plugins/claude/mainline/scripts
 skills:plugins/codex/mainline/skills assets:plugins/codex/mainline/assets
 bin:plugins/codex/mainline/scripts
 skills:plugins/antigravity/mainline/skills assets:plugins/antigravity/mainline/assets
-bin:plugins/antigravity/mainline/scripts"
+bin:plugins/antigravity/mainline/scripts
+skills:plugins/grok/mainline/skills assets:plugins/grok/mainline/assets
+bin:plugins/grok/mainline/scripts"
 
 case "${1:-}" in
   "")

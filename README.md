@@ -1,6 +1,6 @@
 # Mainline plugins
 
-The Mainline plugin teaches a coding agent to work the Mainline way, in Claude Code, Codex and Antigravity. It reads your team's stories and their acceptance scenarios from Mainline, turns each scenario into a failing test before writing any code, and works in small steps, one story at a time. When every scenario passes, it stops and prepares a short summary so a person can be walked through the change.
+The Mainline plugin teaches a coding agent to work the Mainline way, in Claude Code, Codex, Antigravity and Grok. It reads your team's stories and their acceptance scenarios from Mainline, turns each scenario into a failing test before writing any code, and works in small steps, one story at a time. When every scenario passes, it stops and prepares a short summary so a person can be walked through the change.
 
 ## Install in Claude Code
 
@@ -39,6 +39,17 @@ codex mcp login mainline
 
 Your browser opens Mainline. Tick the teams your agent may read and approve, then start a new Codex session.
 
+## Install in Grok
+
+From a shell:
+
+```sh
+grok plugin marketplace add mainline-dev/plugins
+grok plugin install mainline@mainline-dev --trust
+```
+
+Then sign in: type `/mcps` in a session, choose the Mainline server and authenticate. Your browser opens Mainline. Tick the teams your agent may read and approve.
+
 ## Install in Antigravity
 
 From a shell with `agy`:
@@ -64,7 +75,7 @@ The Mainline docs, including how coding agents fit in: https://mainline.dev/docs
 
 ## This repository
 
-`skills/` holds the skills, `assets/` holds the icon, and `bin/` holds the scripts that run the specialists and machine check. `scripts/sync` copies all three into `plugins/claude/mainline`, `plugins/codex/mainline` and `plugins/antigravity/mainline` (with `bin/` copied as `scripts/`). CI fails if a copy differs. Edit `skills/`, `assets/` and `bin/`, never the copies.
+`skills/` holds the skills, `assets/` holds the icon, and `bin/` holds the scripts that run the specialists and machine check. `scripts/sync` copies all three into `plugins/claude/mainline`, `plugins/codex/mainline`, `plugins/antigravity/mainline` and `plugins/grok/mainline` (with `bin/` copied as `scripts/`). CI fails if a copy differs. Edit `skills/`, `assets/` and `bin/`, never the copies.
 
 Test the scripts with `python3 tests/suite.py`. It runs every test, and leaves JUnit reports in `tmp/junit/`. Run one file's tests with `python3 tests/suite.py tests/test_cycle_red.py`.
 
@@ -75,7 +86,7 @@ Mainline's blind tester writes the acceptance tests, so the tests are in folders
 - `tests/drivers/` does the work behind each step. The tester can't read it.
 - The other files in `tests/` are unit tests, for whoever writes the code.
 
-Each plugin folder also holds its own server settings, which are not shared: `.mcp.json` for Claude Code, `mcp.json` for Codex and `mcp_config.json` for Antigravity.
+Each plugin folder also holds its own server settings, which are not shared: `.mcp.json` for Claude Code and Grok, `mcp.json` for Codex and `mcp_config.json` for Antigravity.
 
 ## Licence
 

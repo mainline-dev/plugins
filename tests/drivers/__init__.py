@@ -3,6 +3,7 @@ folder, so what is here is the coding agent's to write."""
 
 from drivers.antigravity import AntigravityDriver
 from drivers.cycle import CycleDriver
+from drivers.grok import GrokDriver
 from drivers.plugins_repo import PluginsRepoDriver
 
 
@@ -10,7 +11,7 @@ class NotBuilt(AssertionError, AttributeError):
     """A test that meets this fails, and hasattr takes it for a no."""
 
 
-class Driver(AntigravityDriver, CycleDriver, PluginsRepoDriver):
+class Driver(AntigravityDriver, CycleDriver, GrokDriver, PluginsRepoDriver):
     def __init__(self):
         self.to_close = []
 
