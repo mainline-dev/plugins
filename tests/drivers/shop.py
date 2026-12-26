@@ -76,6 +76,10 @@ checks = sorted(check for check in pathlib.Path("checks").glob("*.sh") if check.
 skipped = [check for check in checks if check.stem == "SKIPPED"]
 by_test = BY_TEST
 tests = [(check, name) for check in checks if check not in skipped for name in by_test.get(str(check), [check.stem])]
+numbers = {}
+if "NUMBERS" == "numbered":  # as minitest does: each test its group still holds, by its place there, that check's first
+    tests = [(check, name) for check, name in tests if str(check) not in by_test or f'"{name}"' in check.read_text()]
+    numbers = {test: f"test_{number:04d}_" for number, test in enumerate(sorted(tests, key=lambda test: str(test[0]) not in by_test), 1)}
 for check in checks:
     said = subprocess.run(["sh", "-n", str(check)], capture_output=True, text=True)
     if said.returncode:
@@ -89,10 +93,10 @@ if "RUNNER" == "minitest":
         print(f"  {number}) Failure:\\nTill#test_0001_{name} [{check}:1]:\\n{why}\\n")
     print(f"{len(checks)} runs, {len(checks)} assertions, {len(failed)} failures, 0 errors, 0 skips")
 if "RUNNER" == "junit" and not (room / "no report").exists():
-    cases = "".join(f"<testcase classname='Till' name={quoteattr(name)} file={quoteattr(str(c))}>"
+    cases = "".join(f"<testcase classname='Till' name={quoteattr(numbers.get((c, name), '') + name)} file={quoteattr(str(c))}>"
                     f"<failure message='refused'>{escape(why)}</failure></testcase>" for c, name, why in failed)
     cases += "".join(f"<testcase classname='Till' name={quoteattr(c.stem)}><skipped/></testcase>" for c in skipped)
-    cases += "".join(f"<testcase classname='Till' name={quoteattr(name)}/>" for c, name in tests
+    cases += "".join(f"<testcase classname='Till' name={quoteattr(numbers.get((c, name), '') + name)}/>" for c, name in tests
                      if (c, name) not in [each[:2] for each in failed])
     (room / "reports").mkdir(exist_ok=True)
     (room / "reports" / "till.xml").write_text(
@@ -189,14 +193,16 @@ class Shop:
         self.git("commit", "-q", "-a", "-m", "reports files its own way")
         self.first = self.head()
 
-    def suite_is_loud_by_test(self, path, names):
-        """That check holds several tests, and the report has a case for each."""
-        self._script(self.checkout / "suite", self._loud_suite(by_test={path: names}))
+    def suite_is_loud_by_test(self, path, names, numbered=False):
+        """That check holds several tests, and the report has a case for each.
+        Numbered, it puts a number before each name, as minitest's does, so
+        taking a test out gives those after it other numbers."""
+        self._script(self.checkout / "suite", self._loud_suite(by_test={path: names}, numbered=numbered))
         self.git("commit", "-q", "-a", "-m", "loud by test")
         self.first = self.head()
 
-    def _loud_suite(self, runner="junit", leaves_out="", skips="", by_test=()):
-        return LOUD_SUITE.replace("BY_TEST", repr(dict(by_test))).replace("RUNNER", runner).replace("LEFT_OUT", leaves_out).replace("SKIPPED", skips)
+    def _loud_suite(self, runner="junit", leaves_out="", skips="", by_test=(), numbered=False):
+        return LOUD_SUITE.replace("BY_TEST", repr(dict(by_test))).replace("NUMBERS", "numbered" if numbered else "").replace("RUNNER", runner).replace("LEFT_OUT", leaves_out).replace("SKIPPED", skips)
 
     def suite_is_changed(self, leaves_out="", skips=""):
         """The main agent changes what the suite runs: it leaves that check

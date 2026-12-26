@@ -262,6 +262,19 @@ def reported(paths):
     return tests
 
 
+def unnumbered(name):
+    """A test's name without the number minitest gives it by its place in its
+    group, which another test taken out or put in changes."""
+    return re.sub(r"(\A| )test_\d+_", r"\1test_", name, count=1)
+
+
+def ended(name, reported):
+    """How that test ended, whatever number it has now, or None when it isn't
+    in the report. Where several share the name, the worst of them."""
+    ends = [end for each, end in reported.items() if unnumbered(each) == unnumbered(name)]
+    return next((end for end in ("failed", "skipped", "passed") if end in ends), None)
+
+
 def failed_where(paths):
     """Each test that failed in those JUnit reports, by its name, with the
     file the report says it is in, or None, and its own name in its file,
@@ -494,9 +507,9 @@ class Story:
     def broken(self):
         """Each older acceptance test the suite's last run failed: a test in
         the tester's paths other than the ones its run left failing."""
-        mine = set(self.known.get("failing") or [])
+        mine = {unnumbered(name) for name in self.known.get("failing") or []}
         found = [[name, self.file_of(path, own), own] for name, (path, own) in sorted(self.failed.items())
-                 if name not in mine]
+                 if unnumbered(name) not in mine]
         return [[name, path, own] for name, path, own in found if path]
 
     def file_of(self, reported, own):
@@ -521,9 +534,9 @@ class Story:
         the scenario, that the report of the
         suite's last run doesn't show as run and passed, with how it ended
         there."""
-        return [f"  {name}: {self.reported.get(name, 'not in the report')}"
+        return [f"  {name}: {ended(name, self.reported) or 'not in the report'}"
                 for name in [*(self.known.get("failing") or []), *(self.known.get("updated") or [])]
-                if self.reported.get(name) != "passed"]
+                if ended(name, self.reported) != "passed"]
 
     def lint(self):
         """Runs the repository's linter, if it has one, and stages what it
