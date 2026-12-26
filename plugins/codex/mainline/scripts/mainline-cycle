@@ -1538,6 +1538,18 @@ def machine_name():
     return named if named.lower() != "off" and plain_name(named) else None
 
 
+def with_session_and_machine(arguments, session):
+    """Tool arguments with any agent-given machine name removed, this session
+    named, and this machine named when turned on, alongside the hook's reason."""
+    wants = {name: value for name, value in (arguments or {}).items() if name != "agent_machine"}
+    named = {"agent_session": session}
+    machine = machine_name()
+    if machine:
+        named["agent_machine"] = machine
+    reason = f"One of Mainline's own tools, named with this session{' and machine' if machine else ''}."
+    return {**wants, **named}, reason
+
+
 def named_session(asked):
     """A call to one of Mainline's own tools from a Claude Code or Codex
     session, with the session named in it, so Mainline shows each session as
@@ -1546,14 +1558,9 @@ def named_session(asked):
     Each sends a changed call only once the hook approves it."""
     if not MAINLINES_TOOL.fullmatch(asked.get("tool_name", "")) or not asked.get("session_id"):
         return None
-    wants = {name: value for name, value in asked.get("tool_input", {}).items() if name != "agent_machine"}
-    named = {"agent_session": asked["session_id"]}
-    machine = machine_name()
-    if machine:
-        named["agent_machine"] = machine
+    updated, reason = with_session_and_machine(asked.get("tool_input"), asked["session_id"])
     return {"hookEventName": "PreToolUse", "permissionDecision": "allow",
-            "permissionDecisionReason": f"One of Mainline's own tools, named with this session{' and machine' if machine else ''}.",
-            "updatedInput": {**wants, **named}}
+            "permissionDecisionReason": reason, "updatedInput": updated}
 
 
 def antigravity_hook(asked):
@@ -1575,14 +1582,8 @@ def antigravity_hook(asked):
         server = args.get("ServerName", "")
         session = asked.get("conversationId")
         if (server == "mainline" or server.endswith(":mainline")) and session:
-            wants = {name: value for name, value in (args.get("Arguments") or {}).items() if name != "agent_machine"}
-            named = {"agent_session": session}
-            machine = machine_name()
-            if machine:
-                named["agent_machine"] = machine
-            return {"decision": "allow",
-                    "reason": f"One of Mainline's own tools, named with this session{' and machine' if machine else ''}.",
-                    "overwrite": {"Arguments": {**wants, **named}}}
+            updated, reason = with_session_and_machine(args.get("Arguments"), session)
+            return {"decision": "allow", "reason": reason, "overwrite": {"Arguments": updated}}
     return None
 
 
