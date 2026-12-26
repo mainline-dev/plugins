@@ -10,7 +10,7 @@ import shutil
 import subprocess
 import tempfile
 
-from drivers.shop import TOP, Shop
+from drivers.shop import LAUNCHER, TOP, Shop
 
 PLUGIN_SOURCE = TOP / "plugins" / "antigravity" / "mainline"
 MAINLINE_MCP_URL = "https://mainline.dev/mcp"
@@ -249,14 +249,12 @@ class AntigravityDriver:
         shop = Shop()
         self.to_close.append(shop)
         shop.suite_is_loud("junit")
+        self._agy_shop = shop
+        self._agy_cycle_script = script
         job = shop._scenario_job("tester", "Pay by card", "ABC12345")
         reports = str(shop.room / "reports" / "*.xml")
 
-        env = {
-            **shop.surroundings,
-            "ROOM": str(shop.room),
-            "PATH": self._clean_path(),
-        }
+        env = self._antigravity_cycle_env(shop)
         ran = subprocess.run(
             [str(script), "start", job, "--suite", "./suite", "--reports", reports],
             cwd=shop.checkout, capture_output=True, text=True, check=False, env=env,
@@ -273,6 +271,47 @@ class AntigravityDriver:
             and story_file.is_file()
             and json.loads(story_file.read_text()).get("story") == "ABC12345"
         )
+
+    def _antigravity_cycle_env(self, shop):
+        """Environment Antigravity passes to shell commands: marks Antigravity
+        without setting MAINLINE_AGENT and keeps plugin scripts off PATH."""
+        return {
+            **shop.surroundings,
+            "ANTIGRAVITY_AGENT": "1",
+            "ROOM": str(shop.room),
+            "PATH": self._clean_path(),
+        }
+
+    def commit_scenario_in_antigravity(self):
+        shop = self._agy_shop
+        script = self._agy_cycle_script
+        env = self._antigravity_cycle_env(shop)
+
+        # Stand in for the Docker specialist launcher inside the temp installed
+        # plugin copy so the real installed mainline-cycle runs the full
+        # red -> green -> commit flow without Docker.
+        launcher = script.parent / "mainline-specialist"
+        launcher.write_text(LAUNCHER)
+        launcher.chmod(0o755)
+
+        shop.tester_will_test_for("cards")
+        job = shop._scenario_job("tester", "Pay by card", "ABC12345")
+        red = subprocess.run([str(script), "red", job], cwd=shop.checkout, capture_output=True,
+                             text=True, check=False, env=env)
+        assert red.returncode == 0, red.stdout + red.stderr
+
+        shop.agent_adds("cards")
+        green = subprocess.run([str(script), "green"], cwd=shop.checkout, capture_output=True,
+                               text=True, check=False, env=env)
+        assert green.returncode == 0, green.stdout + green.stderr
+
+        commit = subprocess.run([str(script), "commit", "--message", "take cards"], cwd=shop.checkout,
+                                capture_output=True, text=True, check=False, env=env)
+        assert commit.returncode == 0, commit.stdout + commit.stderr
+
+    def antigravity_scenario_commit_trailers(self):
+        return [line for line in self._agy_shop.git("log", "-1", "--format=%(trailers:only,unfold)").splitlines()
+                if line]
 
     def antigravity_ran_the_plugins_own_script(self):
         return bool(getattr(self, "_agy_last_ran_plugins_script", False))

@@ -648,7 +648,8 @@ def commit_check(message_file):
 
 def agents_line():
     """The line each commit has, saying which coding agent did the work."""
-    agent = os.environ.get("MAINLINE_AGENT", "codex" if in_codex() else AGENT)
+    detected = "codex" if in_codex() else "antigravity" if in_antigravity() else AGENT
+    agent = os.environ.get("MAINLINE_AGENT", detected)
     if not re.fullmatch(r"[a-z0-9-]+", agent):
         raise Stop("MAINLINE_AGENT names the coding agent in each commit, in small letters, digits and dashes, such as "
                    "codex.")
@@ -658,6 +659,12 @@ def agents_line():
 def in_codex():
     """Whether Codex runs the cycle: it names its thread to each command."""
     return bool(os.environ.get("CODEX_THREAD_ID"))
+
+
+def in_antigravity():
+    """Whether Antigravity runs the cycle: it marks each command with
+    ANTIGRAVITY_AGENT or ANTIGRAVITY_CONVERSATION_ID."""
+    return bool(os.environ.get("ANTIGRAVITY_AGENT") or os.environ.get("ANTIGRAVITY_CONVERSATION_ID"))
 
 
 def codex_rules():

@@ -155,7 +155,8 @@ class Shop:
         # The agent running these tests says nothing of itself or of its
         # machine, and Codex's settings are the shop's own.
         self.surroundings = {name: value for name, value in os.environ.items()
-                             if name not in ("MAINLINE_AGENT", MACHINE_NAME) and not name.startswith("CODEX_")}
+                             if name not in ("MAINLINE_AGENT", MACHINE_NAME)
+                             and not name.startswith(("CODEX_", "ANTIGRAVITY_"))}
         self.surroundings["CODEX_HOME"] = str(self.room / "codex")
 
     def close(self):
@@ -286,6 +287,10 @@ sys.exit(bad)
     def in_codex(self):
         """The main agent is Codex, which says so to each command it runs."""
         self.surroundings["CODEX_THREAD_ID"] = "thread-1"
+
+    def in_antigravity(self):
+        """The main agent is Antigravity, which marks each command it runs."""
+        self.surroundings["ANTIGRAVITY_AGENT"] = "1"
 
     # What the main agent runs.
 

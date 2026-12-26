@@ -142,5 +142,57 @@ class TheAntigravityHook(unittest.TestCase):
         self.assertEqual(said, {})
 
 
+class AntigravityCycleCommits(unittest.TestCase):
+    def setUp(self):
+        self.shop = Shop()
+        self.addCleanup(self.shop.close)
+
+    def test_both_commits_record_antigravity_in_mainline_agent_trailer(self):
+        self.shop.suite_is_loud("junit")
+        self.shop.in_antigravity()
+        self.assertEqual(self.shop.start(reports=True), 0, self.shop.output)
+        self.shop.scenario_is_red("cards")
+        run = self.shop.tester_run()
+        self.shop.agent_adds("cards")
+
+        self.assertEqual(self.shop.built(), 0, self.shop.output)
+        self.assertEqual(self.shop.commit("take cards"), 0, self.shop.output)
+        self.assertEqual(self.shop.commits(), [
+            f"[ABC12345] test for take cards\n\nMainline-Agent: antigravity\nMainline-Tester-Run: {run}",
+            "[ABC12345] take cards\n\nMainline-Agent: antigravity",
+        ])
+
+    def test_antigravity_conversation_id_alone_also_identifies_antigravity(self):
+        self.shop.suite_is_loud("junit")
+        self.shop.surroundings["ANTIGRAVITY_CONVERSATION_ID"] = "conv-123"
+        self.assertEqual(self.shop.start(reports=True), 0, self.shop.output)
+        self.shop.scenario_is_red("cards")
+        run = self.shop.tester_run()
+        self.shop.agent_adds("cards")
+
+        self.assertEqual(self.shop.built(), 0, self.shop.output)
+        self.assertEqual(self.shop.commit("take cards"), 0, self.shop.output)
+        self.assertEqual(self.shop.commits(), [
+            f"[ABC12345] test for take cards\n\nMainline-Agent: antigravity\nMainline-Tester-Run: {run}",
+            "[ABC12345] take cards\n\nMainline-Agent: antigravity",
+        ])
+
+    def test_explicit_mainline_agent_overrides_antigravity_detection(self):
+        self.shop.suite_is_loud("junit")
+        self.shop.in_antigravity()
+        self.shop.main_agent_is("custom-agent")
+        self.assertEqual(self.shop.start(reports=True), 0, self.shop.output)
+        self.shop.scenario_is_red("cards")
+        run = self.shop.tester_run()
+        self.shop.agent_adds("cards")
+
+        self.assertEqual(self.shop.built(), 0, self.shop.output)
+        self.assertEqual(self.shop.commit("take cards"), 0, self.shop.output)
+        self.assertEqual(self.shop.commits(), [
+            f"[ABC12345] test for take cards\n\nMainline-Agent: custom-agent\nMainline-Tester-Run: {run}",
+            "[ABC12345] take cards\n\nMainline-Agent: custom-agent",
+        ])
+
+
 if __name__ == "__main__":
     unittest.main()

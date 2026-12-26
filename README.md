@@ -1,6 +1,6 @@
 # Mainline plugins
 
-The Mainline plugin teaches a coding agent to work the Mainline way, in Claude Code and in Codex. It reads your team's stories and their acceptance scenarios from Mainline, turns each scenario into a failing test before writing any code, and works in small steps, one story at a time. When every scenario passes, it stops and prepares a short summary so a person can be walked through the change.
+The Mainline plugin teaches a coding agent to work the Mainline way, in Claude Code, Codex and Antigravity. It reads your team's stories and their acceptance scenarios from Mainline, turns each scenario into a failing test before writing any code, and works in small steps, one story at a time. When every scenario passes, it stops and prepares a short summary so a person can be walked through the change.
 
 ## Install in Claude Code
 
@@ -39,6 +39,16 @@ codex mcp login mainline
 
 Your browser opens Mainline. Tick the teams your agent may read and approve, then start a new Codex session.
 
+## Install in Antigravity
+
+From a shell with `agy`:
+
+```sh
+agy plugin install https://github.com/mainline-dev/plugins/tree/master/plugins/antigravity/mainline
+```
+
+Then sign in with OAuth: run `/mcp` in Antigravity CLI (or open **Plugins** > **Installed** > **MCP Servers** in Antigravity App, or **...** > **MCP Servers** in IDE extensions), choose Mainline and authenticate. Your browser opens Mainline. Tick the teams your agent may read and approve.
+
 ## Signing in
 
 The plugin brings the address of one server, `https://mainline.dev/mcp`, and no token. You sign in to Mainline in your browser and choose which of your teams the agent may read. The agent can read those teams' maps and stories. On a team that allows coding agents to write, and only if you tick write access when you sign in, it can also claim a story someone on the team handed to an agent. Nothing else in Mainline changes. End a sign-in at any time in Mainline, under Profile, then Coding agents.
@@ -54,7 +64,7 @@ The Mainline docs, including how coding agents fit in: https://mainline.dev/docs
 
 ## This repository
 
-`skills/` holds the five skills and `assets/` holds the icon. `scripts/sync` copies both into `plugins/claude/mainline` and `plugins/codex/mainline`. It also copies `bin/`, which holds the scripts that run the specialists, into the Claude Code plugin as `scripts/`. CI fails if a copy differs. Edit `skills/`, `assets/` and `bin/`, never the copies.
+`skills/` holds the skills, `assets/` holds the icon, and `bin/` holds the scripts that run the specialists and machine check. `scripts/sync` copies all three into `plugins/claude/mainline`, `plugins/codex/mainline` and `plugins/antigravity/mainline` (with `bin/` copied as `scripts/`). CI fails if a copy differs. Edit `skills/`, `assets/` and `bin/`, never the copies.
 
 Test the scripts with `python3 tests/suite.py`. It runs every test, and leaves JUnit reports in `tmp/junit/`. Run one file's tests with `python3 tests/suite.py tests/test_cycle_red.py`.
 
@@ -65,7 +75,7 @@ Mainline's blind tester writes the acceptance tests, so the tests are in folders
 - `tests/drivers/` does the work behind each step. The tester can't read it.
 - The other files in `tests/` are unit tests, for whoever writes the code.
 
-Each plugin folder also holds its own server settings, which are not shared: `.mcp.json` for Claude Code and `mcp.json` for Codex.
+Each plugin folder also holds its own server settings, which are not shared: `.mcp.json` for Claude Code, `mcp.json` for Codex and `mcp_config.json` for Antigravity.
 
 ## Licence
 
