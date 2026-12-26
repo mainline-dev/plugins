@@ -26,6 +26,48 @@ class TheMainAgentMakesTheRefactoringsPicked(unittest.TestCase):
         self.shop.refactorer_will_suggest(*names)
         self.assertEqual(self.shop.suggest(), 0, self.shop.output)
 
+    # Mainline story FB1745E7: the team chose whether its agent asks which to
+    # make, or makes them all, and the refactorer's job says which.
+
+    def test_the_agent_is_told_to_ask_which_to_make(self):
+        for told in ("ask_me", None):
+            self.shop.refactorer_will_suggest("Extract Function", "Rename Variable")
+            self.assertEqual(self.shop.suggest(refactorings=told), 0, self.shop.output)
+
+            self.assertTrue(self.shop.said("Ask the developer which of these to make"))
+            self.assertFalse(self.shop.said("without asking"))
+
+    def test_the_agent_of_a_team_that_wants_them_all_is_told_not_to_ask(self):
+        self.shop.refactorer_will_suggest("Extract Function", "Rename Variable")
+        self.assertEqual(self.shop.suggest(refactorings="make_them_all"), 0, self.shop.output)
+
+        self.assertFalse(self.shop.said("Ask the developer"))
+        self.assertTrue(self.shop.said("Make every one of these without asking"))
+        self.assertTrue(self.shop.said("mainline-cycle drop"))
+
+    def test_nothing_is_asked_or_made_when_nothing_was_suggested(self):
+        for told in ("ask_me", "make_them_all"):
+            self.shop.refactorer_will_suggest()
+            self.assertEqual(self.shop.suggest(refactorings=told), 0, self.shop.output)
+
+            self.assertTrue(self.shop.said("The refactorer suggested nothing"))
+            self.assertFalse(self.shop.said("Ask the developer"))
+            self.assertFalse(self.shop.said("without asking"))
+
+    def test_one_that_fails_is_given_up_and_the_rest_are_still_made(self):
+        self.shop.refactorer_will_suggest("Extract Function", "Rename Variable")
+        self.shop.suggest(refactorings="make_them_all")
+        self.shop.tidies(1)
+        self.shop.write("engine/pay.txt", "takes cash\n")
+        self.assertNotEqual(self.shop.built(), 0)
+        self.assertEqual(self.shop.drop(), 0, self.shop.output)
+
+        self.made(2)
+        self.assertEqual(self.shop.commit("rename variable"), 0, self.shop.output)
+
+        self.assertEqual(self.shop.commits()[-1], "[ABC12345] rename variable\n\nMainline-Agent: claude-code")
+        self.assertEqual(self.shop.holds("engine/pay.txt"), "takes cash, takes cards\n")
+
     # The coding agent makes a picked refactoring.
 
     def test_starting_one_lets_the_main_agent_change_the_code(self):

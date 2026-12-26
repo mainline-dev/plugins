@@ -1267,7 +1267,19 @@ def suggest(story, args):
     story.keep(suggested=answer.get("refactorings", []))
     for number, each in enumerate(story.known["suggested"], 1):
         print(f"{number}. {each['refactoring']}, {each['path']}:{each['line']}\n   {each['what']}\n   {each['reason']}")
-    print("Ask the developer which of these to make. Make only those, one at a time: mainline-cycle tidy.")
+    print(what_to_make(story.job(args.job, "refactorer"), story.known["suggested"]))
+
+
+def what_to_make(job, suggested):
+    """What the main agent does with the suggestions, as the team chose in
+    Mainline. A job that doesn't say is one to ask about."""
+    if not suggested:
+        return "The refactorer suggested nothing, so there is nothing to make."
+    if (job.get("refactorings") or {}).get("choice") != "make_them_all":
+        return "Ask the developer which of these to make. Make only those, one at a time: mainline-cycle tidy."
+    return ("Make every one of these without asking, one at a time, each a commit of its own: mainline-cycle tidy. If one "
+            "fails the linter or the suite and you can't put it right, give it up with mainline-cycle drop, tell the "
+            "developer which and why, and go on to the next.")
 
 
 def picked(story, number):
