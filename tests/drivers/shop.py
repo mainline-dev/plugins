@@ -428,6 +428,37 @@ sys.exit(bad)
         it itself, with no refactorer's job."""
         return self._run("tidy", str(number))
 
+    def security_will_find(self, *problems):
+        (self.room / "security.json").write_text(json.dumps({"heads_ups": [
+            {"heads_up": each, "reason": "It is not theirs.", "scenario": "Pay by card",
+             "source": {"kind": "code", "path": "engine/pay.txt", "line": 1}} for each in problems]}))
+
+    def secure(self, commits=None):
+        """The security specialist reads the story's change."""
+        return self._run("secure", self._job("security", "ABC12345", commits=commits or self.all_commits()))
+
+    def fixes(self, number):
+        """The main agent starts to fix a problem that was found."""
+        return self._run("fix", str(number))
+
+    def ships_unfixed(self, number):
+        """The developer chooses to ship a problem that was found."""
+        return self._run("unfixed", str(number))
+
+    def heads_ups_to_record(self):
+        """What the last step gave the main agent to record in Mainline, by
+        what each says. Each says it was fixed."""
+        given = [json.loads(line) for line in self.output.splitlines() if line.startswith('{"heads_up"')]
+        assert all(each["fixed"] is True and each["scenario"] == "Pay by card" for each in given), given
+        return [each["heads_up"] for each in given]
+
+    def pushes_to_trunk(self):
+        """Whether git lets the main agent push the story's commits."""
+        ran = subprocess.run(["git", "-C", str(self.checkout), "push", "-q", "origin", "HEAD:master"], check=False,
+                             capture_output=True, text=True, env=self.surroundings)
+        self.output = ran.stdout + ran.stderr
+        return ran.returncode == 0
+
     def machine_name_is_set_to(self, setting):
         """The developer sets what the plugin calls their machine, or with
         None leaves it as it comes, not set."""

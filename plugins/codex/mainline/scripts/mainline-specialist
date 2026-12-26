@@ -47,7 +47,7 @@
 #      sent. No container is given the pass: each sees a copy of the job
 #      without it.
 #
-# A reviewer, and a refactorer that suggests, are also given the diff of the
+# A reviewer, a security specialist, and a refactorer that suggests, are also given the diff of the
 # story's commits, on standard input. Their messages are left out: they are the
 # builder's account of its own work.
 #
@@ -178,12 +178,12 @@ while IFS= read -r line; do
 done < "$room/plan"
 [ -z "$note" ] || set -- "$@" --mount "type=bind,source=$note,target=/$beside.txt,readonly"
 
-# A reviewer or a refactorer says which line of which file it means, so the
+# A reviewer, a security specialist or a refactorer says which line of which file it means, so the
 # checkout has to be the commit it says it read. A refactoring may have to be
 # undone, too, and that must not take anybody's own work with it.
 : > "$room/diff"
 at=""
-case "$capability" in reviewer|refactorer)
+case "$capability" in reviewer|security|refactorer)
   git -C "$checkout" diff --quiet HEAD -- || stop "The checkout has changes not committed, so nothing ran."
   at="$(git -C "$checkout" rev-parse HEAD)"
   if ! docker run --rm --network none --mount "type=bind,source=$job,target=/job.json,readonly" \

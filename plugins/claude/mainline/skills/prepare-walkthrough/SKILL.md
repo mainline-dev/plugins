@@ -21,7 +21,7 @@ Use these four parts, in this order. Keep lines short and leave out anything the
 - **Behaviour.** One line per scenario, in the order Mainline lists them: the scenario, named exactly as Mainline has it, the test that covers it (file and test name), and whether it passes.
 - **Shape of the change.** The areas and files touched. Group by area when there are many files. Call out anything structural: a migration, a new or upgraded dependency, a changed interface or API, new configuration or a feature flag.
 - **Tests changed or removed.** Each existing test that was changed or removed, what changed and why.
-- **Not finished or worth a closer look.** Loose ends, known limits, behaviour outside the scenarios that you noticed, and anything you were unsure about.
+- **Not finished or worth a closer look.** Loose ends, known limits, behaviour outside the scenarios that you noticed, and anything you were unsure about. Leave out a security problem shipped unfixed: tell the person about it apart from the summary, here in the session.
 
 Write "None" under a part with nothing in it. Use this shape:
 

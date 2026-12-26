@@ -65,7 +65,7 @@ FAKE
 #!/bin/sh
 step=other
 for word in "$@"; do
-  case "$word" in verify|mounts|commits|check|tester|builder|reviewer|refactorer) step="$word"; break ;; esac
+  case "$word" in verify|mounts|commits|check|tester|builder|reviewer|security|refactorer) step="$word"; break ;; esac
 done
 given=none
 for name in ANTHROPIC_API_KEY OPENAI_API_KEY OPENROUTER_API_KEY; do
@@ -97,7 +97,7 @@ case "$step" in
   commits)
     cat "$ROOM/commits"
     ;;
-  reviewer|refactorer)
+  reviewer|security|refactorer)
     cat > "$ROOM/diff"
     echo '{"outcome": "finished"}'
     ;;
@@ -284,6 +284,16 @@ launch "$room/job.json"
 [ "$code" != 0 ] || fail "exit 0"
 [ "$(calls reviewer)" = 0 ] || fail "the reviewer ran"
 grep -q "aaaaaaaa" "$room/err" || fail "the commit was not named"
+
+# The security specialist's job, on the reviewer's checkout.
+setup_review "the security specialist is given the diff of its story's commits"
+sed 's/reviewer/security/' "$room/job.json" > "$room/job" && mv "$room/job" "$room/job.json"
+sed 's/^reviewer$/security/' "$room/plan" > "$room/job" && mv "$room/job" "$room/plan"
+launch "$room/job.json"
+[ "$code" = 0 ] || fail "exit $code"
+grep -q "^+takes cards" "$room/diff" || fail "the first commit is missing"
+grep -q "^+takes invoices" "$room/diff" || fail "the second commit is missing"
+grep -q "the best way" "$room/diff" && fail "a commit's message is in the diff"
 
 # The refactorer's job, on the reviewer's checkout.
 setup_refactoring() {
