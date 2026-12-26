@@ -65,6 +65,21 @@ class AntigravityDSL:
         machine, whatever it found, or the cycle was started on the story."""
         return self._antigravity_step("script_antigravity_ran_did_its_work")()
 
+    def commit_scenario_in_antigravity(self):
+        """Antigravity takes a scenario of the story it has started through
+        the installed plugin's cycle: the tester's test fails, Antigravity
+        builds the scenario, and the cycle itself commits it. Git and the
+        cycle are real. Antigravity runs the commands the installed skill
+        gives, as it gives them, and the step adds nothing of its own to say
+        which agent is at work. It fails if the cycle doesn't commit."""
+        self._antigravity_step("commit_scenario_in_antigravity")()
+
+    def antigravity_scenario_commit_trailers(self):
+        """The trailers git reads at the end of the message of the commit the
+        cycle made in commit_scenario_in_antigravity, each a whole line such
+        as 'Name: value', as a list."""
+        return self._antigravity_step("antigravity_scenario_commit_trailers")()
+
     def _antigravity_step(self, name):
         if not hasattr(self.driver, name):
             raise NotImplementedError(f"not built yet: driver.{name}")

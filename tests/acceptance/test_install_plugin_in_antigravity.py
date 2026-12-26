@@ -27,3 +27,13 @@ class ADeveloperInstallsTheMainlinePluginInAntigravity(AntigravityDSL, Scenario)
         self.start_story_cycle_in_antigravity()
         self.assertTrue(self.antigravity_ran_the_plugins_own_script())
         self.assertTrue(self.script_antigravity_ran_did_its_work())
+
+    def test_cycle_commits_identify_antigravity_as_the_agent(self):
+        self.install_plugin_in_antigravity()
+        self.start_story_cycle_in_antigravity()
+
+        self.commit_scenario_in_antigravity()
+
+        agents = [trailer for trailer in self.antigravity_scenario_commit_trailers()
+                  if trailer.startswith("Mainline-Agent:")]
+        self.assertEqual(agents, ["Mainline-Agent: antigravity"])
