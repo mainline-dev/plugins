@@ -1585,19 +1585,23 @@ def antigravity_call(asked):
             "tool_name": tool, "tool_input": {"file_path": args.get("Path"), "command": args.get("CommandLine", "")}}
 
 
+def claude_or_codex_hook(asked, codex=False):
+    """What to tell Claude Code or Codex about a PreToolUse call, as a whole
+    hookSpecificOutput reply, or None to leave the call alone."""
+    decided = hook(asked, codex=codex)
+    if decided:
+        return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": decided[0],
+                                       "permissionDecisionReason": decided[1]}}
+    named = named_session(asked)
+    return {"hookSpecificOutput": named} if named else None
+
+
 def answer_hook(codex=False, antigravity=False):
     """Says nothing when anything goes wrong. A step that finds a change no
     specialist made still stops the cycle."""
     try:
         asked = json.load(sys.stdin)
-        if antigravity:
-            reply = antigravity_hook(asked)
-        else:
-            decided = hook(asked, codex=codex)
-            named = None if decided else named_session(asked)
-            reply = ({"hookSpecificOutput": named} if named else
-                     {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": decided[0],
-                                             "permissionDecisionReason": decided[1]}} if decided else None)
+        reply = antigravity_hook(asked) if antigravity else claude_or_codex_hook(asked, codex=codex)
     except Exception as error:  # noqa: BLE001
         print(f"mainline-cycle hook: {error}", file=sys.stderr)
         return
