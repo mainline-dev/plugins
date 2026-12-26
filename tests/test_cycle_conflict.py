@@ -430,6 +430,41 @@ BOTH = KEPT.replace("  # the till", """  # paying with cash
   # the till""")
 
 
+class TheOlderTestThatGoesIsNumbered(unittest.TestCase):
+    """The runner numbers the tests of a group, as minitest does, so taking
+    one out gives the scenario's own test, after it, another number."""
+
+    def setUp(self):
+        self.shop = Shop()
+        self.addCleanup(self.shop.close)
+        self.shop.write("checks/cash.sh", BOTH)
+        self.shop.suite_is_loud_by_test("checks/cash.sh", ["cash", "till"], numbered=True)
+        self.shop.start(reports=True)
+        self.shop.scenario_is_red("cards")
+        self.shop.write("engine/pay.txt", "takes cards\n")
+        self.shop.built()
+        self.shop.mainline_will_answer(201, said="recorded", work="keep", without=["checks/cash.sh: cash"])
+
+    def test_the_scenarios_own_test_is_still_known_and_can_be_committed(self):
+        self.assertEqual(self.shop.says_wrong("gone"), 0, self.shop.output)
+        self.assertEqual(self.shop.commit(), 0, self.shop.output)
+
+    def test_the_scenarios_own_test_is_not_taken_for_an_older_one_when_it_fails(self):
+        self.shop.says_wrong("gone")
+        self.shop.write("engine/pay.txt", "takes nothing\n")
+
+        self.assertNotEqual(self.shop.built(), 0)
+        self.assertFalse(self.shop.said("older acceptance test"), self.shop.output)
+        self.assertNotEqual(self.shop.commit(), 0)
+
+    def test_the_scenarios_own_test_must_still_run(self):
+        self.shop.says_wrong("gone")
+        self.shop.suite_is_changed(leaves_out="cards")
+
+        self.assertNotEqual(self.shop.built(), 0)
+        self.assertTrue(self.shop.said("not in the report"), self.shop.output)
+
+
 class TheOlderTestShouldGo(unittest.TestCase):
     """The behaviour the older test checks was dropped on purpose, and the
     developer says the test should go. The cycle takes out that test alone,
