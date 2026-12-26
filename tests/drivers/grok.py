@@ -265,10 +265,42 @@ class GrokDriver:
         without setting MAINLINE_AGENT and keeps plugin scripts off PATH."""
         return {
             **shop.surroundings,
+            "GROK_AGENT": "1",
             "GROK_SESSION_ID": "session-1",
             "ROOM": str(shop.room),
             "PATH": self._grok_clean_path(),
         }
+
+    def commit_scenario_in_grok(self):
+        shop = self._grok_shop
+        script = self._grok_cycle_script
+        env = self._grok_cycle_env(shop)
+
+        # Stand in for the Docker specialist launcher inside the temp installed
+        # plugin copy so the real installed mainline-cycle runs the full
+        # red -> green -> commit flow without Docker.
+        launcher = script.parent / "mainline-specialist"
+        launcher.write_text(LAUNCHER)
+        launcher.chmod(0o755)
+
+        shop.tester_will_test_for("cards")
+        job = shop._scenario_job("tester", "Pay by card", "ABC12345")
+        red = subprocess.run([str(script), "red", job], cwd=shop.checkout, capture_output=True,
+                             text=True, check=False, env=env)
+        assert red.returncode == 0, red.stdout + red.stderr
+
+        shop.agent_adds("cards")
+        green = subprocess.run([str(script), "green"], cwd=shop.checkout, capture_output=True,
+                               text=True, check=False, env=env)
+        assert green.returncode == 0, green.stdout + green.stderr
+
+        commit = subprocess.run([str(script), "commit", "--message", "take cards"], cwd=shop.checkout,
+                                capture_output=True, text=True, check=False, env=env)
+        assert commit.returncode == 0, commit.stdout + commit.stderr
+
+    def grok_scenario_commit_trailers(self):
+        return [line for line in self._grok_shop.git("log", "-1", "--format=%(trailers:only,unfold)").splitlines()
+                if line]
 
     def grok_ran_the_plugins_own_script(self):
         return bool(getattr(self, "_grok_last_ran_plugins_script", False))

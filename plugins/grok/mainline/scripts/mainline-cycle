@@ -36,7 +36,7 @@ them depends on what the main agent is told.
       suite run on it all
   mainline-cycle commit --message MESSAGE
       commit the scenario, once both pass, each of the tester's runs apart. The commit says which coding agent
-      did the work: claude-code, unless MAINLINE_AGENT names another
+      did the work: claude-code, unless Codex, Antigravity or Grok is at work, or MAINLINE_AGENT names another
   mainline-cycle rebase
       once a scenario is committed and trunk has moved, rebase the story's
       commits onto the trunk the branch follows, then run the linter and the
@@ -57,9 +57,21 @@ them depends on what the main agent is told.
       for a team whose refactorer makes them: run it on one suggestion the
       developer picked, then commit it
 
+  mainline-cycle secure SECURITY_JOB
+      once every scenario is committed, and before the push, run the security
+      specialist on the whole story. Git pushes nothing from here until each
+      problem it finds is settled: fixed, or shipped unfixed because the
+      developer said so. Mainline is told only of those fixed
+  mainline-cycle fix NUMBER
+      the main agent fixes a problem that was found. From here it may change
+      the code, never the tester's tests. Then mainline-cycle green runs the
+      linter and the suite on it, and mainline-cycle commit settles it
+
 Some steps are the developer's to decide, and Claude Code asks them first:
 
   mainline-cycle agree     run the migration the coding agent wrote, with the suite
+  mainline-cycle unfixed NUMBER
+                           ship a security problem that was found, unfixed
   mainline-cycle drop      throw away everything since the last commit
   mainline-cycle stop      end the cycle, and leave the checkout as it is
 
@@ -72,6 +84,11 @@ Some steps are the developer's to decide, and Claude Code asks them first:
       It names the session in each call to one of Mainline's own tools, and
       the machine too once MAINLINE_MACHINE_NAME is set: on for the computer's
       own short name, or the name to give instead
+
+  mainline-cycle push-check
+      the pre-push hook git runs while a story is worked here, put in place as
+      the next one is. It refuses a push while a security problem found in
+      the story isn't settled
 
   mainline-cycle commit-check MESSAGE_FILE
       the commit-msg hook git runs while a story is worked here. From start
@@ -116,8 +133,10 @@ ALREADY_PASSES = ("The tester's test already passes, so it shows nothing is miss
                   "built. If the test doesn't test the scenario, get a new tester's job for it and run "
                   "mainline-cycle retest JOB.")
 TIDYING = ("tidying", "tidied")  # the steps in which the main agent makes a refactoring the developer picked
-BUILDING = ("red", "migration", "passed", *TIDYING)  # the steps in which the main agent may change the code
-AGENT = "claude-code"  # whose plugin this comes with, unless MAINLINE_AGENT or Codex names another
+FIXING = ("fixing", "fixed")  # the steps in which it fixes a security problem that was found
+MAKING = {"tidying": "refactoring", "tidied": "refactoring", "fixing": "security fix", "fixed": "security fix"}
+BUILDING = ("red", "migration", "passed", *TIDYING, *FIXING)  # the steps in which the main agent may change the code
+AGENT = "claude-code"  # whose plugin this comes with, unless MAINLINE_AGENT, Codex, Antigravity or Grok names another
 TESTERS_RUN = re.compile(r"^Mainline-Tester-Run: (\S+)\s*$", re.MULTILINE)
 # Git's hooks. While a story is worked, git runs the cycle's own copy of each,
 # which checks the commit's message and then runs the repo's own hook.
@@ -138,11 +157,11 @@ CLOSES = re.compile(r"(end|[\])}>]+)[\]\[)(}{>;,:\s]*\Z")
 BRINGS_IN = re.compile(r"(require(_relative)?|include|import|from\s+\S+\s+import|source|use|using|\.)\s")
 # A comment or a decorator, which belongs to the test it is straight above.
 ABOVE_A_TEST = re.compile(r"(#(?!!)|//|@)")
-THEIRS = re.compile(r"mainline-cycle['\"]?\s+(start|agree|drop|stop|wrong)\b")
+THEIRS = re.compile(r"mainline-cycle['\"]?\s+(start|agree|drop|stop|wrong|unfixed)\b")
 # The steps Codex runs outside its sandbox: those it asks the developer
 # about first, and the rest. Its hooks can't have it ask, but its rules can.
-CODEX_ASKS = ("start", "agree", "drop", "stop", "wrong")
-CODEX_RUNS = ("red", "green", "commit", "rebase", "update", "review", "suggest", "tidy")
+CODEX_ASKS = ("start", "agree", "drop", "stop", "wrong", "unfixed")
+CODEX_RUNS = ("red", "green", "commit", "rebase", "update", "review", "suggest", "tidy", "secure", "fix")
 # A step of the cycle's as Codex's rules see it: one plain command, whose
 # program isn't quoted. Codex applies no rule to anything else.
 PLAIN = re.compile(r"[^\s'\"]*mainline-cycle\s+\w+(\s[^;&|<>`$()]*)?")
@@ -596,6 +615,8 @@ def hook_in(checkout):
         check = ""
         if name == "commit-msg":
             check = (f'python3 "{cycle}" commit-check "$1" || exit 1\n')
+        if name == "pre-push":
+            check = (f'python3 "{cycle}" push-check < /dev/null || exit 1\n')
         hook = folder / name
         hook.write_text(f'#!/bin/sh\n# Written by mainline-cycle while a story is worked here.\n{check}'
                         f'own="{own / name}"\n[ -x "$own" ] || exit 0\nexec "$own" "$@"\n')
@@ -648,7 +669,7 @@ def commit_check(message_file):
 
 def agents_line():
     """The line each commit has, saying which coding agent did the work."""
-    detected = "codex" if in_codex() else "antigravity" if in_antigravity() else AGENT
+    detected = "codex" if in_codex() else "antigravity" if in_antigravity() else "grok" if in_grok() else AGENT
     agent = os.environ.get("MAINLINE_AGENT", detected)
     if not re.fullmatch(r"[a-z0-9-]+", agent):
         raise Stop("MAINLINE_AGENT names the coding agent in each commit, in small letters, digits and dashes, such as "
@@ -665,6 +686,12 @@ def in_antigravity():
     """Whether Antigravity runs the cycle: it marks each command with
     ANTIGRAVITY_AGENT or ANTIGRAVITY_CONVERSATION_ID."""
     return bool(os.environ.get("ANTIGRAVITY_AGENT") or os.environ.get("ANTIGRAVITY_CONVERSATION_ID"))
+
+
+def in_grok():
+    """Whether Grok runs the cycle: it marks each command with GROK_AGENT
+    or GROK_SESSION_ID."""
+    return bool(os.environ.get("GROK_AGENT") or os.environ.get("GROK_SESSION_ID"))
 
 
 def codex_rules():
@@ -802,8 +829,8 @@ def green(story, args):
     story.worked()
     if story.known["step"] == "conflict":
         raise Stop(asked(story))
-    if story.known["step"] in TIDYING:
-        return tidied(story)
+    if story.known["step"] in MAKING:
+        return made(story)
     if story.known["step"] not in BUILDING:
         raise Stop("No test is waiting to be built for. The tester goes first: mainline-cycle red.")
     if not story.known.get("failing"):
@@ -1187,16 +1214,18 @@ def commit_runs(story, message):
 
 def commit(story, args):
     story.ready()
-    if story.known["step"] not in ("passed", "tidied"):
+    if story.known["step"] not in ("passed", "tidied", "fixed"):
         raise Stop("Nothing has passed the linter and the suite since the last commit.")
-    tidied = story.known["step"] == "tidied"
+    was = story.known["step"]
     trailer = ["-m", story.known["trailer"]] if story.known["trailer"] else []
     commit_runs(story, args.message)
     story.checkout.git("commit", "-q", "-m", f"[{story.known['story']}] {args.message}", *trailer)
     story.remember_commit()
-    if tidied:
+    if was == "tidied":
         story.keep(suggested=with_made(story.known["suggested"], story.known["tidying"]))
     print(f"Committed {story.known['head']}.")
+    if was == "fixed":
+        settle(story, story.known["fixing"], "fixed")
 
 
 def rebase(story, args):
@@ -1342,31 +1371,137 @@ def starts_tidying(story, number):
           "Make this refactoring yourself. Change the code, never the tests.")
 
 
-def tidied(story):
-    """The main agent made the refactoring the developer picked: the linter
-    and the suite run on what it changed. One that either refuses can't be
-    committed, and a refactoring changes no test and no migration. One that
-    changed nothing isn't a refactoring yet."""
+def made(story):
+    """The main agent made the refactoring the developer picked, or fixed a
+    security problem: the linter and the suite run on what it changed. One
+    that either refuses can't be committed, and neither changes a tester's
+    test or a migration. One that changed nothing isn't made yet."""
+    what = MAKING[story.known["step"]]
+    making, passes = TIDYING if story.known["step"] in TIDYING else FIXING
+    again = "Put it right, then run mainline-cycle green again."
     stage_own_changes(story)
     if not story.checkout.between(story.known["base"], story.checkout.snapshot()):
-        story.keep(step="tidying")
-        raise Stop("Nothing has changed since the last commit, so there is no refactoring to check. Make it, then "
+        story.keep(step=making)
+        raise Stop(f"Nothing has changed since the last commit, so there is no {what} to check. Make it, then "
                    "run mainline-cycle green again. To give it up: mainline-cycle drop.")
     passed, said = story.lint()
-    story.keep(step="tidying")
+    story.keep(step=making)
     if not passed:
         show(said[-SHOWN:])
-        raise Stop("The linter refuses the refactoring, so it can't be committed. Put it right, then run "
-                   "mainline-cycle green again.")
+        raise Stop(f"The linter refuses the {what}, so it can't be committed. {again}")
     migrations = story.migrations()
     if migrations:
-        raise Stop("A refactoring changes no migration. Put these back as they were, then run mainline-cycle green "
+        raise Stop(f"A {what} changes no migration. Put these back as they were, then run mainline-cycle green "
                    "again:\n" + "\n".join(f"  {path}" for path in migrations))
     if not story.test(story.known["suite"], story.known["reports"])[0]:
-        raise Stop("The suite fails with the refactoring, so it can't be committed. Put it right, then run "
-                   "mainline-cycle green again.")
-    story.keep(step="tidied", trailer=agents_line())
-    print("The linter and the suite pass. Next: commit the refactoring, on its own.")
+        raise Stop(f"The suite fails with the {what}, so it can't be committed. {again}")
+    story.keep(step=passes, trailer=agents_line())
+    print(f"The linter and the suite pass. Next: commit the {what}, on its own.")
+
+
+def secure(story, args):
+    """The security specialist reads the whole story. What it finds joins
+    the problems fixed before, which are still to be recorded."""
+    whole_story(story, args.job, "security")
+    if unsettled(story):
+        raise Stop("\n".join(["Settle what it found before, then check again:", *listed(story)]))
+    answer, _ = story.specialist(args.job)
+    story.keep(problems=[*problems(story), *answer.get("heads_ups", [])])
+    if not unsettled(story):
+        print("The security specialist found nothing to settle.")
+        return what_to_record(story)
+    print("\n".join([*listed(story), HOW_TO_SETTLE]))
+
+
+HOW_TO_SETTLE = ("Settle each before the push: git refuses to push until then. Fix it: mainline-cycle fix NUMBER, then "
+                 "mainline-cycle green and commit. If you can't, or how to fix it is the developer's to decide, stop and "
+                 "ask them here, in the session. Only if they choose to ship it unfixed: mainline-cycle unfixed NUMBER. "
+                 "Mainline keeps what you tell it in the story's history, so when you call wait_for_person say only: A "
+                 "security problem needs your decision.")
+
+
+def problems(story):
+    """The security problems found in the story. One begun by an older cycle
+    has none."""
+    return story.known.get("problems") or []
+
+
+def unsettled(story):
+    """Each problem neither fixed nor shipped by the developer's choice, by
+    its number."""
+    return {number: each for number, each in enumerate(problems(story), 1) if not each.get("settled")}
+
+
+def listed(story):
+    def where(source):
+        return ":".join(str(source[part]) for part in ("path", "line") if source.get(part)) or source.get("name", "")
+
+    return [f"{number}. {each['heads_up']} {where(each.get('source') or {})}\n   {each['reason']}"
+            for number, each in unsettled(story).items()]
+
+
+def to_settle(story, number):
+    """The problem of that number, once nothing is left to commit."""
+    if story.known["step"] != "ready":
+        raise Stop("There is work not committed yet. Commit it first.")
+    if number not in unsettled(story):
+        raise Stop(f"{number} is not a security problem waiting to be settled.")
+    return unsettled(story)[number]
+
+
+def settle(story, number, how):
+    """Remembers how a problem was settled, and what is left to do."""
+    story.keep(problems=[{**each, "settled": how} if at == number else each
+                         for at, each in enumerate(problems(story), 1)])
+    if unsettled(story):
+        print("\n".join(["Still to settle before the push:", *listed(story)]))
+    else:
+        print("Every security problem found is settled, so the story can be pushed.")
+        what_to_record(story)
+
+
+def what_to_record(story):
+    """The problems fixed, as Mainline takes them. One shipped unfixed is
+    never among them."""
+    fixed = [each for each in problems(story) if each.get("settled") == "fixed"]
+    if fixed:
+        print("Once pushed, record these with record_heads_ups, by the specialist's name:")
+        for each in fixed:
+            kept = {part: each[part] for part in ("heads_up", "reason", "source", "scenario") if each.get(part)}
+            print(json.dumps({**kept, "fixed": True}))
+    if any(each.get("settled") == "unfixed" for each in problems(story)):
+        print("Tell Mainline nothing of a problem shipped unfixed: not in a heads-up, a note, a question or the "
+              "walkthrough's summary.")
+
+
+def fix(story, args):
+    """The main agent fixes a problem: from here it may change the code."""
+    story.ready()
+    problem = to_settle(story, args.number)
+    story.keep(step="fixing", fixing=args.number)
+    print(f"{problem['heads_up']}\n   {problem['reason']}\n"
+          "Fix this yourself, with a unit test that fails first. Never change the tester's tests.")
+
+
+def unfixed(story, args):
+    """The developer chose to ship a problem as it is."""
+    story.ready()
+    to_settle(story, args.number)
+    settle(story, args.number, "unfixed")
+
+
+def push_check():
+    """The cycle's pre-push hook. While a story is worked, refuses a push
+    until each security problem found in it is settled. Whether to push."""
+    try:
+        story = Story(Checkout())
+    except Stop:
+        return True
+    if story.known is None or not unsettled(story):
+        return True
+    print("\n".join(["mainline-cycle: these security problems aren't settled, so nothing was pushed:", *listed(story),
+                     HOW_TO_SETTLE]), file=sys.stderr)
+    return False
 
 
 def hook(asked, codex=False):
@@ -1412,6 +1547,8 @@ def edit(asked, path):
         return None
     if testers and story.known["step"] in TIDYING:
         return "deny", f"{name} is the tester's to change. A refactoring changes no test."
+    if testers and story.known["step"] in FIXING:
+        return "deny", f"{name} is the tester's to change. A security fix changes none of the tester's tests."
     if testers:
         return "deny", f"{name} is the tester's to change. Run mainline-cycle red."
     return "deny", f"{story.known['story']} is being worked. The coding agent may edit code only after a failing test."
@@ -1498,6 +1635,11 @@ def question(step, asked, command):
             text = shown(story, story.migrations())
         cut = "\n\nThere is more. Read the whole file before you agree." if len(text) > MOST_SHOWN else ""
         return f"Run this migration, with the suite?\n{text[:MOST_SHOWN]}{cut}"
+    if step == "unfixed":
+        number = re.search(r"\bunfixed\s+(\d+)", command)
+        problem = unsettled(story).get(int(number.group(1))) if story and story.known and number else None
+        return ("Ship this security problem unfixed? Mainline is told nothing about it."
+                + (f"\n\n{problem['heads_up']}\n{problem['reason']}" if problem else ""))
     if step == "wrong":
         which = re.search(r"\bwrong\s+(\w+)", command)
         return {"test": "Say the older acceptance test is out of date? Mainline is told, and the tester is given a "
@@ -1654,7 +1796,7 @@ def main():
     step = steps.add_parser("update", help="the tester brings an older test in line with the scenario")
     step.add_argument("job")
     step.set_defaults(do=update)
-    for name, do in (("review", review), ("suggest", suggest), ("tidy", tidy)):
+    for name, do in (("review", review), ("suggest", suggest), ("tidy", tidy), ("secure", secure)):
         step = steps.add_parser(name)
         if do is tidy:
             step.add_argument("job", nargs="?", help="a refactorer's job, for a team whose refactorer makes the "
@@ -1664,6 +1806,11 @@ def main():
             step.add_argument("job")
         step.set_defaults(do=do)
     steps.add_parser("hook").add_argument("agent", nargs="?", choices=["codex", "antigravity"])
+    for name, do in (("fix", fix), ("unfixed", unfixed)):
+        step = steps.add_parser(name)
+        step.add_argument("number", type=int, help="the security problem's number")
+        step.set_defaults(do=do)
+    steps.add_parser("push-check")
     steps.add_parser("commit-check").add_argument("message_file")
     step = steps.add_parser("wrong", help="the developer's answer to a conflict with an older acceptance test")
     step.add_argument("which", choices=("build", "scenario", "test", "gone"),
@@ -1681,6 +1828,8 @@ def main():
     if args.step == "hook":
         answer_hook(args.agent)
         return 0
+    if args.step == "push-check":
+        return 0 if push_check() else 1
     if args.step == "commit-check":
         return 0 if commit_check(args.message_file) else 1
     try:

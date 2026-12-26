@@ -156,7 +156,7 @@ class Shop:
         # machine, and Codex's settings are the shop's own.
         self.surroundings = {name: value for name, value in os.environ.items()
                              if name not in ("MAINLINE_AGENT", MACHINE_NAME)
-                             and not name.startswith(("CODEX_", "ANTIGRAVITY_"))}
+                             and not name.startswith(("CODEX_", "ANTIGRAVITY_", "GROK_"))}
         self.surroundings["CODEX_HOME"] = str(self.room / "codex")
 
     def close(self):

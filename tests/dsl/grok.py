@@ -65,6 +65,21 @@ class GrokDSL:
         machine, whatever it found, or the cycle was started on the story."""
         return self._grok_step("script_grok_ran_did_its_work")()
 
+    def commit_scenario_in_grok(self):
+        """Grok takes a scenario of the story it has started through
+        the installed plugin's cycle: the tester's test fails, Grok
+        builds the scenario, and the cycle itself commits it. Git and the
+        cycle are real. Grok runs the commands the installed skill
+        gives, as it gives them, and the step adds nothing of its own to say
+        which agent is at work. It fails if the cycle doesn't commit."""
+        self._grok_step("commit_scenario_in_grok")()
+
+    def grok_scenario_commit_trailers(self):
+        """The trailers git reads at the end of the message of the commit the
+        cycle made in commit_scenario_in_grok, each a whole line such
+        as 'Name: value', as a list."""
+        return self._grok_step("grok_scenario_commit_trailers")()
+
     def _grok_step(self, name):
         if not hasattr(self.driver, name):
             raise NotImplementedError(f"not built yet: driver.{name}")

@@ -27,3 +27,13 @@ class ADeveloperInstallsTheMainlinePluginInGrok(GrokDSL, Scenario):
         self.start_story_cycle_in_grok()
         self.assertTrue(self.grok_ran_the_plugins_own_script())
         self.assertTrue(self.script_grok_ran_did_its_work())
+
+    def test_cycle_commits_identify_grok_as_the_agent(self):
+        self.install_plugin_in_grok()
+        self.start_story_cycle_in_grok()
+
+        self.commit_scenario_in_grok()
+
+        agents = [trailer for trailer in self.grok_scenario_commit_trailers()
+                  if trailer.startswith("Mainline-Agent:")]
+        self.assertEqual(agents, ["Mainline-Agent: grok"])
