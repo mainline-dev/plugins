@@ -37,6 +37,34 @@ class AntigravityDSL:
         the stand-in itself and not of Antigravity, as a list."""
         return self._antigravity_step("tools_mainline_offers")()
 
+    def run_machine_check_in_antigravity(self):
+        """The developer asks Antigravity for the plugin's machine check.
+        Antigravity follows the installed skill for it, and runs the command
+        the skill gives, as the skill gives it. The plugin's scripts are not
+        on the PATH, and the step neither puts them there nor corrects the
+        command."""
+        self._antigravity_step("run_machine_check_in_antigravity")()
+
+    def start_story_cycle_in_antigravity(self):
+        """The developer has Antigravity start the cycle on a story, in a
+        made-up shop's repo which has no copy of the plugin. Antigravity
+        follows the installed skill for it, on the same terms as
+        run_machine_check_in_antigravity."""
+        self._antigravity_step("start_story_cycle_in_antigravity")()
+
+    def antigravity_ran_the_plugins_own_script(self):
+        """Whether the last thing asked of Antigravity had it run a script,
+        and every plugin script it ran was the one inside the directory where
+        Antigravity installed the plugin. False when it ran none, or ran one
+        from the PATH, this repo's checkout or anywhere else."""
+        return self._antigravity_step("antigravity_ran_the_plugins_own_script")()
+
+    def script_antigravity_ran_did_its_work(self):
+        """Whether the script Antigravity ran for the last thing asked of it
+        was found and did that work: the machine check reported on this
+        machine, whatever it found, or the cycle was started on the story."""
+        return self._antigravity_step("script_antigravity_ran_did_its_work")()
+
     def _antigravity_step(self, name):
         if not hasattr(self.driver, name):
             raise NotImplementedError(f"not built yet: driver.{name}")
