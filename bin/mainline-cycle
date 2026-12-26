@@ -1608,19 +1608,19 @@ def claude_or_codex_hook(asked, codex=False):
     return {"hookSpecificOutput": named} if named else None
 
 
-def answer_hook(codex=False, antigravity=False):
+def answer_hook(agent=None):
     """Says nothing when anything goes wrong. A step that finds a change no
     specialist made still stops the cycle."""
     try:
         asked = json.load(sys.stdin)
-        reply = antigravity_hook(asked) if antigravity else claude_or_codex_hook(asked, codex=codex)
+        reply = antigravity_hook(asked) if agent == "antigravity" else claude_or_codex_hook(asked, codex=agent == "codex")
     except Exception as error:  # noqa: BLE001
         print(f"mainline-cycle hook: {error}", file=sys.stderr)
         return
     if reply:
         print(json.dumps(reply))
     try:
-        write_down(antigravity_call(asked) if antigravity else asked)
+        write_down(antigravity_call(asked) if agent == "antigravity" else asked)
     except Exception as error:  # noqa: BLE001
         print(f"mainline-cycle hook: {error}", file=sys.stderr)
 
@@ -1679,7 +1679,7 @@ def main():
         steps.add_parser(name).set_defaults(do=do)
     args = parser.parse_args()
     if args.step == "hook":
-        answer_hook(codex=args.agent == "codex", antigravity=args.agent == "antigravity")
+        answer_hook(args.agent)
         return 0
     if args.step == "commit-check":
         return 0 if commit_check(args.message_file) else 1
