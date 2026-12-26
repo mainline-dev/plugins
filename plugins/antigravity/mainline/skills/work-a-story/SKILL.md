@@ -1,0 +1,70 @@
+---
+name: work-a-story
+description: Build one Mainline story by working through its acceptance scenarios one at a time, each with a failing test first and then the smallest change that passes it, then stopping for a walkthrough. Use when the person asks to work on, build, implement, start or pick up a Mainline story, or names a Mainline story ID such as ABC12345. Do not use for coding that is not tied to a Mainline story.
+---
+
+# Work a story
+
+If Mainline's `get_job` tool is available, use the `work-with-specialists` skill instead of this one, unless the person asks you to build the story yourself.
+
+You are building one story from the team's Mainline map. People on the team wrote and approved its acceptance scenarios. Your job is to make them pass in small, safe steps, then stop so a person can be walked through the change.
+
+The Mainline tools come from the Mainline MCP server: `list_maps`, `get_map`, `get_story`, `get_feature_file` and `get_import_format`, and on mainline.dev `read_docs`. They cannot change the map without permission, although reading a story marks it as agent-assisted. If they are not available, stop and tell the person to sign in to the server as the Mainline plugin README describes. Never guess what a story or scenario says.
+
+## 1. Choose one story
+
+- If the person gave a story ID, call `get_story` with it. `get_story` needs the story's full ID. If you only have the 8-character short ID shown on the story card, such as `ABC12345`, find the story in `get_map` (calling `list_maps` first) and use its full `id`.
+- If `get_story` says `coding_agent` is `waiting`, someone on the team handed the story to a coding agent: that is the person asking you to build it. Never ask them to assign themselves. Run `git remote get-url origin`, call `claim_next_story` with that remote exactly as git printed it and the story's full ID as `story_id`, then call `start_story` with the ID. Build it once the start succeeds. If either call is refused, pass on what Mainline says and stop.
+- If `get_story` says `coding_agent` is `claimed` and `claimed_by_you` is false, call `start_story` with the ID: it starts the story when you made the claim. If it is refused, pass on what Mainline says and stop.
+- If the person did not give an ID, call `get_map` and ask which story to work on. If you do not know which map, call `list_maps` first and ask.
+- Work on one story at a time. Do not start a second story until the first is ready for its walkthrough.
+
+## 2. Check the scenarios
+
+- If the story has no acceptance scenarios, stop and say so. Do not write them yourself.
+- The scenarios belong to the team. Use them exactly as written. Do not reword them, in tests or in conversation.
+- If a scenario looks wrong, contradicts another or cannot be tested, stop. Tell the person which scenario and why, and wait. People change scenarios in Mainline; you do not.
+
+## 3. One scenario at a time
+
+Take the scenarios one at a time, and finish each one before you start the next:
+
+1. Write an executable test for this scenario only. Use the project's existing test framework, layout and naming, and any feature files or step definitions already present. Make the test traceable to its scenario, for example by using the scenario's name as the test name. When `start_story` returned `tests` with the `play`, use the first kind in `cheapest_first` that fits the scenario, going by its `use_when`, and write no dearer test as well.
+2. Run it and confirm it fails for the expected reason: the behaviour is missing. A failure from a typo, a missing import or broken setup does not count. Fix the test until it fails for the right reason.
+3. Make the smallest change that passes it.
+4. Run the whole suite, not only the new test. If something else breaks, fix the code. When `start_story` returned a `suite`, that is how the repo runs it: show the person its `command` and run it only once they confirm it, then read how each test ended in the JUnit report it leaves at `report`. They confirm a command once for the story, and again if it changes. Without a `suite`, use the command in the repo's own instructions, or ask.
+5. Commit, as step 5 describes.
+
+Then move on to the next scenario. Tidy the code only while the suite is passing, and run it again afterwards.
+
+Writing the test is the tester's job in the story's cycle, and passing it is the builder's. You do both yourself, so record them the same way a specialist's runs are recorded, with `done_by` set to `agent`. Just before step 1, call `record_run_start` for the tester on this scenario, and once the test fails for the right reason, call `record_run` with the outcome `fails_as_it_should`. Just before step 3, call `record_run_start` for the builder on this scenario, and once the whole suite passes, call `record_run` with the outcome `green`. If those tools are not available, carry on without them.
+
+When something goes wrong, call `leave_note` with what kind of thing it was and why, then carry on. That means a test that failed for the wrong reason, a suite or pipeline your change broke, or a question the person had to answer. Use the same words for the same kind of thing. Leave a note each time it happens, even if it has happened before, so the team can see what keeps happening. Write about the work, and name no person. If the tool is not available, carry on without it.
+
+Once the story is started, whenever you stop to ask the person something, such as a scenario that contradicts another or can't be tested, an existing test that must change, or how the team pushes, first call `wait_for_person` with what you need to know and why you stopped, in two or three sentences with the question last. In Mainline the person answers only by picking, so whenever the question allows it, word it so one pick settles it and give the answers as `options`: Yes and No, or two to four short ones, each clear without the others. Leave `options` out only when you need the person's own words: Mainline then tells them to answer here. Ask the same question here too, as they can answer in either place. If they answer here, call `resume_work` before you carry on, so that Mainline stops showing the question. If they say they answered in Mainline, call `get_story`: what they picked is under `answer_to_you`, and the question is already cleared. If `wait_for_person` is not available, ask here alone, and if `resume_work` is not, carry on without it.
+
+## 4. Protect existing tests
+
+- Never weaken, skip, disable or delete an existing test to get a pass.
+- If an existing test must change, for example because the story deliberately changes behaviour it checks, name the test and say why before you change it.
+
+## 5. Commit and integrate
+
+- Commit when each scenario passes, and more often if it helps, as long as every commit leaves the whole suite passing.
+- Put the story's short ID in square brackets in every commit message, for example `[ABC12345] Show the delivery date on the order summary`.
+- Integrate the way the team does: follow the branching, rebasing and review conventions you can see in the repository and its contributing notes. If they are unclear, ask.
+- Push the way the team's play says. Mainline sends the team's play with the story, under `plays` in what `get_story` and `start_story` return. Follow its `instructions` for when to push and what to do when trunk goes red. Call `get_story` again just before each push and follow the play as it is then: a team can change a setting while you work. If the person tells you otherwise, do as they say. If the answer carries no play, do not push unless the person has told you to.
+- Once a scenario's commit is pushed, call `link_executable_specification` once for each test that executes a scenario, with the commit, the test's file, the line it starts on at that commit, and its kind: acceptance, browser, component, contract or unit. If a test that was there before the story executes the scenario, link that with `existing` set to true. A check made by hand is refused. Mainline refuses the walkthrough while any scenario has no test linked. If the tool is not available, carry on without it.
+- Do not deploy unless the person has told you to.
+
+## 6. Keep unfinished work hidden
+
+If the change is not ready for users, keep it hidden by the team's usual means, such as their existing feature flags. If you are not sure how the team does this, ask before adding anything new.
+
+## 7. Leave the record to people
+
+Never mark a scenario done or a story released. People do that in Mainline, and the server will not let you.
+
+## 8. Stop for the walkthrough
+
+When every scenario has a passing test and the whole suite passes, stop. Do not start another story. Run the `prepare-walkthrough` skill so a person can be walked through the change. It tells Mainline the story is ready for its walkthrough.

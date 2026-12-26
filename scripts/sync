@@ -1,9 +1,8 @@
 #!/bin/sh
-# Copies the shared folders, skills/ and assets/, into each plugin folder,
-# so each plugin is complete on its own. The Claude Code plugin also gets the
-# scripts in bin/. They go in its scripts/ folder, because claude.ai won't
-# install a plugin with a bin/ of its own. Edit the folders at the top of the
-# repository, never the copies under plugins/.
+# Copies the shared folders, skills/, assets/ and bin/, into each plugin folder,
+# so each plugin is complete on its own. Scripts go in each plugin's scripts/
+# folder, because claude.ai won't install a plugin with a bin/ of its own. Edit
+# the folders at the top of the repository, never the copies under plugins/.
 #
 #   scripts/sync          replace each plugin's copies
 #   scripts/sync --check  change nothing; exit 1 if any copy differs
@@ -16,7 +15,9 @@ cd "$(dirname "$0")/.."
 copies="skills:plugins/claude/mainline/skills assets:plugins/claude/mainline/assets
 bin:plugins/claude/mainline/scripts
 skills:plugins/codex/mainline/skills assets:plugins/codex/mainline/assets
-bin:plugins/codex/mainline/scripts"
+bin:plugins/codex/mainline/scripts
+skills:plugins/antigravity/mainline/skills assets:plugins/antigravity/mainline/assets
+bin:plugins/antigravity/mainline/scripts"
 
 case "${1:-}" in
   "")

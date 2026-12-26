@@ -1,6 +1,7 @@
 """How the steps in tests/dsl do their work. The tester can't read this
 folder, so what is here is the coding agent's to write."""
 
+from drivers.antigravity import AntigravityDriver
 from drivers.cycle import CycleDriver
 from drivers.plugins_repo import PluginsRepoDriver
 
@@ -9,7 +10,7 @@ class NotBuilt(AssertionError, AttributeError):
     """A test that meets this fails, and hasattr takes it for a no."""
 
 
-class Driver(CycleDriver, PluginsRepoDriver):
+class Driver(AntigravityDriver, CycleDriver, PluginsRepoDriver):
     def __init__(self):
         self.to_close = []
 

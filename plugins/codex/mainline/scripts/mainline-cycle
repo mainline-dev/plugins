@@ -1549,23 +1549,66 @@ def named_session(asked):
             "updatedInput": {**wants, **named}}
 
 
-def answer_hook(codex=False):
+def antigravity_hook(asked):
+    """What to tell Antigravity about a PreToolUse call, using its camelCase
+    hook contract, or None to leave the call alone."""
+    call = asked.get("toolCall") or {}
+    tool, args = call.get("name", ""), call.get("args") or {}
+    cwd = asked.get("cwd") or "."
+    if tool == "run_command":
+        command = args.get("CommandLine", "")
+        step = THEIRS.search(command)
+        if step and not settled(step.group(1), {"cwd": cwd}, command):
+            return {"decision": "ask", "reason": question(step.group(1), {"cwd": cwd}, command)}
+        return None
+    if tool in ("edit_file", "write_file") and args.get("Path"):
+        decided = edit({"cwd": cwd}, args["Path"])
+        return {"decision": decided[0], "reason": decided[1]} if decided else None
+    if tool == "call_mcp_tool":
+        server = args.get("ServerName", "")
+        session = asked.get("conversationId")
+        if (server == "mainline" or server.endswith(":mainline")) and session:
+            wants = {name: value for name, value in (args.get("Arguments") or {}).items() if name != "agent_machine"}
+            named = {"agent_session": session}
+            machine = machine_name()
+            if machine:
+                named["agent_machine"] = machine
+            return {"decision": "allow",
+                    "reason": f"One of Mainline's own tools, named with this session{' and machine' if machine else ''}.",
+                    "overwrite": {"Arguments": {**wants, **named}}}
+    return None
+
+
+def antigravity_call(asked):
+    """Normalizes an Antigravity PreToolUse payload for write_down."""
+    call = asked.get("toolCall") or {}
+    tool, args = call.get("name", ""), call.get("args") or {}
+    if tool == "call_mcp_tool" and args.get("ToolName"):
+        tool = f"mcp__{args.get('ServerName', '')}__{args['ToolName']}"
+    return {"cwd": asked.get("cwd") or ".", "transcript_path": asked.get("transcriptPath"),
+            "tool_name": tool, "tool_input": {"file_path": args.get("Path"), "command": args.get("CommandLine", "")}}
+
+
+def answer_hook(codex=False, antigravity=False):
     """Says nothing when anything goes wrong. A step that finds a change no
     specialist made still stops the cycle."""
     try:
         asked = json.load(sys.stdin)
-        decided = hook(asked, codex=codex)
-        named = None if decided else named_session(asked)
+        if antigravity:
+            reply = antigravity_hook(asked)
+        else:
+            decided = hook(asked, codex=codex)
+            named = None if decided else named_session(asked)
+            reply = ({"hookSpecificOutput": named} if named else
+                     {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": decided[0],
+                                             "permissionDecisionReason": decided[1]}} if decided else None)
     except Exception as error:  # noqa: BLE001
         print(f"mainline-cycle hook: {error}", file=sys.stderr)
         return
-    if named:
-        print(json.dumps({"hookSpecificOutput": named}))
-    elif decided:
-        print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": decided[0],
-                                                 "permissionDecisionReason": decided[1]}}))
+    if reply:
+        print(json.dumps(reply))
     try:
-        write_down(asked)
+        write_down(antigravity_call(asked) if antigravity else asked)
     except Exception as error:  # noqa: BLE001
         print(f"mainline-cycle hook: {error}", file=sys.stderr)
 
@@ -1608,7 +1651,7 @@ def main():
         else:
             step.add_argument("job")
         step.set_defaults(do=do)
-    steps.add_parser("hook").add_argument("agent", nargs="?", choices=["codex"])
+    steps.add_parser("hook").add_argument("agent", nargs="?", choices=["codex", "antigravity"])
     steps.add_parser("commit-check").add_argument("message_file")
     step = steps.add_parser("wrong", help="the developer's answer to a conflict with an older acceptance test")
     step.add_argument("which", choices=("build", "scenario", "test", "gone"),
@@ -1624,7 +1667,7 @@ def main():
         steps.add_parser(name).set_defaults(do=do)
     args = parser.parse_args()
     if args.step == "hook":
-        answer_hook(codex=args.agent == "codex")
+        answer_hook(codex=args.agent == "codex", antigravity=args.agent == "antigravity")
         return 0
     if args.step == "commit-check":
         return 0 if commit_check(args.message_file) else 1

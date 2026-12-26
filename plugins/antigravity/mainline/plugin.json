@@ -1,0 +1,12 @@
+{
+  "name": "mainline",
+  "version": "0.4.37",
+  "description": "Work from your team's Mainline stories: tests from the acceptance scenarios first, small steps, then a walkthrough.",
+  "author": {
+    "name": "Kipple Pty Ltd"
+  },
+  "homepage": "https://mainline.dev",
+  "repository": "https://github.com/mainline-dev/plugins",
+  "license": "MIT",
+  "logo": "assets/icon.png"
+}
