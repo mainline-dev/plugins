@@ -407,9 +407,13 @@ sys.exit(bad)
     def review(self, commits=None):
         return self._run("review", self._job("reviewer", "ABC12345", commits=commits or self.all_commits()))
 
-    def suggest(self, commits=None):
+    def suggest(self, commits=None, refactorings=None):
+        """The refactorer suggests, on a job that says what the team chose
+        for its refactorings: ask_me, make_them_all, or with None nothing, as
+        a job made before Mainline asked."""
+        told = {"refactorings": {"choice": refactorings, "ask_first": refactorings == "ask_me"}} if refactorings else {}
         return self._run("suggest", self._job("refactorer", "ABC12345", step="suggest",
-                                              commits=commits or self.all_commits()))
+                                              commits=commits or self.all_commits(), **told))
 
     def tidy(self, number, step="do"):
         return self._run("tidy", self._job("refactorer", "ABC12345", step=step), str(number))
