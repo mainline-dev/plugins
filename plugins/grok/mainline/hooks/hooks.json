@@ -7,7 +7,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "command -v python3 >/dev/null 2>&1 || exit 0; exec python3 \"${GROK_PLUGIN_ROOT}/scripts/mainline-cycle\" hook",
+            "command": "command -v python3 >/dev/null 2>&1 || exit 0; exec python3 \"${GROK_PLUGIN_ROOT}/scripts/mainline-cycle\" hook grok",
             "timeout": 10
           }
         ]

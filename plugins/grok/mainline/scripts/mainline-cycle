@@ -1749,6 +1749,38 @@ def antigravity_call(asked):
             "tool_name": tool, "tool_input": {"file_path": args.get("Path"), "command": args.get("CommandLine", "")}}
 
 
+GROK_SHELL = {"run_terminal_command", "Shell", "Bash"}
+GROK_EDITS = {"search_replace", "write", "hashline_edit", "StrReplace", "Write", "Edit", "Delete",
+              "EditNotebook"}
+
+
+def grok_call(asked):
+    """Normalizes a Grok PreToolUse payload to the names and keys the cycle
+    hook already reads: Grok's own tools, the Cursor preset's names, camelCase
+    or snake_case, and MCP tools named server__tool."""
+    wants = dict(asked.get("tool_input") or asked.get("toolInput") or {})
+    tool = asked.get("tool_name") or asked.get("toolName") or ""
+    if tool in GROK_SHELL:
+        name = "Bash"
+        wants.setdefault("command", "")
+    elif tool in GROK_EDITS:
+        name = "Edit"
+        path = (asked.get("resolvedPath") or asked.get("resolved_path") or wants.get("file_path")
+                or wants.get("path") or wants.get("notebook_path") or wants.get("target_notebook"))
+        if path:
+            wants["file_path"] = path
+    elif "__" in tool and not tool.startswith("mcp__"):
+        server, _, rest = tool.partition("__")
+        name = f"mcp__{server}__{rest}"
+    else:
+        name = tool
+    return {"cwd": asked.get("cwd") or ".",
+            "session_id": asked.get("session_id") or asked.get("sessionId"),
+            "transcript_path": asked.get("transcript_path") or asked.get("transcriptPath"),
+            "tool_name": name,
+            "tool_input": wants}
+
+
 def claude_or_codex_hook(asked, codex=False):
     """What to tell Claude Code or Codex about a PreToolUse call, as a whole
     hookSpecificOutput reply, or None to leave the call alone."""
@@ -1765,14 +1797,24 @@ def answer_hook(agent=None):
     specialist made still stops the cycle."""
     try:
         asked = json.load(sys.stdin)
-        reply = antigravity_hook(asked) if agent == "antigravity" else claude_or_codex_hook(asked, codex=agent == "codex")
+        if agent == "antigravity":
+            reply = antigravity_hook(asked)
+        elif agent == "grok":
+            reply = claude_or_codex_hook(grok_call(asked))
+        else:
+            reply = claude_or_codex_hook(asked, codex=agent == "codex")
     except Exception as error:  # noqa: BLE001
         print(f"mainline-cycle hook: {error}", file=sys.stderr)
         return
     if reply:
         print(json.dumps(reply))
     try:
-        write_down(antigravity_call(asked) if agent == "antigravity" else asked)
+        if agent == "antigravity":
+            write_down(antigravity_call(asked))
+        elif agent == "grok":
+            write_down(grok_call(asked))
+        else:
+            write_down(asked)
     except Exception as error:  # noqa: BLE001
         print(f"mainline-cycle hook: {error}", file=sys.stderr)
 
@@ -1815,7 +1857,7 @@ def main():
         else:
             step.add_argument("job")
         step.set_defaults(do=do)
-    steps.add_parser("hook").add_argument("agent", nargs="?", choices=["codex", "antigravity"])
+    steps.add_parser("hook").add_argument("agent", nargs="?", choices=["codex", "antigravity", "grok"])
     for name, do in (("fix", fix), ("unfixed", unfixed)):
         step = steps.add_parser(name)
         step.add_argument("number", type=int, help="the security problem's number")
