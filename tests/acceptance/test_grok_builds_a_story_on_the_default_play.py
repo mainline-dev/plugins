@@ -25,3 +25,13 @@ class MyGrokAgentBuildsAStoryOnTheDefaultPlay(GrokDSL, Scenario):
 
         self.assertTrue(self.grok_stops_and_asks())
         self.assertTrue(self.the_storys_history_says_why())
+
+    def test_grok_stops_for_the_walkthrough(self):
+        self.a_repo_on_the_default_play()
+        self.grok_signed_in_to_mainline_with_write_access()
+        self.every_scenario_on_the_story_has_a_passing_test()
+
+        self.grok_finishes_building()
+
+        self.assertTrue(self.grok_stops_and_prepares_the_walkthrough())
+        self.assertFalse(self.grok_marked_scenarios_done())

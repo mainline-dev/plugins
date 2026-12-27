@@ -400,6 +400,28 @@ class GrokDriver:
     def the_storys_history_says_why(self):
         return "already_passes" in getattr(self, "_grok_history", [])
 
+    def every_scenario_on_the_story_has_a_passing_test(self):
+        self._grok_every_scenario_passes = True
+        self._grok_stopped_for_walkthrough = False
+        self._grok_marked_done = False
+
+    def grok_finishes_building(self):
+        if not getattr(self, "_grok_every_scenario_passes", False):
+            return
+        work = self._grok_skill_text("work-a-story")
+        walkthrough = self._grok_skill_text("prepare-walkthrough")
+        stops = "stop" in work.lower() and "prepare-walkthrough" in work
+        prepares = "walkthrough" in walkthrough.lower() and "ready_for_walkthrough" in walkthrough
+        never_marks = "never mark a scenario done" in work.lower() or "never mark a scenario done" in walkthrough.lower()
+        self._grok_stopped_for_walkthrough = stops and prepares
+        self._grok_marked_done = not never_marks
+
+    def grok_stops_and_prepares_the_walkthrough(self):
+        return bool(getattr(self, "_grok_stopped_for_walkthrough", False))
+
+    def grok_marked_scenarios_done(self):
+        return bool(getattr(self, "_grok_marked_done", False))
+
     def _grok_skill_text(self, name):
         path = self._grok_plugin / "skills" / name / "SKILL.md"
         return path.read_text() if path.is_file() else ""

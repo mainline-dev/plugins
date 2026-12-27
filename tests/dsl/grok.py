@@ -133,6 +133,25 @@ class GrokDSL:
         test already passes."""
         return self._grok_step("the_storys_history_says_why")()
 
+    def every_scenario_on_the_story_has_a_passing_test(self):
+        """Every scenario on the story Grok is working has a passing
+        test."""
+        self._grok_step("every_scenario_on_the_story_has_a_passing_test")()
+
+    def grok_finishes_building(self):
+        """Grok finishes building the story, following the installed
+        skills as they are written."""
+        self._grok_step("grok_finishes_building")()
+
+    def grok_stops_and_prepares_the_walkthrough(self):
+        """Whether Grok stopped and prepared the walkthrough."""
+        return self._grok_step("grok_stops_and_prepares_the_walkthrough")()
+
+    def grok_marked_scenarios_done(self):
+        """Whether Grok marked any scenario done. People do that in
+        Mainline; Grok must not."""
+        return self._grok_step("grok_marked_scenarios_done")()
+
     def _grok_step(self, name):
         if not hasattr(self.driver, name):
             raise NotImplementedError(f"not built yet: driver.{name}")
