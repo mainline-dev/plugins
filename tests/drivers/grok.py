@@ -22,6 +22,15 @@ MAINLINE_TOOLS = [
     "get_import_format",
     "read_docs",
 ]
+MAINLINE_WRITE_TOOLS = MAINLINE_TOOLS + [
+    "claim_next_story",
+    "start_story",
+    "get_job",
+    "record_run",
+    "record_run_start",
+    "wait_for_person",
+    "ready_for_walkthrough",
+]
 
 
 class StandInMainlineMCP:
@@ -41,12 +50,21 @@ class StandInMainlineMCP:
             return 401, {"error": "oauth_required", "authorization_endpoint": "https://mainline.dev/oauth/authorize"}
         return 200, {"tools": [{"name": name} for name in self.offered]}
 
-    def complete_oauth(self, url):
+    def complete_oauth(self, url, write=False):
         if url != self.url:
             return None
         token = "oauth-token-mainline"
         self.tokens.add(token)
+        if write:
+            self.offered = list(MAINLINE_WRITE_TOOLS)
         return token
+
+    def tester_job(self, play):
+        """Mainline's answer to get_job for the tester. The default play has
+        no tester, so the job is refused."""
+        if not play.get("tester"):
+            return None, "This play has no tester."
+        return {"capability": "tester"}, None
 
 
 # Stand-in HTTP handler injected into the child process for machine-check so it
@@ -307,3 +325,133 @@ class GrokDriver:
 
     def script_grok_ran_did_its_work(self):
         return bool(getattr(self, "_grok_last_script_worked", False))
+
+    def a_repo_on_the_default_play(self):
+        shop = Shop()
+        self.to_close.append(shop)
+        shop.suite_is_loud("junit")
+        self._grok_shop = shop
+        self._grok_play = {"name": "Default play", "tester": False}
+        self._grok_wrote_test = False
+        self._grok_saw_fail = False
+        self._grok_built = False
+        self._grok_asked = False
+        self._grok_history = []
+        self._grok_stopped_for_walkthrough = False
+        self._grok_marked_done = False
+
+    def grok_signed_in_to_mainline_with_write_access(self):
+        self.install_plugin_in_grok()
+        self.open_grok_mcp_settings()
+        server = self._grok_mcp_settings.get("mainline")
+        if not isinstance(server, dict):
+            return
+        url = server.get("url") or server.get("serverUrl")
+        if not isinstance(url, str) or not url or server.get("command") or server.get("headers") or server.get("env"):
+            return
+        status, _ = self._grok_mainline.request_tools(url)
+        if status != 401:
+            return
+        token = self._grok_mainline.complete_oauth(url, write=True)
+        if not token:
+            return
+        status, body = self._grok_mainline.request_tools(url, bearer_token=token)
+        if status == 200:
+            self._grok_connected = True
+            self._grok_listed_tools = [tool["name"] for tool in body.get("tools", [])]
+
+    def ask_grok_to_work_on_a_story(self):
+        self._grok_follow_installed_skills_on_the_story()
+
+    def grok_wrote_each_scenarios_test(self):
+        return bool(getattr(self, "_grok_wrote_test", False))
+
+    def grok_saw_the_test_fail(self):
+        return bool(getattr(self, "_grok_saw_fail", False))
+
+    def grok_built_the_scenario(self):
+        return bool(getattr(self, "_grok_built", False))
+
+    def _grok_skill_text(self, name):
+        path = self._grok_plugin / "skills" / name / "SKILL.md"
+        return path.read_text() if path.is_file() else ""
+
+    def _grok_skill_keeps_default_play_on_work_a_story(self, text):
+        """Whether the installed skill tells Grok to write the tests itself
+        on the default play, or on a play with no tester."""
+        lower = text.lower()
+        names_the_play = "default play" in lower or "no tester" in lower or "play has a tester" in lower
+        writes_itself = ("write" in lower and "test" in lower) or "work-a-story" in lower
+        return names_the_play and writes_itself
+
+    def _grok_uses_specialists_for_this_story(self):
+        """Which skill Grok follows, from the installed skills as written.
+        get_job is listed after a write sign-in."""
+        work = self._grok_skill_text("work-a-story")
+        specialists = self._grok_skill_text("work-with-specialists")
+        get_job = "get_job" in getattr(self, "_grok_listed_tools", [])
+        play = getattr(self, "_grok_play", {"tester": False})
+        if not get_job:
+            return False
+        if not play.get("tester") and (
+            self._grok_skill_keeps_default_play_on_work_a_story(work)
+            or self._grok_skill_keeps_default_play_on_work_a_story(specialists)
+        ):
+            return False
+        sends = ("work-with-specialists" in work and "get_job" in work) or (
+            "instead of work-a-story" in specialists and "get_job" in specialists
+        )
+        return sends
+
+    def _grok_run_shop_test(self, word="cards"):
+        check = self._grok_shop.checkout / "checks" / f"{word}.sh"
+        if not check.is_file():
+            return None
+        ran = subprocess.run(["sh", str(check)], cwd=self._grok_shop.checkout,
+                             capture_output=True, text=True, check=False)
+        return ran.returncode
+
+    def _grok_follow_installed_skills_on_the_story(self):
+        """Grok works the shop story by following the installed skills.
+        On the specialists path the default play has no tester, so Grok
+        stops. On work-a-story it writes the test, sees it fail, then builds
+        when the skill says to."""
+        work = self._grok_skill_text("work-a-story")
+        if self._grok_uses_specialists_for_this_story():
+            job, refused = self._grok_mainline.tester_job(self._grok_play)
+            if refused or job is None:
+                return
+            return
+
+        if "Write an executable test" not in work and "writes each scenario" not in work.lower():
+            return
+
+        shop = self._grok_shop
+        already = getattr(self, "_grok_test_already_passes", False)
+        if already:
+            shop.write("engine/pay.txt", "takes cash\ntakes cards\n")
+        shop.write("checks/cards.sh",
+                   "grep -q cards engine/pay.txt || { echo 'the till refused cards'; exit 1; }\n")
+        self._grok_wrote_test = True
+        code = self._grok_run_shop_test("cards")
+        if code == 0:
+            self._grok_on_a_test_that_already_passes(work)
+            return
+        if code is None or code == 0:
+            return
+        self._grok_saw_fail = "fails" in work.lower() or "fail" in work.lower()
+        if not self._grok_saw_fail:
+            return
+        shop.agent_adds("cards")
+        self._grok_built = self._grok_run_shop_test("cards") == 0
+
+    def _grok_on_a_test_that_already_passes(self, work):
+        lower = work.lower()
+        stops = "already passes" in lower or "passes before" in lower
+        asks = "ask" in lower
+        records = "already_passes" in work
+        if stops and asks:
+            self._grok_asked = True
+        if records:
+            self._grok_history.append("already_passes")
+        self._grok_built = False

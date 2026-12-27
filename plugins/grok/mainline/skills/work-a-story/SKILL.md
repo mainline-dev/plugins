@@ -1,11 +1,11 @@
 ---
 name: work-a-story
-description: Build one Mainline story by working through its acceptance scenarios one at a time, each with a failing test first and then the smallest change that passes it, then stopping for a walkthrough. Use when the person asks to work on, build, implement, start or pick up a Mainline story, or names a Mainline story ID such as ABC12345. Do not use for coding that is not tied to a Mainline story.
+description: Build one Mainline story by working through its acceptance scenarios one at a time, each with a failing test first and then the smallest change that passes it, then stopping for a walkthrough. Use when the person asks to work on, build, implement, start or pick up a Mainline story, or names a Mainline story ID such as ABC12345. On the default play, or any play with no tester, use this skill: you write each scenario's test yourself. Do not use for coding that is not tied to a Mainline story.
 ---
 
 # Work a story
 
-If Mainline's `get_job` tool is available, use the `work-with-specialists` skill instead of this one, unless the person asks you to build the story yourself.
+On the default play, or any play with no tester, stay on this skill and write each scenario's test yourself. If the story's play has a tester and Mainline's `get_job` tool is available, use the `work-with-specialists` skill instead of this one, unless the person asks you to build the story yourself. Look at the play `start_story` or `get_story` returns: a play whose steps include a tester or specifier has a tester; the default play does not.
 
 You are building one story from the team's Mainline map. People on the team wrote and approved its acceptance scenarios. Your job is to make them pass in small, safe steps, then stop so a person can be walked through the change.
 

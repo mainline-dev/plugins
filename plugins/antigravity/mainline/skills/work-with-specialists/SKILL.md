@@ -1,9 +1,11 @@
 ---
 name: work-with-specialists
-description: Work one Mainline story through its specialists in Claude Code, Codex, Antigravity or Grok, one scenario at a time, where a tester, a reviewer, a security specialist and a refactorer each run in a container on a job Mainline makes. Use instead of work-a-story when Mainline's get_job tool is available and the team has set up this repo for coding agents, or when the person asks for the specialists. Do not use when get_job is not available.
+description: Work one Mainline story through its specialists in Claude Code, Codex, Antigravity or Grok, one scenario at a time, where a tester, a reviewer, a security specialist and a refactorer each run in a container on a job Mainline makes. Use instead of work-a-story when the story's play has a tester and Mainline's get_job tool is available and the team has set up this repo for coding agents, or when the person asks for the specialists. Do not use when get_job is not available. Do not use on the default play, or any play with no tester: use work-a-story, which writes each scenario's test itself.
 ---
 
 # Work a story with specialists
+
+On the default play, or any play with no tester, do not use this skill: use `work-a-story`, and write each scenario's test yourself.
 
 You coordinate, and you build. The tester writes each acceptance test first, without seeing the code. Once that test has been seen to fail, you write the code and its unit tests yourself. A script, `mainline-cycle`, holds the rules: it sees each test fail before anything is built, runs the linter and the suite, and makes each commit. While a story is being worked you can't edit the checkout until the tester's test fails, and you can never edit the acceptance tests. If the script stops, do what it says. Never work round it.
 

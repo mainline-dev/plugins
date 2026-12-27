@@ -80,6 +80,38 @@ class GrokDSL:
         as 'Name: value', as a list."""
         return self._grok_step("grok_scenario_commit_trailers")()
 
+    def a_repo_on_the_default_play(self):
+        """A made-up shop's repo, on Mainline's default play: the coding
+        agent writes each scenario's test and builds, with no tester."""
+        self._grok_step("a_repo_on_the_default_play")()
+
+    def grok_signed_in_to_mainline_with_write_access(self):
+        """The developer installs this repo's Mainline plugin in Grok and
+        signs in to Mainline with OAuth and write access. Grok has
+        Mainline's tools, including get_job."""
+        self._grok_step("grok_signed_in_to_mainline_with_write_access")()
+
+    def ask_grok_to_work_on_a_story(self):
+        """The developer asks Grok to work on a story in that repo.
+        Grok follows the installed skills, as they are written, and
+        the step adds nothing of its own."""
+        self._grok_step("ask_grok_to_work_on_a_story")()
+
+    def grok_wrote_each_scenarios_test(self):
+        """Whether Grok wrote the scenario's test itself, rather than
+        waiting for a tester."""
+        return self._grok_step("grok_wrote_each_scenarios_test")()
+
+    def grok_saw_the_test_fail(self):
+        """Whether Grok ran the test it wrote and saw it fail before
+        any code for the scenario was written."""
+        return self._grok_step("grok_saw_the_test_fail")()
+
+    def grok_built_the_scenario(self):
+        """Whether Grok then built the scenario, so the test it wrote
+        passes."""
+        return self._grok_step("grok_built_the_scenario")()
+
     def _grok_step(self, name):
         if not hasattr(self.driver, name):
             raise NotImplementedError(f"not built yet: driver.{name}")
