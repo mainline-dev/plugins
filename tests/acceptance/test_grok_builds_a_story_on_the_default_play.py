@@ -35,3 +35,10 @@ class MyGrokAgentBuildsAStoryOnTheDefaultPlay(GrokDSL, Scenario):
 
         self.assertTrue(self.grok_stops_and_prepares_the_walkthrough())
         self.assertFalse(self.grok_marked_scenarios_done())
+
+    def test_i_check_my_machine_from_grok(self):
+        self.grok_with_the_mainline_plugin_installed()
+
+        self.ask_grok_to_check_this_machine_for_mainline()
+
+        self.assertTrue(self.the_results_show_under_your_machine())

@@ -152,6 +152,22 @@ class GrokDSL:
         Mainline; Grok must not."""
         return self._grok_step("grok_marked_scenarios_done")()
 
+    def grok_with_the_mainline_plugin_installed(self):
+        """Grok with this repo's Mainline plugin installed, and nothing
+        else set up."""
+        self._grok_step("grok_with_the_mainline_plugin_installed")()
+
+    def ask_grok_to_check_this_machine_for_mainline(self):
+        """The developer asks Grok to check this machine for Mainline.
+        Grok follows the installed skill for it, as the skill is
+        written."""
+        self._grok_step("ask_grok_to_check_this_machine_for_mainline")()
+
+    def the_results_show_under_your_machine(self):
+        """Whether the check's results reached Mainline, so setup's
+        Your machine step can show them."""
+        return self._grok_step("the_results_show_under_your_machine")()
+
     def _grok_step(self, name):
         if not hasattr(self.driver, name):
             raise NotImplementedError(f"not built yet: driver.{name}")

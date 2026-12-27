@@ -422,6 +422,23 @@ class GrokDriver:
     def grok_marked_scenarios_done(self):
         return bool(getattr(self, "_grok_marked_done", False))
 
+    def grok_with_the_mainline_plugin_installed(self):
+        self.install_plugin_in_grok()
+
+    def ask_grok_to_check_this_machine_for_mainline(self):
+        skill = self._grok_skill_text("check-machine")
+        self._grok_machine_results_sent = False
+        if "Your machine" not in skill or "get_machine_check" not in skill:
+            return
+        self.run_machine_check_in_grok()
+        self._grok_machine_results_sent = (
+            self.grok_ran_the_plugins_own_script()
+            and self.script_grok_ran_did_its_work()
+        )
+
+    def the_results_show_under_your_machine(self):
+        return bool(getattr(self, "_grok_machine_results_sent", False))
+
     def _grok_skill_text(self, name):
         path = self._grok_plugin / "skills" / name / "SKILL.md"
         return path.read_text() if path.is_file() else ""
