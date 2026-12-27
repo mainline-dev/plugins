@@ -372,6 +372,34 @@ class GrokDriver:
     def grok_built_the_scenario(self):
         return bool(getattr(self, "_grok_built", False))
 
+    def grok_has_written_the_test_for_a_scenario_on_the_default_play(self):
+        self._grok_test_already_passes = True
+        shop = self._grok_shop
+        shop.write("engine/pay.txt", "takes cash\ntakes cards\n")
+        work = self._grok_skill_text("work-a-story")
+        if self._grok_uses_specialists_for_this_story():
+            return
+        if "Write an executable test" not in work and "writes each scenario" not in work.lower():
+            return
+        shop.write("checks/cards.sh",
+                   "grep -q cards engine/pay.txt || { echo 'the till refused cards'; exit 1; }\n")
+        self._grok_wrote_test = True
+
+    def the_test_passes_before_any_code_is_written(self):
+        if not self._grok_wrote_test:
+            return
+        code = self._grok_run_shop_test("cards")
+        if code != 0:
+            return
+        work = self._grok_skill_text("work-a-story")
+        self._grok_on_a_test_that_already_passes(work)
+
+    def grok_stops_and_asks(self):
+        return bool(getattr(self, "_grok_asked", False))
+
+    def the_storys_history_says_why(self):
+        return "already_passes" in getattr(self, "_grok_history", [])
+
     def _grok_skill_text(self, name):
         path = self._grok_plugin / "skills" / name / "SKILL.md"
         return path.read_text() if path.is_file() else ""

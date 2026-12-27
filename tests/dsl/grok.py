@@ -112,6 +112,27 @@ class GrokDSL:
         passes."""
         return self._grok_step("grok_built_the_scenario")()
 
+    def grok_has_written_the_test_for_a_scenario_on_the_default_play(self):
+        """Grok, following the installed skills, writes the test for a
+        scenario on the default play. The shop already has the behaviour,
+        so that test will pass before any code is written."""
+        self._grok_step("grok_has_written_the_test_for_a_scenario_on_the_default_play")()
+
+    def the_test_passes_before_any_code_is_written(self):
+        """Grok runs the test it wrote, and the test passes before any
+        code for the scenario is written."""
+        self._grok_step("the_test_passes_before_any_code_is_written")()
+
+    def grok_stops_and_asks(self):
+        """Whether Grok stopped and asked the developer, rather than
+        building on a test that already passed."""
+        return self._grok_step("grok_stops_and_asks")()
+
+    def the_storys_history_says_why(self):
+        """Whether the story's history records why Grok stopped: the
+        test already passes."""
+        return self._grok_step("the_storys_history_says_why")()
+
     def _grok_step(self, name):
         if not hasattr(self.driver, name):
             raise NotImplementedError(f"not built yet: driver.{name}")

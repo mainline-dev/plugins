@@ -30,7 +30,7 @@ The Mainline tools come from the Mainline MCP server: `list_maps`, `get_map`, `g
 Take the scenarios one at a time, and finish each one before you start the next:
 
 1. Write an executable test for this scenario only. Use the project's existing test framework, layout and naming, and any feature files or step definitions already present. Make the test traceable to its scenario, for example by using the scenario's name as the test name. When `start_story` returned `tests` with the `play`, use the first kind in `cheapest_first` that fits the scenario, going by its `use_when`, and write no dearer test as well.
-2. Run it and confirm it fails for the expected reason: the behaviour is missing. A failure from a typo, a missing import or broken setup does not count. Fix the test until it fails for the right reason.
+2. Run it and confirm it fails for the expected reason: the behaviour is missing. A failure from a typo, a missing import or broken setup does not count. Fix the test until it fails for the right reason. If the test already passes before any code is written, do not build. Record the tester run as `already_passes`, so the story's history says why, then stop and ask the person. Wait for their answer before going on.
 3. Make the smallest change that passes it.
 4. Run the whole suite, not only the new test. If something else breaks, fix the code. When `start_story` returned a `suite`, that is how the repo runs it: show the person its `command` and run it only once they confirm it, then read how each test ended in the JUnit report it leaves at `report`. They confirm a command once for the story, and again if it changes. Without a `suite`, use the command in the repo's own instructions, or ask.
 5. Commit, as step 5 describes.
