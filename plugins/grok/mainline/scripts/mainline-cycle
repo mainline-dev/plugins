@@ -667,10 +667,20 @@ def commit_check(message_file):
     return True
 
 
+def detected_agent():
+    """Which coding agent is running, from the marks each one leaves."""
+    if in_codex():
+        return "codex"
+    if in_antigravity():
+        return "antigravity"
+    if in_grok():
+        return "grok"
+    return AGENT
+
+
 def agents_line():
     """The line each commit has, saying which coding agent did the work."""
-    detected = "codex" if in_codex() else "antigravity" if in_antigravity() else "grok" if in_grok() else AGENT
-    agent = os.environ.get("MAINLINE_AGENT", detected)
+    agent = os.environ.get("MAINLINE_AGENT", detected_agent())
     if not re.fullmatch(r"[a-z0-9-]+", agent):
         raise Stop("MAINLINE_AGENT names the coding agent in each commit, in small letters, digits and dashes, such as "
                    "codex.")
