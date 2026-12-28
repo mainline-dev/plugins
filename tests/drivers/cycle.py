@@ -207,3 +207,28 @@ class CycleDriver:
 
     def last_commit_trailers(self):
         return [line for line in self.shop.git("log", "-1", "--format=%(trailers:only,unfold)").splitlines() if line]
+
+    def steps_that_stop_for_a_yes(self, app, marked):
+        shop, codex, stopped = Shop(), app == "Codex", []
+        self.to_close.append(shop)
+        shop.suite_is_loud("junit")
+        if codex:
+            # Codex's first start only gives it its rules.
+            shop.in_codex()
+            shop.start()
+        reports = str(shop.room / "reports" / "*.xml")
+        job = shop.job_naming_the_suite("./suite", reports, confirm_first="suite" in marked)
+        asked, start = shop.app_asks_before(
+            f"{shop.cycle()} start {job} --suite ./suite --reports '{reports}' --migrations migrate", codex)
+        stopped += ["suite"] if asked else []
+        assert shop.runs_the_command(start) == 0, shop.output
+        shop.scenario_is_red("cards")
+        shop.write("migrate/001_cards.sql", "create table cards\n")
+        shop.agent_adds("cards")
+        shop.mainline_will_answer(200, step="migration", work="wait" if "migration" in marked else "go_on")
+        if shop.built() != 0:
+            assert shop.app_asks_before(f"{shop.cycle()} agree", codex)[0], "nobody is asked"
+            stopped.append("migration")
+            shop.agree()
+        assert shop.commit() == 0, shop.output
+        return stopped

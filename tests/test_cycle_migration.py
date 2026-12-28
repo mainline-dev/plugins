@@ -84,5 +84,58 @@ class ISeeAMigrationBeforeItRuns(unittest.TestCase):
         self.assertEqual(self.shop.suite_runs(), self.before)
 
 
+
+class ATeamsMigrationsGoOnWithoutAYes(unittest.TestCase):
+    """Whether a migration waits is the team's to choose, in Mainline, and the
+    cycle asks Mainline as it reaches one."""
+
+    def setUp(self):
+        self.shop = Shop()
+        self.addCleanup(self.shop.close)
+        self.shop.suite_is_loud("junit")
+        self.shop.start(reports=True, migrations=["migrate"])
+
+    def build_needs_a_migration(self):
+        self.shop.scenario_is_red("cards")
+        self.shop.write(MIGRATION, "create table cards\n")
+        self.shop.agent_adds("cards")
+
+    def test_it_runs_unasked_and_is_still_shown_when_mainline_says_to_go_on(self):
+        self.build_needs_a_migration()
+        self.shop.mainline_will_answer(200, step="migration", work="go_on")
+
+        self.assertEqual(self.shop.built(), 0, self.shop.output)
+        self.assertTrue(self.shop.said("create table cards"))
+        self.assertEqual(self.shop.commit(), 0, self.shop.output)
+
+    def test_mainline_is_asked_with_the_jobs_pass_kept_off_the_command_line(self):
+        self.build_needs_a_migration()
+        self.shop.mainline_will_answer(200, step="migration", work="go_on")
+        self.shop.built()
+
+        sent = self.shop.sent_to_mainline()
+        self.assertEqual(sent["url"], "https://mainline.dev/api/steps-that-wait")
+        self.assertEqual(sent["body"], {"step": "migration"})
+        self.assertIn("Bearer pass-for-one-run", sent["headers"])
+        self.assertFalse(sent["pass_on_command_line"])
+
+    def test_it_waits_unless_mainline_plainly_says_to_go_on(self):
+        self.build_needs_a_migration()
+        for status, said in ((200, {"work": "wait"}), (401, {"work": "go_on"}), (200, {})):
+            with self.subTest(status=status, said=said):
+                self.shop.mainline_will_answer(status, **said)
+                self.assertNotEqual(self.shop.built(), 0)
+        self.shop.mainline_is_not_there()
+        self.assertNotEqual(self.shop.built(), 0)
+
+    def test_an_address_that_isnt_mainlines_is_never_asked(self):
+        self.shop.job_records_elsewhere()
+        self.build_needs_a_migration()
+        self.shop.mainline_will_answer(200, step="migration", work="go_on")
+
+        self.assertNotEqual(self.shop.built(), 0)
+        self.assertFalse(self.shop.sent_to_mainline()["sent"])
+
+
 if __name__ == "__main__":
     unittest.main()

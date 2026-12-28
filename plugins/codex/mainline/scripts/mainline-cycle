@@ -161,7 +161,7 @@ THEIRS = re.compile(r"mainline-cycle['\"]?\s+(start|agree|drop|stop|wrong|unfixe
 # The steps Codex runs outside its sandbox: those it asks the developer
 # about first, and the rest. Its hooks can't have it ask, but its rules can.
 CODEX_ASKS = ("start", "agree", "drop", "stop", "wrong", "unfixed")
-CODEX_RUNS = ("red", "green", "commit", "rebase", "update", "review", "suggest", "tidy", "secure", "fix")
+CODEX_RUNS = ("unasked", "red", "green", "commit", "rebase", "update", "review", "suggest", "tidy", "secure", "fix")
 # A step of the cycle's as Codex's rules see it: one plain command, whose
 # program isn't quoted. Codex applies no rule to anything else.
 PLAIN = re.compile(r"[^\s'\"]*mainline-cycle\s+\w+(\s[^;&|<>`$()]*)?")
@@ -755,6 +755,7 @@ def start(story, args):
     hook_in(story.checkout)
     story.committed()
     (story.checkout.kept / "watched").write_text(name)
+    tell_of_the_yes(job, args.suite)
     print(f"{name} is being worked. Next: the tester, on the first scenario.")
 
 
@@ -853,7 +854,10 @@ def green(story, args):
         story.keep()
         raise Stop("The linter refuses that. Put it right, then run mainline-cycle green again.")
     migrations = story.migrations()
-    if migrations:
+    if migrations and migration_goes_on(story):
+        print(f"{shown(story, migrations)}\nThe team has a migration run without asking the developer first.")
+        story.keep(agreed={**story.known["agreed"], **migrations})
+    elif migrations:
         story.keep(step="migration")
         print(shown(story, migrations))
         raise Stop("There is a migration, and nothing has run it yet. Show it to the developer. If they agree: "
@@ -937,21 +941,14 @@ def wrong(story, args):
     print("The older test and the scenario are both right. Change the code, then run mainline-cycle green.")
 
 
-def tell_mainline(story, what, does, tests=None, files=None, taken=None):
-    """Tells Mainline the developer's answer to the conflict, naming the
-    tests, with the pass from the tester's job, and stops unless Mainline
-    says to go on to what the answer does. Told what taking tests out left in
-    their files, it must name each of them too. Where Mainline answers the
-    same work whether it took the answer or not, what it said must be one of
-    taken. The pass goes to curl in a file, never on a command line, and only
-    to Mainline's own address."""
-    record = story.known.get("record") or {}
+def post_to_mainline(record, what, tells):
+    """What Mainline answered to this, sent with the pass from a job: the
+    status, or None when there was no answer, and what it said. The pass goes
+    to curl in a file, never on a command line. Nothing is sent, and the
+    answer is None, unless the job names Mainline's own address."""
     runs = record.get("url")
     if runs not in MAINLINE_RUNS or not isinstance(record.get("token"), str):
-        raise Stop("The tester's job has no pass for Mainline, so Mainline wasn't told and nothing changed. "
-                   "Tell the developer.")
-    tests = tests or [f"{path}: {own}" for _, path, own in story.known["broken"]]
-    tells = {"tests": tests, **({"files": files} if files else {})}
+        return None
     with tempfile.TemporaryDirectory() as room:
         room = pathlib.Path(room)
         (room / "pass").write_text(f"Authorization: Bearer {record['token']}\n")
@@ -964,12 +961,45 @@ def tell_mainline(story, what, does, tests=None, files=None, taken=None):
             said = json.loads((room / "answer").read_text())
         except (OSError, ValueError):
             said = {}
-    said = said if isinstance(said, dict) else {}
-    if (ran.returncode != 0 or said.get("work") != does or (files and said.get("without") != tests)
-            or (taken and said.get("said") not in taken)):
-        answered = ran.stdout.strip() if ran.returncode == 0 else "no answer"
-        raise Stop(f"Mainline didn't take it ({answered}: {said.get('said', '')}), so nothing changed. "
+    return ran.stdout.strip() if ran.returncode == 0 else None, said if isinstance(said, dict) else {}
+
+
+def tell_mainline(story, what, does, tests=None, files=None, taken=None):
+    """Tells Mainline the developer's answer to the conflict, naming the
+    tests, with the pass from the tester's job, and stops unless Mainline
+    says to go on to what the answer does. Told what taking tests out left in
+    their files, it must name each of them too. Where Mainline answers the
+    same work whether it took the answer or not, what it said must be one of
+    taken."""
+    tests = tests or [f"{path}: {own}" for _, path, own in story.known["broken"]]
+    answer = post_to_mainline(story.known.get("record") or {}, what, {"tests": tests, **({"files": files} if files else {})})
+    if not answer:
+        raise Stop("The tester's job has no pass for Mainline, so Mainline wasn't told and nothing changed. "
                    "Tell the developer.")
+    status, said = answer
+    if (status is None or said.get("work") != does or (files and said.get("without") != tests)
+            or (taken and said.get("said") not in taken)):
+        raise Stop(f"Mainline didn't take it ({status or 'no answer'}: {said.get('said', '')}), so nothing changed. "
+                   "Tell the developer.")
+
+
+def migration_goes_on(story):
+    """Whether the team has a migration run without the developer's yes, as
+    Mainline says now. It waits unless Mainline plainly says to go on."""
+    status, said = post_to_mainline(story.known.get("record") or {}, "steps-that-wait", {"step": "migration"}) or (None, {})
+    return status == "200" and said.get("work") == "go_on"
+
+
+def tell_of_the_yes(job, command):
+    """Tells Mainline the developer said yes to the repo's suite command as
+    the story started, so no later story asks about the same one. Nothing is
+    told where they weren't asked, or another command runs."""
+    named = job.get("suite") or {}
+    if not named.get("confirm_first") or named.get("command") != command:
+        return
+    status, _ = post_to_mainline(job.get("record") or {}, "suite-agreements", {"command": command}) or (None, {})
+    if status != "201":
+        print("Mainline couldn't be told of the yes to the suite command, so the developer may be asked again on the next story.")
 
 
 def passing_tests(story):
@@ -1525,6 +1555,10 @@ def hook(asked, codex=False):
             return "deny", ("Codex asks the developer before this step only when it is run as a plain command: the "
                             "script's full path, not quoted, then the step and its arguments, with nothing before or "
                             "after.")
+        if step and codex and settled(step.group(1), asked, wants["command"]):
+            at = step.start(1)
+            return "deny", ("This needs no answer from the developer, but Codex's rules ask before it. Run it this way "
+                            f"instead, and Codex won't ask:\n{wants['command'][:at]}unasked {wants['command'][at:]}")
         if not step or codex or settled(step.group(1), asked, wants["command"]):
             return None
         return "ask", question(step.group(1), asked, wants["command"])
@@ -1601,8 +1635,8 @@ def story_around(folder):
 
 def settled(step, asked, command):
     """Whether a step of the developer's needs no answer from them: a start
-    with the suite and reports Mainline names for the repo, or a stop once
-    every commit of the story is pushed."""
+    with the suite and reports Mainline names for the repo, unless Mainline
+    has it wait, or a stop once every commit of the story is pushed."""
     if step == "start":
         return starts_as_mainline_says(asked.get("cwd", "."), command)
     if step != "stop":
@@ -1615,9 +1649,17 @@ def settled(step, asked, command):
         git("rev-list", "--count", "HEAD", "--not", "--remotes").strip() == "0"
 
 
+def needs_no_answer(step, words):
+    """Stops a step run as unasked unless it needs no answer from the
+    developer. The app doesn't ask before one, so the cycle checks here."""
+    if not settled(step, {"cwd": os.getcwd()}, shlex.join(["mainline-cycle", step, *words])):
+        raise Stop(f"The developer is to be asked before this. Run it without unasked: mainline-cycle {step}.")
+
+
 def starts_as_mainline_says(cwd, command):
     """Whether a start runs the suite, and reads the reports, that its job
-    from Mainline names, and nothing else in their place."""
+    from Mainline names, and nothing else in their place, and the job doesn't
+    say the developer is to be asked first."""
     try:
         words = shlex.split(command[THEIRS.search(command).end():])
     except ValueError:
@@ -1631,7 +1673,7 @@ def starts_as_mainline_says(cwd, command):
         named = json.loads(pathlib.Path(cwd, given["job"]).read_text()).get("suite") or {}
     except (OSError, TypeError, ValueError, AttributeError):
         return False
-    return bool(named.get("command")) and given.get("--suite") == named["command"] and \
+    return bool(named.get("command")) and not named.get("confirm_first") and given.get("--suite") == named["command"] and \
         given.get("--reports") == named.get("report")
 
 
@@ -1690,6 +1732,22 @@ def machine_name():
     return named if named.lower() != "off" and plain_name(named) else None
 
 
+def passes_on_a_yes(tool, wants):
+    """What to ask the developer before their agent passes on their yes with
+    one of Mainline's tools, by its bare name, or None for any other tool."""
+    if tool == "agree_suite_command":
+        return ("Say yes to this command, which runs the repo's suite on your machine? Mainline keeps your yes, and your "
+                f"agents aren't asked about it again until it changes.\n\n{wants.get('command', '')}")
+    if tool == "settle_passing_test":
+        scenario = wants.get("scenario", "")
+        return {"keep": f"Keep the test for \"{scenario}\", which passes already, because the behaviour is there? Mainline "
+                        "keeps this as your answer.",
+                "needs_more_work": f"Say \"{scenario}\" needs more work, though its test passes already? Mainline keeps "
+                                   "this as your answer."}.get(
+                    wants.get("answer"), f"Pass this answer about \"{scenario}\" on to Mainline?\n\n{wants.get('answer', '')}")
+    return None
+
+
 def with_session_and_machine(arguments, session):
     """Tool arguments with any agent-given machine name removed, this session
     named, and this machine named when turned on, alongside the hook's reason."""
@@ -1702,17 +1760,25 @@ def with_session_and_machine(arguments, session):
     return {**wants, **named}, reason
 
 
-def named_session(asked):
+def named_session(asked, codex=False):
     """A call to one of Mainline's own tools from a Claude Code or Codex
     session, with the session named in it, so Mainline shows each session as
     its own agent, and the machine too when its person turned that on. A
     machine the agent names itself is taken out: only its person can name one.
-    Each sends a changed call only once the hook approves it."""
-    if not MAINLINES_TOOL.fullmatch(asked.get("tool_name", "")) or not asked.get("session_id"):
+    Each sends a changed call only once the hook approves it, so a call that
+    passes on the developer's yes is asked about. Codex can't be told to ask,
+    and asks by itself before such a tool, so there it is left as it is."""
+    tool = asked.get("tool_name", "")
+    if not MAINLINES_TOOL.fullmatch(tool):
         return None
+    asks = passes_on_a_yes(tool.rpartition("__")[2], asked.get("tool_input") or {})
+    if asks and codex:
+        return None
+    if not asked.get("session_id"):
+        return {"hookEventName": "PreToolUse", "permissionDecision": "ask", "permissionDecisionReason": asks} if asks else None
     updated, reason = with_session_and_machine(asked.get("tool_input"), asked["session_id"])
-    return {"hookEventName": "PreToolUse", "permissionDecision": "allow",
-            "permissionDecisionReason": reason, "updatedInput": updated}
+    return {"hookEventName": "PreToolUse", "permissionDecision": "ask" if asks else "allow",
+            "permissionDecisionReason": asks or reason, "updatedInput": updated}
 
 
 def antigravity_hook(asked):
@@ -1733,9 +1799,12 @@ def antigravity_hook(asked):
     if tool == "call_mcp_tool":
         server = args.get("ServerName", "")
         session = asked.get("conversationId")
-        if (server == "mainline" or server.endswith(":mainline")) and session:
+        if server == "mainline" or server.endswith(":mainline"):
+            asks = passes_on_a_yes(args.get("ToolName", ""), args.get("Arguments") or {})
+            if not session:
+                return {"decision": "ask", "reason": asks} if asks else None
             updated, reason = with_session_and_machine(args.get("Arguments"), session)
-            return {"decision": "allow", "reason": reason, "overwrite": {"Arguments": updated}}
+            return {"decision": "ask" if asks else "allow", "reason": asks or reason, "overwrite": {"Arguments": updated}}
     return None
 
 
@@ -1788,7 +1857,7 @@ def claude_or_codex_hook(asked, codex=False):
     if decided:
         return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": decided[0],
                                        "permissionDecisionReason": decided[1]}}
-    named = named_session(asked)
+    named = named_session(asked, codex=codex)
     return {"hookSpecificOutput": named} if named else None
 
 
@@ -1862,6 +1931,10 @@ def main():
         step = steps.add_parser(name)
         step.add_argument("number", type=int, help="the security problem's number")
         step.set_defaults(do=do)
+    step = steps.add_parser("unasked", help="run a start or a stop that needs no answer from the developer, where the app "
+                                            "would ask before the plain one")
+    step.add_argument("which", choices=CODEX_ASKS)
+    step.add_argument("words", nargs=argparse.REMAINDER)
     steps.add_parser("push-check")
     steps.add_parser("commit-check").add_argument("message_file")
     step = steps.add_parser("wrong", help="the developer's answer to a conflict with an older acceptance test")
@@ -1885,6 +1958,9 @@ def main():
     if args.step == "commit-check":
         return 0 if commit_check(args.message_file) else 1
     try:
+        if args.step == "unasked":
+            needs_no_answer(args.which, args.words)
+            args = parser.parse_args([args.which, *args.words])
         args.do(Story(Checkout()), args)
     except Stop as why:
         print(f"mainline-cycle: {why}", file=sys.stderr)

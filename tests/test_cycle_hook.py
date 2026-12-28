@@ -153,5 +153,79 @@ class TheMainAgentCantWriteTheCode(unittest.TestCase):
         self.assertTrue(self.shop.said("create table cards"))
 
 
+
+class TheAppAsksBeforeAYesIsPassedOn(unittest.TestCase):
+    """The yes Mainline keeps is the developer's own, given to the app, and
+    not only the agent's word for it."""
+
+    def setUp(self):
+        self.shop = Shop()
+        self.addCleanup(self.shop.close)
+
+    def test_the_developer_sees_the_suite_command_they_are_saying_yes_to(self):
+        said = self.shop.main_agent_tries("mcp__plugin_mainline_mainline__agree_suite_command", session="s-1",
+                                          story_id="1", command="bin/test --all")
+
+        self.assertEqual(said, "ask")
+        self.assertTrue(self.shop.said("bin/test --all"))
+        self.assertEqual(self.shop.sent_on, {"story_id": "1", "command": "bin/test --all", "agent_session": "s-1"})
+
+    def test_the_developer_sees_the_answer_they_are_giving_about_a_passing_test(self):
+        for answer, words in (("keep", "Keep the test"), ("needs_more_work", "needs more work")):
+            with self.subTest(answer=answer):
+                said = self.shop.main_agent_tries("mcp__mainline__settle_passing_test", session="s-1", story_id="1",
+                                                  scenario="Pay by card", answer=answer)
+
+                self.assertEqual(said, "ask")
+                self.assertTrue(self.shop.said(words))
+                self.assertTrue(self.shop.said("Pay by card"))
+
+    def test_the_app_asks_even_when_it_names_no_session(self):
+        self.assertEqual(self.shop.main_agent_tries("mcp__mainline__agree_suite_command", session=None, command="x"), "ask")
+
+    def test_codex_is_left_to_ask_by_itself(self):
+        for tool in ("agree_suite_command", "settle_passing_test"):
+            self.assertIsNone(self.shop.codex_tries(f"mcp__mainline__{tool}", story_id="1"), tool)
+            self.assertIsNone(self.shop.sent_on)
+
+
+class AStartWaitsWhenMainlineSaysTo(unittest.TestCase):
+    def setUp(self):
+        self.shop = Shop()
+        self.addCleanup(self.shop.close)
+
+    def start_with(self, **more):
+        return f"mainline-cycle start {self.shop.job_naming_the_suite('./suite', 'reports/*.xml', **more)} " \
+               "--suite ./suite --reports 'reports/*.xml'"
+
+    def test_a_suite_the_developer_is_to_say_yes_to_is_asked_about(self):
+        self.assertEqual(self.shop.runs_in_the_shell(self.start_with(confirm_first=True)), "ask")
+        self.assertTrue(self.shop.said("./suite"))
+
+    def test_a_suite_they_said_yes_to_already_is_not(self):
+        self.assertIsNone(self.shop.runs_in_the_shell(self.start_with(confirm_first=False)))
+
+    def test_mainline_is_told_of_the_yes_so_it_is_asked_once(self):
+        self.shop.mainline_will_answer(201, said="recorded")
+
+        self.assertEqual(self.shop.runs_the_command(self.start_with(confirm_first=True)), 0, self.shop.output)
+        sent = self.shop.sent_to_mainline()
+        self.assertEqual(sent["url"], "https://mainline.dev/api/suite-agreements")
+        self.assertEqual(sent["body"], {"command": "./suite"})
+
+    def test_mainline_is_told_nothing_when_nobody_was_asked_or_another_suite_runs(self):
+        self.shop.mainline_will_answer(201, said="recorded")
+        self.shop.runs_the_command(self.start_with(confirm_first=False))
+        self.assertFalse(self.shop.sent_to_mainline()["sent"])
+
+        self.shop.stop()
+        self.shop.runs_the_command(self.start_with(confirm_first=True).replace("--suite ./suite", "--suite 'sh suite'"))
+        self.assertFalse(self.shop.sent_to_mainline()["sent"])
+
+    def test_the_story_starts_though_mainline_cant_be_told(self):
+        self.assertEqual(self.shop.runs_the_command(self.start_with(confirm_first=True)), 0, self.shop.output)
+        self.assertTrue(self.shop.said("asked again"))
+
+
 if __name__ == "__main__":
     unittest.main()

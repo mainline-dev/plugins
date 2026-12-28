@@ -158,5 +158,43 @@ class CodexStopsToAskWhatClaudeCodeStopsToAsk(unittest.TestCase):
         self.assertIsNone(self.shop.codex_rules())
 
 
+
+class CodexGoesOnWhereClaudeCodeDoes(unittest.TestCase):
+    """A step that needs no answer from the developer has a way to run in
+    Codex, whose rules ask before the plain one. The cycle checks for itself
+    that no answer is needed."""
+
+    def setUp(self):
+        self.shop = Shop()
+        self.addCleanup(self.shop.close)
+        self.shop.in_codex()
+        self.shop.start()
+        self.suite = "--suite ./suite --reports 'reports/*.xml'"
+
+    def start_of(self, **more):
+        return f"{self.shop.cycle()} start {self.shop.job_naming_the_suite('./suite', 'reports/*.xml', **more)} {self.suite}"
+
+    def test_a_start_that_needs_no_yes_runs_without_one(self):
+        asked, ran = self.shop.app_asks_before(self.start_of(confirm_first=False), codex=True)
+
+        self.assertFalse(asked)
+        self.assertEqual(self.shop.runs_the_command(ran), 0, self.shop.output)
+
+    def test_a_start_that_needs_a_yes_is_left_to_codexs_rules(self):
+        self.assertIsNone(self.shop.codex_runs_in_the_shell(self.start_of(confirm_first=True)))
+        self.assertTrue(self.shop.codex_asks_before(self.start_of(confirm_first=True)))
+
+    def test_the_way_round_is_refused_to_a_step_that_needs_a_yes(self):
+        start = self.start_of(confirm_first=True).replace(" start ", " unasked start ")
+        self.assertNotEqual(self.shop.runs_the_command(start), 0)
+        self.assertTrue(self.shop.said("developer"))
+        self.assertIsNone(self.shop.codex_runs_in_the_shell("ls"))
+
+        self.assertEqual(self.shop.start(), 0, self.shop.output)
+        for step in ("stop", "drop", "agree"):
+            with self.subTest(step=step):
+                self.assertNotEqual(self.shop.runs_the_command(f"{self.shop.cycle()} unasked {step}"), 0)
+
+
 if __name__ == "__main__":
     unittest.main()

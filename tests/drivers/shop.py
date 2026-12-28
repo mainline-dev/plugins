@@ -158,6 +158,8 @@ class Shop:
                              if name not in ("MAINLINE_AGENT", MACHINE_NAME)
                              and not name.startswith(("CODEX_", "ANTIGRAVITY_", "GROK_"))}
         self.surroundings["CODEX_HOME"] = str(self.room / "codex")
+        # No test reaches the real Mainline.
+        self.mainline_is_not_there()
 
     def close(self):
         shutil.rmtree(self.room)
@@ -326,11 +328,12 @@ sys.exit(bad)
                          **({"may_edit": ["checks"], "may_not_read": ["checks/wiring"]} if capability == "tester" else
                             {"may_edit": ["engine", "migrate", "checks/wiring"], "may_not_read": [".git"]}))
 
-    def job_naming_the_suite(self, command, report):
-        """The tester's job, with the suite the repo's setup in Mainline names."""
+    def job_naming_the_suite(self, command, report, **more):
+        """The tester's job, with the suite the repo's setup in Mainline names,
+        and whether the developer says yes to it first, as confirm_first."""
         return self._job("tester", "ABC12345", scenario={"name": "Pay by card", "text": "Scenario: Pay by card"},
                          may_edit=["checks"], may_not_read=["checks/wiring"],
-                         suite={"command": command, "report": report})
+                         suite={"command": command, "report": report, **more})
 
     def has_a_remote(self):
         """The checkout came from a remote, and trunk is pushed to it."""
@@ -543,6 +546,21 @@ sys.exit(bad)
                     word in each if isinstance(each, list) else word == each for word, each in zip(words, pattern)):
                 decided.add(decision)
         return None if not decided else "forbidden" in decided or "prompt" in decided
+
+    def app_asks_before(self, command, codex=False):
+        """Whether that app stops for the developer before its agent runs the
+        command, and the command as the agent ran it in the end: Codex's hook
+        can say to run it another way."""
+        if not codex:
+            return self.runs_in_the_shell(command) == "ask", command
+        if self.codex_runs_in_the_shell(command) == "deny":
+            command = self.output.splitlines()[-1].strip()
+            assert self.codex_runs_in_the_shell(command) is None, self.output
+        return self.codex_asks_before(command) is not False, command
+
+    def runs_the_command(self, command):
+        """The main agent runs one of the cycle's commands, as it is typed."""
+        return self._run(*shlex.split(command)[1:])
 
     def codex_rules(self):
         rules = self.room / "codex" / "rules" / "mainline.rules"

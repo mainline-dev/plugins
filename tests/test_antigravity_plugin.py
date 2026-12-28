@@ -132,6 +132,14 @@ class TheAntigravityHook(unittest.TestCase):
             "Arguments": {"story_id": "1", "agent_session": "conv-42", "agent_machine": "desk"},
         })
 
+    def test_asks_before_a_yes_is_passed_on_to_mainline(self):
+        said = self.run_hook("call_mcp_tool", {"ServerName": "mainline", "ToolName": "agree_suite_command",
+                                               "Arguments": {"story_id": "1", "command": "bin/test"}},
+                             conversation_id="conv-42")
+
+        self.assertEqual(said.get("decision"), "ask")
+        self.assertIn("bin/test", said.get("reason", ""))
+
     def test_leaves_other_mcp_servers_alone(self):
         said = self.run_hook("call_mcp_tool", {
             "ServerName": "github",

@@ -207,3 +207,11 @@ class CycleDSL:
         """The first line of each commit the cycle made, oldest first, without
         the story's ID in front."""
         return self.driver.commits_of_the_story()
+
+    def steps_that_stop_for_a_yes(self, app, marked):
+        """The coding agent in that app, 'Claude Code' or 'Codex', works a
+        story of its own in the shop's repo as far as a build that needs a
+        migration. The team has marked these steps, of 'suite' and
+        'migration', as those that wait. The steps it stopped at until its
+        person said yes, in the order it came to them."""
+        return self._driver_step("steps_that_stop_for_a_yes")(app, marked)
