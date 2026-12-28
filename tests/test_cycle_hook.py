@@ -205,26 +205,11 @@ class AStartWaitsWhenMainlineSaysTo(unittest.TestCase):
     def test_a_suite_they_said_yes_to_already_is_not(self):
         self.assertIsNone(self.shop.runs_in_the_shell(self.start_with(confirm_first=False)))
 
-    def test_mainline_is_told_of_the_yes_so_it_is_asked_once(self):
+    def test_a_start_tells_mainline_of_no_yes_as_only_the_app_can_ask_for_one(self):
         self.shop.mainline_will_answer(201, said="recorded")
 
         self.assertEqual(self.shop.runs_the_command(self.start_with(confirm_first=True)), 0, self.shop.output)
-        sent = self.shop.sent_to_mainline()
-        self.assertEqual(sent["url"], "https://mainline.dev/api/suite-agreements")
-        self.assertEqual(sent["body"], {"command": "./suite"})
-
-    def test_mainline_is_told_nothing_when_nobody_was_asked_or_another_suite_runs(self):
-        self.shop.mainline_will_answer(201, said="recorded")
-        self.shop.runs_the_command(self.start_with(confirm_first=False))
         self.assertFalse(self.shop.sent_to_mainline()["sent"])
-
-        self.shop.stop()
-        self.shop.runs_the_command(self.start_with(confirm_first=True).replace("--suite ./suite", "--suite 'sh suite'"))
-        self.assertFalse(self.shop.sent_to_mainline()["sent"])
-
-    def test_the_story_starts_though_mainline_cant_be_told(self):
-        self.assertEqual(self.shop.runs_the_command(self.start_with(confirm_first=True)), 0, self.shop.output)
-        self.assertTrue(self.shop.said("asked again"))
 
 
 if __name__ == "__main__":

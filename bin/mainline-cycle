@@ -157,10 +157,10 @@ CLOSES = re.compile(r"(end|[\])}>]+)[\]\[)(}{>;,:\s]*\Z")
 BRINGS_IN = re.compile(r"(require(_relative)?|include|import|from\s+\S+\s+import|source|use|using|\.)\s")
 # A comment or a decorator, which belongs to the test it is straight above.
 ABOVE_A_TEST = re.compile(r"(#(?!!)|//|@)")
-THEIRS = re.compile(r"mainline-cycle['\"]?\s+(start|agree|drop|stop|wrong|unfixed)\b")
+THEIRS = re.compile(r"mainline-cycle['\"]?\s+(start|built|agree|drop|stop|wrong|unfixed)\b")
 # The steps Codex runs outside its sandbox: those it asks the developer
 # about first, and the rest. Its hooks can't have it ask, but its rules can.
-CODEX_ASKS = ("start", "agree", "drop", "stop", "wrong", "unfixed")
+CODEX_ASKS = ("start", "built", "agree", "drop", "stop", "wrong", "unfixed")
 CODEX_RUNS = ("unasked", "red", "green", "commit", "rebase", "update", "review", "suggest", "tidy", "secure", "fix")
 # A step of the cycle's as Codex's rules see it: one plain command, whose
 # program isn't quoted. Codex applies no rule to anything else.
@@ -755,7 +755,6 @@ def start(story, args):
     hook_in(story.checkout)
     story.committed()
     (story.checkout.kept / "watched").write_text(name)
-    tell_of_the_yes(job, args.suite)
     print(f"{name} is being worked. Next: the tester, on the first scenario.")
 
 
@@ -854,7 +853,7 @@ def green(story, args):
         story.keep()
         raise Stop("The linter refuses that. Put it right, then run mainline-cycle green again.")
     migrations = story.migrations()
-    if migrations and migration_goes_on(story):
+    if migrations and goes_on(story, "migration"):
         print(f"{shown(story, migrations)}\nThe team has a migration run without asking the developer first.")
         story.keep(agreed={**story.known["agreed"], **migrations})
     elif migrations:
@@ -983,23 +982,12 @@ def tell_mainline(story, what, does, tests=None, files=None, taken=None):
                    "Tell the developer.")
 
 
-def migration_goes_on(story):
-    """Whether the team has a migration run without the developer's yes, as
-    Mainline says now. It waits unless Mainline plainly says to go on."""
-    status, said = post_to_mainline(story.known.get("record") or {}, "steps-that-wait", {"step": "migration"}) or (None, {})
+def goes_on(story, step):
+    """Whether Mainline says, as things stand now, that this step goes on
+    without the developer's yes: a migration, or keeping a test that already
+    passes, as already_built. It waits unless Mainline plainly says so."""
+    status, said = post_to_mainline(story.known.get("record") or {}, "steps-that-wait", {"step": step}) or (None, {})
     return status == "200" and said.get("work") == "go_on"
-
-
-def tell_of_the_yes(job, command):
-    """Tells Mainline the developer said yes to the repo's suite command as
-    the story started, so no later story asks about the same one. Nothing is
-    told where they weren't asked, or another command runs."""
-    named = job.get("suite") or {}
-    if not named.get("confirm_first") or named.get("command") != command:
-        return
-    status, _ = post_to_mainline(job.get("record") or {}, "suite-agreements", {"command": command}) or (None, {})
-    if status != "201":
-        print("Mainline couldn't be told of the yes to the suite command, so the developer may be asked again on the next story.")
 
 
 def passing_tests(story):
@@ -1651,7 +1639,14 @@ def settled(step, asked, command):
 
 def needs_no_answer(step, words):
     """Stops a step run as unasked unless it needs no answer from the
-    developer. The app doesn't ask before one, so the cycle checks here."""
+    developer. The app doesn't ask before one, so the cycle checks here. For
+    a passing test to be kept, Mainline says whether they answered there."""
+    if step == "built":
+        story = Story(Checkout())
+        if story.known and story.known["step"] == "passes" and goes_on(story, "already_built"):
+            return
+        raise Stop("Mainline has no answer from the developer to keep this test, so they are to be asked. Run it "
+                   "without unasked: mainline-cycle built.")
     if not settled(step, {"cwd": os.getcwd()}, shlex.join(["mainline-cycle", step, *words])):
         raise Stop(f"The developer is to be asked before this. Run it without unasked: mainline-cycle {step}.")
 
@@ -1681,6 +1676,10 @@ def question(step, asked, command):
     story = story_around(pathlib.Path(os.path.realpath(asked.get("cwd", "."))))
     if step == "start":
         return f"Start working a story through its specialists, with these commands?\n\n{command}"
+    if step == "built":
+        scenario = story.known.get("scenario") if story and story.known else None
+        return (f"Keep the tester's test for \"{scenario or 'this scenario'}\", which passes already, because an earlier "
+                "scenario's work built it? Mainline is told, and the test is committed.")
     if step == "agree":
         text = ""
         if story and story.known and story.known["step"] == "migration":
@@ -1931,7 +1930,7 @@ def main():
         step = steps.add_parser(name)
         step.add_argument("number", type=int, help="the security problem's number")
         step.set_defaults(do=do)
-    step = steps.add_parser("unasked", help="run a start or a stop that needs no answer from the developer, where the app "
+    step = steps.add_parser("unasked", help="run a start, a stop or a built that needs no answer from the developer, where the app "
                                             "would ask before the plain one")
     step.add_argument("which", choices=CODEX_ASKS)
     step.add_argument("words", nargs=argparse.REMAINDER)

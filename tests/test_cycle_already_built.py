@@ -108,5 +108,39 @@ class NothingIsWaiting(unittest.TestCase):
         self.assertEqual(shop.runs("tester"), [])
 
 
+
+class KeepingAPassingTestIsTheDevelopersYes(unittest.TestCase):
+    """The app asks the developer before their agent says an earlier scenario
+    built this one, unless they said so in Mainline already."""
+
+    def setUp(self):
+        self.shop = Shop()
+        self.addCleanup(self.shop.close)
+        self.shop.suite_is_loud("junit")
+        self.shop.start(reports=True)
+        self.shop.tester_will_write("checks/more.sh", "grep -q cash engine/pay.txt\n")
+        self.shop.red()
+
+    def test_each_app_asks_before_it_naming_the_scenario(self):
+        self.assertEqual(self.shop.runs_in_the_shell("mainline-cycle built"), "ask")
+        self.assertTrue(self.shop.said("Pay by card"))
+
+    def test_it_runs_unasked_once_mainline_has_the_answer(self):
+        self.shop.mainline_will_answer(200, step="already_built", work="go_on", said="recorded")
+        self.assertIsNone(self.shop.runs_in_the_shell("mainline-cycle unasked built"))
+        self.shop.runs_the_command("mainline-cycle unasked built")
+
+        # Told to go on, it goes on to tell Mainline the scenario is built.
+        self.assertEqual(self.shop.sent_to_mainline()["url"], "https://mainline.dev/api/already-built")
+
+    def test_it_is_refused_unasked_while_mainline_has_no_answer(self):
+        self.shop.mainline_will_answer(200, step="already_built", work="wait")
+
+        self.assertNotEqual(self.shop.runs_the_command("mainline-cycle unasked built"), 0)
+        self.assertEqual(self.shop.sent_to_mainline()["url"], "https://mainline.dev/api/steps-that-wait")
+        self.assertEqual(self.shop.sent_to_mainline()["body"], {"step": "already_built"})
+        self.assertTrue(self.shop.said("developer"))
+
+
 if __name__ == "__main__":
     unittest.main()
