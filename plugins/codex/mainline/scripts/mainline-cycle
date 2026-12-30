@@ -1698,6 +1698,11 @@ def story_around(folder):
     return None
 
 
+def not_pushed(git):
+    """How many commits of the checkout's are on none of its remotes."""
+    return int(git("rev-list", "--count", "HEAD", "--not", "--remotes").strip())
+
+
 def settled(step, asked, command):
     """Whether a step of the developer's needs no answer from them: a start
     with the suite and reports Mainline names for the repo, unless Mainline
@@ -1713,8 +1718,7 @@ def settled(step, asked, command):
     if not story or not story.known or story.known["step"] != "ready" or not story.known["commits"]:
         return False
     git = story.checkout.git
-    return not git("status", "--porcelain", "--untracked-files=no").strip() and \
-        git("rev-list", "--count", "HEAD", "--not", "--remotes").strip() == "0"
+    return not git("status", "--porcelain", "--untracked-files=no").strip() and not_pushed(git) == 0
 
 
 def needs_no_answer(step, words):
@@ -1990,7 +1994,7 @@ def owed_here(story):
         owes.append(("security", f"{len(unsettled(story))} of the problems found aren't settled"))
     elif "security" in play and commits and known.get("secured_for") != commits[-1]:
         owes.append(("security", "the security check hasn't read the story since its last commit"))
-    ahead = int(git("rev-list", "--count", "HEAD", "--not", "--remotes").strip()) if git("remote").strip() else 0
+    ahead = not_pushed(git) if git("remote").strip() else 0
     if commits and ahead:
         owes.append(("push", f"{ahead} of its commits aren't pushed" if ahead > 1 else "its commit isn't pushed"))
     return owes
