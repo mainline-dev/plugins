@@ -136,6 +136,23 @@ TIDYING = ("tidying", "tidied")  # the steps in which the main agent makes a ref
 FIXING = ("fixing", "fixed")  # the steps in which it fixes a security problem that was found
 MAKING = {"tidying": "refactoring", "tidied": "refactoring", "fixing": "security fix", "fixed": "security fix"}
 BUILDING = ("red", "migration", "passed", *TIDYING, *FIXING)  # the steps in which the main agent may change the code
+# The steps that can be taken from each step the cycle can be on. A refusal
+# names them, so the main agent is told what it can do and need not guess.
+STEPS_FROM = {
+    "ready": ("red", "review", "suggest", "tidy", "secure", "fix", "unfixed", "rebase", "drop", "stop"),
+    "unlinted": ("red", "drop", "stop"),
+    "broken": ("red", "drop", "stop"),
+    "passes": ("built", "retest", "drop", "stop"),
+    "red": ("green", "red", "drop", "stop"),
+    "migration": ("agree", "green", "drop", "stop"),
+    "conflict": ("wrong", "drop", "stop"),
+    "outdated": ("update", "wrong", "drop", "stop"),
+    "passed": ("commit", "green", "drop", "stop"),
+    "tidying": ("green", "drop", "stop"),
+    "tidied": ("commit", "green", "drop", "stop"),
+    "fixing": ("green", "drop", "stop"),
+    "fixed": ("commit", "green", "drop", "stop"),
+}
 AGENT = "claude-code"  # whose plugin this comes with, unless MAINLINE_AGENT, Codex, Antigravity or Grok names another
 TESTERS_RUN = re.compile(r"^Mainline-Tester-Run: (\S+)\s*$", re.MULTILINE)
 # Git's hooks. While a story is worked, git runs the cycle's own copy of each,
@@ -1891,6 +1908,16 @@ def show(said):
     print("\n".join(said))
 
 
+def can_take_now():
+    """The steps that can be taken from the step the story is on now, or
+    none when no story is being worked here."""
+    try:
+        known = Story(Checkout()).known
+    except Stop:
+        return ()
+    return STEPS_FROM.get(known["step"], ()) if known else ()
+
+
 def main():
     parser = argparse.ArgumentParser(prog="mainline-cycle", description="Works one Mainline story.")
     steps = parser.add_subparsers(dest="step", required=True)
@@ -1963,6 +1990,9 @@ def main():
         args.do(Story(Checkout()), args)
     except Stop as why:
         print(f"mainline-cycle: {why}", file=sys.stderr)
+        steps = can_take_now()
+        if steps:
+            print(f"Steps it can take now: {', '.join(steps)}.", file=sys.stderr)
         return 1
     return 0
 

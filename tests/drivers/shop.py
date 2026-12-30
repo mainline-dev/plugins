@@ -698,6 +698,12 @@ sys.exit(bad)
     def said(self, words):
         return words in self.output
 
+    def steps_it_can_take(self):
+        """The steps the cycle last said can be taken now, or none if it
+        named none."""
+        named = re.search(r"^Steps it can take now: (.+)$", self.output, re.MULTILINE)
+        return set(named.group(1).rstrip(".").split(", ")) if named else set()
+
     def runs(self, capability):
         """Each run of that specialist."""
         log = self.room / "runs.jsonl"
