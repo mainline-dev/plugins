@@ -35,6 +35,38 @@ class TheCycleTakesOnlyTheStepsItsTableAllows(unittest.TestCase):
         self.assertEqual(self.shop.step_it_is_on(), "red")
         self.assertEqual(self.shop.still_owed(), ["scenario", "push"])
 
+    def test_the_steps_come_from_the_play(self):
+        self.shop.play_has("tester", "builder", "refactorer")
+        self.shop.start(reports=True)
+        self.shop.scenario_is_committed("cards")
+
+        self.shop.where()
+
+        self.assertIn("tidying", self.shop.still_owed())
+
+    def test_a_play_with_no_tidying_owes_none(self):
+        self.shop.play_has("tester", "builder")
+        self.shop.start(reports=True)
+        self.shop.scenario_is_committed("cards")
+
+        self.shop.where()
+
+        self.assertNotIn("tidying", self.shop.still_owed())
+
+    def test_tidying_is_owed_until_the_refactorer_has_read_the_last_scenario(self):
+        self.shop.play_has("tester", "builder", "refactorer")
+        self.shop.start(reports=True)
+        self.shop.scenario_is_committed("cards")
+        self.shop.refactorer_will_suggest()
+        self.assertEqual(self.shop.suggest(), 0, self.shop.output)
+
+        self.shop.where()
+        self.assertNotIn("tidying", self.shop.still_owed())
+
+        self.shop.scenario_is_committed("cheques")
+        self.shop.where()
+        self.assertIn("tidying", self.shop.still_owed())
+
 
 if __name__ == "__main__":
     unittest.main()

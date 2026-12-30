@@ -151,6 +151,7 @@ class Shop:
         self.first = self.head()
         self.turns = 0
         self.elsewhere = False
+        self.play = ()
         self.code, self.output = None, ""
         # The agent running these tests says nothing of itself or of its
         # machine, and Codex's settings are the shop's own.
@@ -318,10 +319,16 @@ sys.exit(bad)
         path = self.room / f"{capability}-job.json"
         where = "https://elsewhere.example" if self.elsewhere else "https://mainline.dev"
         record = {"url": f"{where}/api/runs", "token": "pass-for-one-run.signed"}
+        cycle = {"cycle": {"version": 1, "steps": [{"kind": kind} for kind in self.play]}} if self.play else {}
         path.write_text(json.dumps({"capability": capability, "image": "mainline/specialist:0.3.1",
                                     "story": {"id": "1", "short_id": story, "title": "Checkout"}, "record": record,
-                                    **parts}))
+                                    **cycle, **parts}))
         return str(path)
+
+    def play_has(self, *kinds):
+        """The story's play has these steps, in this order, and each job
+        from Mainline says so."""
+        self.play = kinds
 
     def _scenario_job(self, capability, scenario, story):
         return self._job(capability, story, scenario={"name": scenario, "text": f"Scenario: {scenario}"},

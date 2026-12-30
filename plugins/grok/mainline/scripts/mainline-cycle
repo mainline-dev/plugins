@@ -745,6 +745,12 @@ def give_codex_its_rules():
                "It reads them only as it starts. Ask the developer to restart Codex, then start the story again.")
 
 
+def play_of(job):
+    """The kinds of step the story's play has, in order, as a job from
+    Mainline gives them. A job from a Mainline that doesn't say has none."""
+    return [each.get("kind") for each in (job.get("cycle") or {}).get("steps") or []]
+
+
 def start(story, args):
     if story.known:
         raise Stop(f"{story.known['story']} is already being worked here.")
@@ -768,7 +774,7 @@ def start(story, args):
     if not passed:
         raise Stop("The suite fails before any work, so a new test's failure would mean nothing. Repair it first.")
     story.keep(story=name, suite=args.suite, reports=args.reports, reported=bool(story.reported), setup=setup_page(job), lint=args.lint,
-               migrations=args.migrations, commits=[], suggested=[],
+               migrations=args.migrations, commits=[], suggested=[], play=play_of(job),
                testers=[job.get("may_edit", []), job.get("may_not_read", [])])
     hook_in(story.checkout)
     story.committed()
@@ -1025,6 +1031,7 @@ def already_built(story, args):
     tell_mainline(story, "already-built", "keep", tests=tests, taken=("recorded", "used"))
     commit_runs(story, scenario)
     story.remember_commit()
+    story.keep(last_scenario=story.known["head"])
     print(f"Mainline has it: \"{scenario}\" was already built, and the tester's test is committed as its test. "
           "Next: the tester, on the next scenario.")
 
@@ -1263,10 +1270,13 @@ def commit(story, args):
     if story.known["step"] not in ("passed", "tidied", "fixed"):
         raise Stop("Nothing has passed the linter and the suite since the last commit.")
     was = story.known["step"]
+    scenarios = was == "passed" and bool(story.tester_runs())
     trailer = ["-m", story.known["trailer"]] if story.known["trailer"] else []
     commit_runs(story, args.message)
     story.checkout.git("commit", "-q", "-m", f"[{story.known['story']}] {args.message}", *trailer)
     story.remember_commit()
+    if scenarios:
+        story.keep(last_scenario=story.known["head"])
     if was == "tidied":
         story.keep(suggested=with_made(story.known["suggested"], story.known["tidying"]))
     print(f"Committed {story.known['head']}.")
@@ -1346,7 +1356,7 @@ def review(story, args):
 def suggest(story, args):
     whole_story(story, args.job, "refactorer")
     answer, _ = story.specialist(args.job)
-    story.keep(suggested=answer.get("refactorings", []))
+    story.keep(suggested=answer.get("refactorings", []), suggested_for=story.known.get("last_scenario"))
     for number, each in enumerate(story.known["suggested"], 1):
         print(f"{number}. {each['refactoring']}, {each['path']}:{each['line']}\n   {each['what']}\n   {each['reason']}")
     print(what_to_make(story.job(args.job, "refactorer"), story.known["suggested"]))
@@ -1918,6 +1928,8 @@ def owed(story):
         owes.append(("fix" if known["step"] in FIXING else "refactoring", f"the {MAKING[known['step']]} isn't committed"))
     elif known["step"] != "ready":
         owes.append(("scenario", f"\"{known.get('scenario')}\" isn't committed"))
+    if "refactorer" in (known.get("play") or []) and known.get("last_scenario") != known.get("suggested_for"):
+        owes.append(("tidying", "the refactorer hasn't read the story since its last scenario"))
     if unsettled(story):
         owes.append(("security", f"{len(unsettled(story))} of the problems found aren't settled"))
     ahead = int(git("rev-list", "--count", "HEAD", "--not", "--remotes").strip()) if git("remote").strip() else \
