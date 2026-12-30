@@ -136,6 +136,9 @@ TIDYING = ("tidying", "tidied")  # the steps in which the main agent makes a ref
 FIXING = ("fixing", "fixed")  # the steps in which it fixes a security problem that was found
 MAKING = {"tidying": "refactoring", "tidied": "refactoring", "fixing": "security fix", "fixed": "security fix"}
 BUILDING = ("red", "migration", "passed", *TIDYING, *FIXING)  # the steps in which the main agent may change the code
+# The version of the steps this plugin follows. A job from Mainline names the
+# version its story's play needs, and a newer one is refused at the start.
+CYCLE_VERSION = 1
 # The steps that can be taken from each step the cycle can be on. A refusal
 # names them, so the main agent is told what it can do and need not guess.
 STEPS_FROM = {
@@ -745,6 +748,15 @@ def give_codex_its_rules():
                "It reads them only as it starts. Ask the developer to restart Codex, then start the story again.")
 
 
+def follows(job):
+    """Stops a story whose play needs a newer version of the steps than this
+    plugin follows, before anything is run."""
+    needs = (job.get("cycle") or {}).get("version")
+    if isinstance(needs, int) and needs > CYCLE_VERSION:
+        raise Stop("This plugin is too old for the story's play. Tell the developer to update the Mainline plugin, "
+                   f"then start again.\nSteps here: version {CYCLE_VERSION}. The play needs: version {needs}.")
+
+
 def play_of(job):
     """The kinds of step the story's play has, in order, as a job from
     Mainline gives them. A job from a Mainline that doesn't say has none."""
@@ -758,6 +770,7 @@ def start(story, args):
     if in_codex():
         give_codex_its_rules()
     job = story.job(args.job, "tester")
+    follows(job)
     name = job["story"]["short_id"]
     if story.checkout.git("status", "--porcelain", "--untracked-files=no").strip():
         raise Stop("The checkout has changes not committed. Commit them or put them away first.")

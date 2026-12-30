@@ -59,4 +59,8 @@ By default a team has no reviewer, no security specialist and no refactorer, and
 
 ## 4. Finish
 
-Run `mainline-cycle stop`, which the person is asked to confirm. Then use `prepare-walkthrough`, which tells Mainline the story is ready for its walkthrough. Never mark a scenario done or a story released: people do that in Mainline.
+Run `mainline-cycle stop`. It ends the cycle only once the story owes nothing: each scenario committed, each step of the play done on the whole story, every commit pushed, and trunk green with them on it. If it refuses, it lists what is owed: do that and run it again. While the pipeline is still running on your push, wait and run it again. To see the same list at any time, with the step the story is on and the steps you can take from it, run `mainline-cycle status`.
+
+Only the person gives a story up. If they tell you to, run `mainline-cycle abandon`, which they are asked to confirm: Mainline is told what was left, and the checkout stays as it is. Never run it to get past a refusal.
+
+Then use `prepare-walkthrough`, which tells Mainline the story is ready for its walkthrough. Never mark a scenario done or a story released: people do that in Mainline.

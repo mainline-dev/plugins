@@ -156,6 +156,7 @@ class Shop:
         self.turns = 0
         self.elsewhere = False
         self.play = ()
+        self.cycle_needed = 1
         self.code, self.output = None, ""
         # The agent running these tests says nothing of itself or of its
         # machine, and Codex's settings are the shop's own.
@@ -323,7 +324,8 @@ sys.exit(bad)
         path = self.room / f"{capability}-job.json"
         where = "https://elsewhere.example" if self.elsewhere else "https://mainline.dev"
         record = {"url": f"{where}/api/runs", "token": "pass-for-one-run.signed"}
-        cycle = {"cycle": {"version": 1, "steps": [{"kind": kind} for kind in self.play]}} if self.play else {}
+        cycle = {"cycle": {"version": self.cycle_needed, "steps": [{"kind": kind} for kind in self.play]}} \
+            if self.play or self.cycle_needed != 1 else {}
         path.write_text(json.dumps({"capability": capability, "image": "mainline/specialist:0.3.1",
                                     "story": {"id": "1", "short_id": story, "title": "Checkout"}, "record": record,
                                     **cycle, **parts}))
@@ -333,6 +335,11 @@ sys.exit(bad)
         """The story's play has these steps, in this order, and each job
         from Mainline says so."""
         self.play = kinds
+
+    def play_needs_a_newer_plugin(self):
+        """The story's play has steps a newer plugin's cycle follows, and each
+        job from Mainline says so."""
+        self.cycle_needed = 99
 
     def _scenario_job(self, capability, scenario, story):
         return self._job(capability, story, scenario={"name": scenario, "text": f"Scenario: {scenario}"},
@@ -654,6 +661,12 @@ sys.exit(bad)
         """How many times the cycle has told Mainline a step."""
         log = self.room / "steps.log"
         return len(log.read_text().splitlines()) if log.exists() else 0
+
+    def told_to_update(self):
+        """Whether the cycle last said the play needs a newer version of the
+        steps than its plugin follows."""
+        told = re.search(r"^Steps here: version (\d+)\. The play needs: version (\d+)\.$", self.output, re.MULTILINE)
+        return bool(told) and int(told.group(2)) > int(told.group(1))
 
     def where(self):
         """The main agent asks where the cycle is."""

@@ -188,6 +188,14 @@ class TheCycleTakesOnlyTheStepsItsTableAllows(unittest.TestCase):
 
         self.assertEqual(self.shop.times_mainline_was_told(), told)
 
+    def test_an_older_plugin_is_told_to_update(self):
+        self.shop.play_needs_a_newer_plugin()
+
+        self.assertNotEqual(self.shop.start(reports=True), 0)
+
+        self.assertTrue(self.shop.told_to_update())
+        self.assertNotEqual(self.shop.where(), 0)
+
 
 if __name__ == "__main__":
     unittest.main()
