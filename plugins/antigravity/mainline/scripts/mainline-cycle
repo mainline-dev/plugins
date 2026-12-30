@@ -2019,14 +2019,20 @@ def status(story, args):
           *said_owed(owes)])
 
 
+def known_here():
+    """What is kept of the story worked in the checkout this runs in, or None
+    when it runs in no checkout or no story is worked there."""
+    try:
+        return Story(Checkout()).known
+    except Stop:
+        return None
+
+
 def where_now():
     """The step the story is on here, with its scenario while one is in
     hand, and the pass to tell Mainline with, or None when no story is
     worked here."""
-    try:
-        known = Story(Checkout()).known
-    except Stop:
-        return None
+    known = known_here()
     if not known:
         return None
     at = {"step": known["step"], **({"scenario": known["scenario"]} if known["step"] != "ready" and known.get("scenario")
@@ -2048,10 +2054,7 @@ def tell_mainline_the_step(was):
 def can_take_now():
     """The steps that can be taken from the step the story is on now, or
     none when no story is being worked here."""
-    try:
-        known = Story(Checkout()).known
-    except Stop:
-        return ()
+    known = known_here()
     return STEPS_FROM.get(known["step"], ()) if known else ()
 
 
