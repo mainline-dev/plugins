@@ -162,6 +162,32 @@ class TheCycleTakesOnlyTheStepsItsTableAllows(unittest.TestCase):
 
         self.assertIsNone(self.shop.runs_in_the_shell("mainline-cycle stop"))
 
+    def test_mainline_is_told_each_step_the_cycle_moves_to(self):
+        self.shop.mainline_will_answer(200, said="recorded")
+        self.shop.start(reports=True)
+
+        self.shop.scenario_is_red("cards", "Pay by card")
+        self.assertEqual(self.shop.step_mainline_was_told(), {"step": "red", "scenario": "Pay by card"})
+
+        self.shop.agent_adds("cards")
+        self.assertEqual(self.shop.built(), 0, self.shop.output)
+        self.assertEqual(self.shop.step_mainline_was_told(), {"step": "passed", "scenario": "Pay by card"})
+
+        self.assertEqual(self.shop.commit(), 0, self.shop.output)
+        self.assertEqual(self.shop.step_mainline_was_told(), {"step": "ready"})
+
+    def test_mainline_is_told_nothing_while_the_step_stays_where_it_was(self):
+        self.shop.mainline_will_answer(200, said="recorded")
+        self.shop.start(reports=True)
+        self.shop.scenario_is_red("cards", "Pay by card")
+        self.shop.mainline_will_answer(200, said="recorded")
+        told = self.shop.times_mainline_was_told()
+
+        self.shop.where()
+        self.assertNotEqual(self.shop.commit(), 0)
+
+        self.assertEqual(self.shop.times_mainline_was_told(), told)
+
 
 if __name__ == "__main__":
     unittest.main()

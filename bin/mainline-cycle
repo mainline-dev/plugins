@@ -964,11 +964,12 @@ def wrong(story, args):
     print("The older test and the scenario are both right. Change the code, then run mainline-cycle green.")
 
 
-def post_to_mainline(record, what, tells):
+def post_to_mainline(record, what, tells, wait=30):
     """What Mainline answered to this, sent with the pass from a job: the
     status, or None when there was no answer, and what it said. The pass goes
     to curl in a file, never on a command line. Nothing is sent, and the
-    answer is None, unless the job names Mainline's own address."""
+    answer is None, unless the job names Mainline's own address. Mainline is
+    waited for this many seconds."""
     runs = record.get("url")
     if runs not in MAINLINE_RUNS or not isinstance(record.get("token"), str):
         return None
@@ -976,7 +977,7 @@ def post_to_mainline(record, what, tells):
         room = pathlib.Path(room)
         (room / "pass").write_text(f"Authorization: Bearer {record['token']}\n")
         (room / "body").write_text(json.dumps(tells))
-        ran = subprocess.run(["curl", "-s", "-o", str(room / "answer"), "-w", "%{http_code}", "--max-time", "30",
+        ran = subprocess.run(["curl", "-s", "-o", str(room / "answer"), "-w", "%{http_code}", "--max-time", str(wait),
                               "-X", "POST", "-H", "Content-Type: application/json", "-H", f"@{room / 'pass'}",
                               "--data-binary", f"@{room / 'body'}", f"{runs.removesuffix('/runs')}/{what}"],
                              check=False, capture_output=True, text=True)
@@ -2004,6 +2005,32 @@ def status(story, args):
           *said_owed(owes)])
 
 
+def where_now():
+    """The step the story is on here, with its scenario while one is in
+    hand, and the pass to tell Mainline with, or None when no story is
+    worked here."""
+    try:
+        known = Story(Checkout()).known
+    except Stop:
+        return None
+    if not known:
+        return None
+    at = {"step": known["step"], **({"scenario": known["scenario"]} if known["step"] != "ready" and known.get("scenario")
+                                    else {})}
+    return at, known.get("record") or {}
+
+
+def tell_mainline_the_step(was):
+    """Tells Mainline the step the cycle has moved to, so it shows the same
+    one. A step that stayed where it was is not told again. Mainline is not
+    waited for long, and the cycle goes on whatever it answers."""
+    now = where_now()
+    if now and now[0] != (was or ({}, {}))[0]:
+        post_to_mainline(now[1], "cycle-steps", now[0], wait=5)
+    elif was and not now:
+        post_to_mainline(was[1], "cycle-steps", {"step": "ended"}, wait=5)
+
+
 def can_take_now():
     """The steps that can be taken from the step the story is on now, or
     none when no story is being worked here."""
@@ -2081,6 +2108,7 @@ def main():
         return 0 if push_check() else 1
     if args.step == "commit-check":
         return 0 if commit_check(args.message_file) else 1
+    was = where_now()
     try:
         if args.step == "unasked":
             needs_no_answer(args.which, args.words)
@@ -2092,6 +2120,9 @@ def main():
         if steps:
             print(f"Steps it can take now: {', '.join(steps)}.", file=sys.stderr)
         return 1
+    finally:
+        if args.step != "abandon":
+            tell_mainline_the_step(was)
     return 0
 
 

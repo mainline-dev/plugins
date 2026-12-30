@@ -107,15 +107,19 @@ sys.exit(bool(failed))
 """
 
 
+# Where the stand-ins for curl note what the cycle sent: the steps it tells
+# Mainline it has moved to apart from what it sends for an answer.
+NOTES = """case "$*" in *"/api/cycle-steps") notes="$ROOM/steps" ;; *) notes="$ROOM/curl" ;; esac
+echo "$*" >> "$notes.log"
+"""
 # Notes what the cycle sent, and answers as Mainline would.
 CURL = """#!/bin/sh
-echo "$*" >> "$ROOM/curl.log"
-out=""
+""" + NOTES + """out=""
 before=""
 while [ $# -gt 0 ]; do
   case "$1" in
-    -H) case "$2" in @*) cat "${2#@}" >> "$ROOM/curl.headers" ;; *) echo "$2" >> "$ROOM/curl.headers" ;; esac; shift ;;
-    --data-binary) cat "${2#@}" > "$ROOM/curl.body"; shift ;;
+    -H) case "$2" in @*) cat "${2#@}" >> "$notes.headers" ;; *) echo "$2" >> "$notes.headers" ;; esac; shift ;;
+    --data-binary) cat "${2#@}" > "$notes.body"; shift ;;
     -o) out="$2"; shift ;;
     -w|--max-time|-X) shift ;;
     -*) ;;
@@ -123,7 +127,7 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
-echo "$before" > "$ROOM/curl.url"
+echo "$before" > "$notes.url"
 [ -n "$out" ] && echo 'SAID' > "$out"
 printf STATUS
 """
@@ -587,7 +591,7 @@ sys.exit(bad)
         self._script(self.room / "bin" / "curl", CURL.replace("STATUS", str(status)).replace("SAID", json.dumps(said)))
 
     def mainline_is_not_there(self):
-        self._script(self.room / "bin" / "curl", "#!/bin/sh\necho \"$*\" >> \"$ROOM/curl.log\"\nexit 7\n")
+        self._script(self.room / "bin" / "curl", f"#!/bin/sh\n{NOTES}exit 7\n")
 
     def job_records_elsewhere(self):
         """The next tester's job names an address that isn't Mainline's."""
@@ -639,6 +643,17 @@ sys.exit(bad)
         if not (sent["url"] or "").endswith("/api/given-up"):
             return None
         return {"step": sent["body"]["step"], "left": [each["kind"] for each in sent["body"]["left"]]}
+
+    def step_mainline_was_told(self):
+        """The step of the cycle's Mainline was last told of, with its
+        scenario, or None when it was told of none."""
+        told = self.room / "steps.body"
+        return json.loads(told.read_text()) if told.exists() else None
+
+    def times_mainline_was_told(self):
+        """How many times the cycle has told Mainline a step."""
+        log = self.room / "steps.log"
+        return len(log.read_text().splitlines()) if log.exists() else 0
 
     def where(self):
         """The main agent asks where the cycle is."""
