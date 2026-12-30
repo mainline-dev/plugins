@@ -1,5 +1,5 @@
 """When the coding agent is stuck it keeps the failing test. The developer
-can still drop the work or stop the cycle and take over."""
+can still drop the work, or give the story up and take over."""
 
 import unittest
 
@@ -47,7 +47,8 @@ class WhenTheCodingAgentIsStuck(unittest.TestCase):
     def test_the_developer_can_take_over(self):
         self.agent_fails(3)
 
-        self.assertEqual(self.shop.stop(), 0)
+        self.assertNotEqual(self.shop.stop(), 0)
+        self.assertEqual(self.shop.gives_up(), 0)
         self.assertEqual(self.shop.changed(), ["checks/cards.sh", "engine/pay.txt"])
         self.assertNotEqual(self.shop.built(), 0)
         self.assertTrue(self.shop.said("No story"))
@@ -63,10 +64,10 @@ class WhenTheCodingAgentIsStuck(unittest.TestCase):
         self.shop.agent_adds("invoices")
         self.assertEqual(self.shop.built(), 0)
 
-    def test_a_change_made_by_the_developer_can_be_kept_by_stopping(self):
+    def test_a_change_made_by_the_developer_can_be_kept_by_giving_the_story_up(self):
         self.shop.write("engine/pay.txt", "takes cash and cards\n")
 
-        self.assertEqual(self.shop.stop(), 0)
+        self.assertEqual(self.shop.gives_up(), 0)
         self.assertEqual(self.shop.holds("engine/pay.txt"), "takes cash and cards\n")
 
 

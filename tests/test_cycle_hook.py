@@ -113,15 +113,17 @@ class TheMainAgentCantWriteTheCode(unittest.TestCase):
 
         self.assertIsNone(self.shop.runs_in_the_shell("mainline-cycle stop"))
 
-    def test_stopping_before_the_work_is_pushed_is_asked_about(self):
+    def test_stopping_before_the_work_is_pushed_is_refused_and_giving_up_is_asked_about(self):
         self.shop.suite_is_loud("junit")
         self.shop.has_a_remote()
         self.shop.start(reports=True)
         self.shop.scenario_is_committed("cards")
 
-        self.assertEqual(self.shop.runs_in_the_shell("mainline-cycle stop"), "ask")
+        self.assertIsNone(self.shop.runs_in_the_shell("mainline-cycle stop"))
+        self.assertNotEqual(self.shop.stop(), 0)
+        self.assertEqual(self.shop.runs_in_the_shell("mainline-cycle abandon"), "ask")
 
-    def test_stopping_part_way_through_a_scenario_is_asked_about(self):
+    def test_stopping_part_way_through_a_scenario_is_refused_and_giving_up_is_asked_about(self):
         self.shop.suite_is_loud("junit")
         self.shop.has_a_remote()
         self.shop.start(reports=True)
@@ -129,7 +131,9 @@ class TheMainAgentCantWriteTheCode(unittest.TestCase):
         self.shop.pushes()
         self.shop.scenario_is_red("coins", "Pay by coins")
 
-        self.assertEqual(self.shop.runs_in_the_shell("mainline-cycle stop"), "ask")
+        self.assertIsNone(self.shop.runs_in_the_shell("mainline-cycle stop"))
+        self.assertNotEqual(self.shop.stop(), 0)
+        self.assertEqual(self.shop.runs_in_the_shell("mainline-cycle abandon"), "ask")
 
     def test_stopping_before_anything_is_committed_is_asked_about(self):
         self.shop.has_a_remote()

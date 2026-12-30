@@ -140,18 +140,18 @@ BUILDING = ("red", "migration", "passed", *TIDYING, *FIXING)  # the steps in whi
 # names them, so the main agent is told what it can do and need not guess.
 STEPS_FROM = {
     "ready": ("red", "review", "suggest", "tidy", "secure", "fix", "unfixed", "rebase", "drop", "stop", "abandon"),
-    "unlinted": ("red", "drop", "stop", "abandon"),
-    "broken": ("red", "drop", "stop", "abandon"),
-    "passes": ("built", "retest", "drop", "stop", "abandon"),
-    "red": ("green", "red", "drop", "stop", "abandon"),
-    "migration": ("agree", "green", "drop", "stop", "abandon"),
-    "conflict": ("wrong", "drop", "stop", "abandon"),
-    "outdated": ("update", "wrong", "drop", "stop", "abandon"),
-    "passed": ("commit", "green", "drop", "stop", "abandon"),
-    "tidying": ("green", "drop", "stop", "abandon"),
-    "tidied": ("commit", "green", "drop", "stop", "abandon"),
-    "fixing": ("green", "drop", "stop", "abandon"),
-    "fixed": ("commit", "green", "drop", "stop", "abandon"),
+    "unlinted": ("red", "drop", "abandon"),
+    "broken": ("red", "drop", "abandon"),
+    "passes": ("built", "retest", "drop", "abandon"),
+    "red": ("green", "red", "drop", "abandon"),
+    "migration": ("agree", "green", "drop", "abandon"),
+    "conflict": ("wrong", "drop", "abandon"),
+    "outdated": ("update", "wrong", "drop", "abandon"),
+    "passed": ("commit", "green", "drop", "abandon"),
+    "tidying": ("green", "drop", "abandon"),
+    "tidied": ("commit", "green", "drop", "abandon"),
+    "fixing": ("green", "drop", "abandon"),
+    "fixed": ("commit", "green", "drop", "abandon"),
 }
 AGENT = "claude-code"  # whose plugin this comes with, unless MAINLINE_AGENT, Codex, Antigravity or Grok names another
 TESTERS_RUN = re.compile(r"^Mainline-Tester-Run: (\S+)\s*$", re.MULTILINE)
@@ -1229,8 +1229,14 @@ def drop(story, args):
 
 
 def stop(story, args):
+    """Ends the cycle once the story owes nothing. Until then it goes on, or
+    the developer gives the story up."""
     if story.known is None:
         raise Stop("No story is being worked here.")
+    owes = owed(story)
+    if owes:
+        raise Stop("\n".join(["The story isn't finished, so its cycle goes on. Only the developer gives a story up: "
+                              "mainline-cycle abandon.", *said_owed(owes)]))
     end(story)
 
 
@@ -1483,7 +1489,8 @@ def secure(story, args):
     if unsettled(story):
         raise Stop("\n".join(["Settle what it found before, then check again:", *listed(story)]))
     answer, _ = story.specialist(args.job)
-    story.keep(problems=[*problems(story), *answer.get("heads_ups", [])])
+    story.keep(problems=[*problems(story), *answer.get("heads_ups", [])],
+               secured_for=(story.known["commits"] or [None])[-1])
     if not unsettled(story):
         print("The security specialist found nothing to settle.")
         return what_to_record(story)
@@ -1673,12 +1680,15 @@ def story_around(folder):
 def settled(step, asked, command):
     """Whether a step of the developer's needs no answer from them: a start
     with the suite and reports Mainline names for the repo, unless Mainline
-    has it wait, or a stop once every commit of the story is pushed."""
+    has it wait, a stop the cycle refuses because the story still owes
+    something, or a stop once every commit of the story is pushed."""
     if step == "start":
         return starts_as_mainline_says(asked.get("cwd", "."), command)
     if step != "stop":
         return False
     story = story_around(pathlib.Path(os.path.realpath(asked.get("cwd", "."))))
+    if story and story.known and owed_here(story):
+        return True
     if not story or not story.known or story.known["step"] != "ready" or not story.known["commits"]:
         return False
     git = story.checkout.git
@@ -1942,24 +1952,45 @@ def show(said):
     print("\n".join(said))
 
 
-def owed(story):
-    """What the story still owes before its cycle can end, each as its kind
-    and what to say of it: work in hand that isn't committed, security
-    problems not settled, and commits that aren't pushed."""
+def owed_here(story):
+    """What the story still owes that this checkout alone can tell, each as
+    its kind and what to say of it: work in hand that isn't committed, a step
+    of its play not yet done on all of it, security problems not settled, and
+    commits that aren't pushed. A checkout with no remote has nowhere to push."""
     known, git, owes = story.known, story.checkout.git, []
+    play, commits = known.get("play") or [], known.get("commits") or []
     if known["step"] in MAKING:
         owes.append(("fix" if known["step"] in FIXING else "refactoring", f"the {MAKING[known['step']]} isn't committed"))
     elif known["step"] != "ready":
         owes.append(("scenario", f"\"{known.get('scenario')}\" isn't committed"))
-    if "refactorer" in (known.get("play") or []) and known.get("last_scenario") != known.get("suggested_for"):
+    if "refactorer" in play and known.get("last_scenario") != known.get("suggested_for"):
         owes.append(("tidying", "the refactorer hasn't read the story since its last scenario"))
     if unsettled(story):
         owes.append(("security", f"{len(unsettled(story))} of the problems found aren't settled"))
-    ahead = int(git("rev-list", "--count", "HEAD", "--not", "--remotes").strip()) if git("remote").strip() else \
-        len(known["commits"])
-    if known["commits"] and ahead:
+    elif "security" in play and commits and known.get("secured_for") != commits[-1]:
+        owes.append(("security", "the security check hasn't read the story since its last commit"))
+    ahead = int(git("rev-list", "--count", "HEAD", "--not", "--remotes").strip()) if git("remote").strip() else 0
+    if commits and ahead:
         owes.append(("push", f"{ahead} of its commits aren't pushed" if ahead > 1 else "its commit isn't pushed"))
     return owes
+
+
+def owed(story):
+    """What the story still owes before its cycle can end. Once nothing is
+    owed here and its commits are pushed, a green trunk is owed until
+    Mainline plainly says trunk is green with the story's last commit on it."""
+    owes = owed_here(story)
+    commits = story.known.get("commits") or []
+    if not owes and commits and story.checkout.git("remote").strip():
+        status, said = post_to_mainline(story.known.get("record") or {}, "trunk", {"commit": commits[-1]}) or (None, {})
+        if status != "200" or said.get("trunk") != "green":
+            owes.append(("trunk", f"Mainline says trunk is {said['trunk']}" if isinstance(said.get("trunk"), str) else
+                         "Mainline hasn't said trunk is green"))
+    return owes
+
+
+def said_owed(owes):
+    return ["Still owed:" if owes else "Nothing is owed.", *(f"  {kind}: {what}" for kind, what in owes)]
 
 
 def status(story, args):
@@ -1970,7 +2001,7 @@ def status(story, args):
     step, owes = story.known["step"], owed(story)
     show([f"{story.known['story']} is being worked here.", f"Step: {step}",
           f"Steps it can take now: {', '.join(STEPS_FROM.get(step, ()))}.",
-          "Still owed:" if owes else "Nothing is owed.", *(f"  {kind}: {what}" for kind, what in owes)])
+          *said_owed(owes)])
 
 
 def can_take_now():

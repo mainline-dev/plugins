@@ -97,6 +97,71 @@ class TheCycleTakesOnlyTheStepsItsTableAllows(unittest.TestCase):
 
         self.assertNotEqual(self.shop.where(), 0)
 
+    def pushed(self, *play):
+        self.shop.play_has(*play)
+        self.shop.has_a_remote()
+        self.shop.start(reports=True)
+        self.shop.scenario_is_committed("cards")
+        self.shop.pushes()
+
+    def test_ending_is_refused_while_a_scenario_is_in_hand(self):
+        self.part_way()
+
+        self.assertNotEqual(self.shop.stop(), 0)
+
+        self.assertEqual(self.shop.still_owed(), ["scenario", "push"])
+        self.assertEqual(self.shop.where(), 0)
+
+    def test_ending_is_refused_while_a_commit_is_not_pushed(self):
+        self.shop.has_a_remote()
+        self.shop.start(reports=True)
+        self.shop.scenario_is_committed("cards")
+
+        self.assertNotEqual(self.shop.stop(), 0)
+
+        self.assertEqual(self.shop.still_owed(), ["push"])
+
+    def test_ending_is_refused_while_the_play_owes_tidying(self):
+        self.pushed("tester", "builder", "refactorer")
+
+        self.assertNotEqual(self.shop.stop(), 0)
+
+        self.assertEqual(self.shop.still_owed(), ["tidying"])
+
+    def test_ending_is_refused_while_the_play_owes_a_security_check(self):
+        self.pushed("tester", "builder", "security")
+
+        self.assertNotEqual(self.shop.stop(), 0)
+        self.assertEqual(self.shop.still_owed(), ["security"])
+
+        self.shop.security_will_find()
+        self.assertEqual(self.shop.secure(), 0, self.shop.output)
+        self.shop.mainline_will_answer(200, trunk="green")
+        self.assertEqual(self.shop.stop(), 0, self.shop.output)
+
+    def test_ending_is_refused_until_trunk_is_green(self):
+        self.pushed()
+        self.shop.mainline_will_answer(200, trunk="running")
+
+        self.assertNotEqual(self.shop.stop(), 0)
+        self.assertEqual(self.shop.still_owed(), ["trunk"])
+
+        self.shop.mainline_will_answer(200, trunk="green")
+        self.assertEqual(self.shop.stop(), 0, self.shop.output)
+        self.assertNotEqual(self.shop.where(), 0)
+
+    def test_ending_is_refused_when_mainline_cant_say_trunk_is_green(self):
+        self.pushed()
+
+        self.assertNotEqual(self.shop.stop(), 0)
+
+        self.assertEqual(self.shop.still_owed(), ["trunk"])
+
+    def test_a_stop_that_will_be_refused_isnt_asked_about(self):
+        self.part_way()
+
+        self.assertIsNone(self.shop.runs_in_the_shell("mainline-cycle stop"))
+
 
 if __name__ == "__main__":
     unittest.main()
