@@ -471,6 +471,11 @@ class Story:
         tests, hidden = self.known["testers"]
         return [path for path in paths if inside(path, tests) and not inside(path, hidden)]
 
+    def off_limits(self, paths):
+        """Those of the paths the main agent may not change: the tester's, on
+        a play that has one."""
+        return [] if self.known.get("own_tests") else self.testers_paths(paths)
+
     def remember_run(self, paths):
         """Names the tester's run, and keeps what it left in each of its
         paths: the blob, or None for a file it took away."""
@@ -699,7 +704,7 @@ def commit_check(message_file):
         return True
     listed = story.checkout.git("diff", "--cached", "--name-only", "--no-renames", "-z")
     staged = [path for path in listed.split("\0") if path]
-    theirs = [] if story.known.get("own_tests") else story.testers_paths(staged)
+    theirs = story.off_limits(staged)
     if not theirs:
         return True
     named = TESTERS_RUN.findall(pathlib.Path(message_file).read_text(errors="replace"))
@@ -1012,7 +1017,7 @@ def stage_own_changes(story):
     """Stages what the main agent changed since the last step. The tests are
     still only the tester's, so a change to one of them stops it."""
     changed = story.checkout.between(story.known["tree"], story.checkout.snapshot())
-    theirs = [] if story.known.get("own_tests") else story.testers_paths(changed)
+    theirs = story.off_limits(changed)
     if theirs:
         raise Stop("Only the tester changes these, and they changed since the last step. Put them back as they were:\n"
                    + "\n".join(f"  {path}" for path in theirs))
