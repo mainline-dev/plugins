@@ -74,8 +74,8 @@ them depends on what the main agent is told.
 The plugin's hook allows each step, run alone by this script's full path, so
 the developer isn't asked about it. A step joined to another command is
 refused. A start is allowed only when Mainline says the developer agreed to
-its suite, and they agreed to its linter in this checkout before. Any other
-command is left to the app, and Mainline is told how many were as the cycle
+its suite, and they have let one start in this checkout before with its linter
+and its migrations. Any other command is left to the app, and Mainline is told how many were as the cycle
 ends. Some steps are the developer's to decide, and the app asks them first:
 
   mainline-cycle agree     run the migration the coding agent wrote, with the suite
@@ -2052,22 +2052,13 @@ def starts_as_mainline_says(cwd, command):
 
 def agreed_before(cwd, given):
     """Whether the developer let a story start here with this linter before,
-    and every migration they had wait then still waits. Before the first
-    start here, whether it has every migration of the repo's wait."""
+    and every migration they had wait then still waits. The first start in a
+    checkout is theirs to allow, since Mainline knows neither."""
     story = story_around(pathlib.Path(os.path.realpath(cwd)))
     agreed = agreed_here(story.checkout) if story else NOTHING_AGREED
     if (given.lint or agreed["lint"]) and given.lint not in agreed["lint"]:
         return False
-    if agreed["migrations"] is None:
-        return bool(given.migrations) and not (story and migrations_left_out(story, given.migrations))
-    return set(agreed["migrations"]) <= set(given.migrations)
-
-
-def migrations_left_out(story, named):
-    """Files of the repo's that look like migrations by the folder they are
-    in, and are in none of those named."""
-    return [path for path in story.checkout.git("ls-files", "-z").split("\0")
-            if {"migrate", "migrations"} & {part.casefold() for part in path.split("/")[:-1]} and not inside(path, named)]
+    return agreed["migrations"] is not None and set(agreed["migrations"]) <= set(given.migrations)
 
 
 def mainline_has_their_yes(record, given):
@@ -2083,11 +2074,13 @@ def question(step, asked, command):
     story = story_around(pathlib.Path(os.path.realpath(asked.get("cwd", "."))))
     if step == "start":
         try:
-            named = given_to_start(command)[0].migrations
+            given = given_to_start(command)[0]
         except ValueError:
-            named = []
-        waits = "" if named else " It names no folder of migrations, so none would wait for your yes."
-        return f"Start working a story with these commands? The cycle then runs them without asking again.{waits}\n\n{command}"
+            given = argparse.Namespace(lint=None, migrations=[])
+        lint = "" if given.lint else " It names no linter, so none would run."
+        waits = "" if given.migrations else " It names no folder of migrations, so none would wait for your yes."
+        return ("Start working a story with these commands? The cycle then runs them without asking again, for later stories in "
+                f"this checkout too.{lint}{waits}\n\n{command}")
     if step == "built":
         scenario = story.known.get("scenario") if story and story.known else None
         return (f"Keep the tester's test for \"{scenario or 'this scenario'}\", which passes already, because an earlier "

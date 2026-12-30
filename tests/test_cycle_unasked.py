@@ -217,12 +217,14 @@ class TheHookAllowsTheCyclesSteps(unittest.TestCase):
         return f"{self.cycle} start {job} --suite {suite} --reports '{REPORTS}'{more}"
 
     def test_a_start_with_the_suite_the_developer_agreed_to_runs_unasked(self):
+        self.shop.developer_has_let_a_story_start(migrations=["engine/migrations"])
         self.shop.mainline_will_answer(200, step="suite", work="go_on")
 
         self.assertEqual(self.says(self.start()), "allow")
         self.assertEqual(self.shop.sent_to_mainline()["body"], {"step": "suite", "command": "./suite", "report": REPORTS})
 
     def test_a_suite_only_the_job_file_vouches_for_is_asked_about(self):
+        self.shop.developer_has_let_a_story_start(migrations=["engine/migrations"])
         self.shop.mainline_will_answer(200, step="suite", work="wait")
         self.assertEqual(self.says(self.start()), "ask")
 
@@ -230,6 +232,7 @@ class TheHookAllowsTheCyclesSteps(unittest.TestCase):
         self.assertEqual(self.says(self.start()), "ask")
 
     def test_a_yes_from_anywhere_but_mainline_counts_for_nothing(self):
+        self.shop.developer_has_let_a_story_start(migrations=["engine/migrations"])
         self.shop.mainline_will_answer(200, step="suite", work="go_on")
         start = self.start()
         path = start.split(" start ")[1].split(" --suite")[0]
@@ -242,6 +245,7 @@ class TheHookAllowsTheCyclesSteps(unittest.TestCase):
         self.assertEqual(self.says(start), "ask")
 
     def test_another_suite_is_asked_about(self):
+        self.shop.developer_has_let_a_story_start(migrations=["engine/migrations"])
         self.shop.mainline_will_answer(200, step="suite", work="go_on")
 
         self.assertEqual(self.says(self.start(suite="'./suite; rm -rf x'")), "ask")
@@ -267,22 +271,21 @@ class TheHookAllowsTheCyclesSteps(unittest.TestCase):
         self.assertEqual(self.says(self.start(more=" --lint 'rm -rf x'")), "ask")
         self.assertEqual(self.says(self.start()), "ask", "the linter agreed to is left out")
 
-    def test_a_start_that_has_no_migration_wait_is_asked_about_once(self):
+    def test_the_first_start_in_a_checkout_is_asked_about_and_says_what_is_left_out(self):
         self.shop.mainline_will_answer(200, step="suite", work="go_on")
-        self.shop.suite_is_loud("junit")
+        self.shop.developer_commits("db/schema_changes/001_till.txt", "add till\n")
+
+        self.assertEqual(self.says(self.start(more=" --lint true --migrations db/schema_changes")), "ask")
+        self.assertFalse(self.shop.said("names no"))
         self.assertEqual(self.says(self.start(more="")), "ask")
-        self.shop.starts_on_the_default_play()
-        self.shop.cycle_is_gone()
+        self.assertTrue(self.shop.said("names no linter"))
+        self.assertTrue(self.shop.said("names no folder of migrations"))
+
+    def test_a_start_like_one_they_let_begin_here_runs_unasked(self):
+        self.shop.developer_has_let_a_story_start()
         self.shop.mainline_will_answer(200, step="suite", work="go_on")
 
         self.assertEqual(self.says(self.start(more="")), "allow", self.shop.output)
-
-    def test_a_start_that_leaves_out_migrations_the_repo_has_is_asked_about(self):
-        self.shop.mainline_will_answer(200, step="suite", work="go_on")
-        self.shop.developer_commits("db/migrate/001_till.txt", "add till\n")
-
-        self.assertEqual(self.says(self.start()), "ask")
-        self.assertEqual(self.says(self.start(more=" --migrations db/migrate")), "allow", self.shop.output)
 
     def test_a_start_that_drops_the_migrations_agreed_to_here_is_asked_about(self):
         self.shop.mainline_will_answer(200, step="suite", work="go_on")

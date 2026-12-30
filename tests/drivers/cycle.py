@@ -208,7 +208,7 @@ class CycleDriver:
     def last_commit_trailers(self):
         return [line for line in self.shop.git("log", "-1", "--format=%(trailers:only,unfold)").splitlines() if line]
 
-    def steps_that_stop_for_a_yes(self, app, marked):
+    def steps_that_stop_for_a_yes(self, app, marked, first_here=False):
         shop, codex, stopped = Shop(), app == "Codex", []
         self.to_close.append(shop)
         shop.suite_is_loud("junit")
@@ -216,6 +216,8 @@ class CycleDriver:
             # Codex's first start only gives it its rules.
             shop.in_codex()
             shop.start()
+        if not first_here:
+            shop.developer_has_let_a_story_start(migrations=["migrate"])
         reports = str(shop.room / "reports" / "*.xml")
         job = shop.job_naming_the_suite("./suite", reports, confirm_first="suite" in marked)
         asked, start = shop.app_asks_before(

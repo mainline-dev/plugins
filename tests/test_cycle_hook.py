@@ -88,12 +88,14 @@ class TheMainAgentCantWriteTheCode(unittest.TestCase):
             self.assertIsNone(self.shop.runs_in_the_shell(command), command)
 
     def test_a_start_with_the_suite_mainline_names_runs_without_asking(self):
+        self.shop.developer_has_let_a_story_start(migrations=["migrate"])
         job = self.shop.job_naming_the_suite("./suite", "reports/*.xml")
 
         self.assertIsNone(self.shop.runs_in_the_shell(
             f"mainline-cycle start {job} --suite ./suite --reports 'reports/*.xml' --migrations migrate"))
 
     def test_a_start_with_another_suite_is_asked_about(self):
+        self.shop.developer_has_let_a_story_start(migrations=["migrate"])
         job = self.shop.job_naming_the_suite("./suite", "reports/*.xml")
 
         for start in (f"mainline-cycle start {job} --suite 'rm -rf .' --reports 'reports/*.xml' --migrations migrate",
@@ -207,6 +209,7 @@ class AStartWaitsWhenMainlineSaysTo(unittest.TestCase):
         self.assertTrue(self.shop.said("./suite"))
 
     def test_a_suite_they_said_yes_to_already_is_not(self):
+        self.shop.developer_has_let_a_story_start(migrations=["migrate"])
         self.assertIsNone(self.shop.runs_in_the_shell(self.start_with(confirm_first=False)))
 
     def test_a_start_tells_mainline_of_no_yes_as_only_the_app_can_ask_for_one(self):

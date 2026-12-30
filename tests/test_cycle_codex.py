@@ -175,6 +175,7 @@ class CodexGoesOnWhereClaudeCodeDoes(unittest.TestCase):
         return f"{self.shop.cycle()} start {self.shop.job_naming_the_suite('./suite', 'reports/*.xml', **more)} {self.suite}"
 
     def test_a_start_that_needs_no_yes_runs_without_one(self):
+        self.shop.developer_has_let_a_story_start(migrations=["migrate"])
         asked, ran = self.shop.app_asks_before(self.start_of(confirm_first=False), codex=True)
 
         self.assertFalse(asked)

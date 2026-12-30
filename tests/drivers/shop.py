@@ -401,10 +401,16 @@ sys.exit(bad)
     def sees_its_test_fail(self, scenario="Pay by card"):
         return self._run("red", self.own_job(scenario))
 
+    def developer_has_let_a_story_start(self, migrations=(), lint=None):
+        """A story was started in this checkout before with these, and the
+        developer was asked."""
+        assert self.start(migrations=migrations, lint=lint) == 0, self.output
+        self.cycle_is_gone()
+
     def cycle_is_gone(self):
         """The story's cycle has ended here, and what the developer agreed to
         in this checkout is still kept."""
-        (self.checkout / ".git" / "mainline-cycle" / "story.json").unlink(missing_ok=True)
+        assert self.stop() == 0, self.output
 
     def developer_commits(self, path, text):
         self.write(path, text)
