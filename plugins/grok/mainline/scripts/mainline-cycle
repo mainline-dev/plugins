@@ -1273,7 +1273,8 @@ def abandon(story, args):
     end(story)
     for each in left:
         print(f"  left, {each['kind']}: {each['what']}")
-    print("Mainline has it: the story was given up, with what was left." if answer and answer[0] == "200" else
+    print("Mainline has it: the story was given up, with what was left."
+          if answer and answer[1].get("said") in ("recorded", "used") else
           "Mainline wasn't told the story was given up. Tell the developer, so the story's history can say so.")
 
 

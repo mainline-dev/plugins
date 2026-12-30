@@ -77,9 +77,10 @@ class TheCycleTakesOnlyTheStepsItsTableAllows(unittest.TestCase):
 
     def test_giving_up_is_its_own_step(self):
         self.part_way()
-        self.shop.mainline_will_answer(200, said="recorded")
+        self.shop.mainline_will_answer(201, said="recorded")
 
         self.assertEqual(self.shop.gives_up(), 0, self.shop.output)
+        self.assertTrue(self.shop.said_mainline_has_it())
 
         self.assertEqual(self.shop.told_mainline_it_was_given_up(), {"step": "red", "left": ["scenario", "push"]})
         self.assertNotEqual(self.shop.where(), 0)
@@ -94,6 +95,7 @@ class TheCycleTakesOnlyTheStepsItsTableAllows(unittest.TestCase):
         self.part_way()
 
         self.assertEqual(self.shop.gives_up(), 0, self.shop.output)
+        self.assertFalse(self.shop.said_mainline_has_it())
 
         self.assertNotEqual(self.shop.where(), 0)
 

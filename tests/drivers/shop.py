@@ -668,6 +668,10 @@ sys.exit(bad)
         told = re.search(r"^Steps here: version (\d+)\. The play needs: version (\d+)\.$", self.output, re.MULTILINE)
         return bool(told) and int(told.group(2)) > int(told.group(1))
 
+    def said_mainline_has_it(self):
+        """Whether the cycle last said Mainline took what it was told."""
+        return bool(re.search(r"^Mainline has it\b", self.output, re.MULTILINE))
+
     def where(self):
         """The main agent asks where the cycle is."""
         return self._run("status")
