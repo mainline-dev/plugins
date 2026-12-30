@@ -43,6 +43,13 @@ class OnAPlayWithNoTester(unittest.TestCase):
                 self.shop.where()
                 self.assertIsNone(self.shop.step_it_is_on())
 
+    def test_a_job_that_names_another_story_than_its_pass_doesnt_begin_it(self):
+        self.shop.mainline_will_answer(200, step="suite", work="go_on")
+
+        self.assertNotEqual(self.shop.tries_the_default_play_with(self.shop.own_job(story="DEF67890")), 0)
+        self.shop.where()
+        self.assertIsNone(self.shop.step_it_is_on())
+
     def test_a_job_mainline_doesnt_know_doesnt_begin_it(self):
         self.shop.mainline_will_answer(401, error="unauthorized")
         self.assertNotEqual(self.shop.tries_the_default_play_with(self.shop.own_job()), 0)
@@ -158,7 +165,8 @@ class TheHookAllowsTheCyclesSteps(unittest.TestCase):
 
     def test_codex_refuses_a_step_that_is_the_developers_written_so_its_rules_miss_it(self):
         for command in (f'{self.cycle} "agree"', f"{self.cycle} a\\gree", f"{self.cycle} status\n{self.cycle} agree",
-                        f"{self.cycle}\nagree"):
+                        f"{self.cycle}\nagree", f"true;{self.cycle} agree", f"true&&{self.cycle} agree",
+                        f"true|{self.cycle} agree", f"({self.cycle} agree)"):
             with self.subTest(command=command):
                 self.assertEqual(self.shop.codex_runs_in_the_shell(command), "deny")
 
@@ -237,6 +245,14 @@ class TheHookAllowsTheCyclesSteps(unittest.TestCase):
         self.shop.mainline_will_answer(200, step="suite", work="go_on")
 
         self.assertEqual(self.says(self.start(suite="'./suite; rm -rf x'")), "ask")
+
+    def test_what_is_hidden_in_another_words_quotes_is_no_option(self):
+        self.shop.mainline_will_answer(200, step="suite", work="go_on")
+
+        for suite in ("'./suite --migrations migrate'", '"./suite --migrations migrate"', "./suite\\ --migrations\\ migrate"):
+            with self.subTest(suite=suite):
+                self.assertEqual(self.says(self.start(suite=suite, more="")), "ask")
+                self.assertTrue(self.shop.said("names no folder of migrations"))
 
     def test_a_linter_is_asked_about_until_it_was_agreed_to_here(self):
         self.shop.mainline_will_answer(200, step="suite", work="go_on")

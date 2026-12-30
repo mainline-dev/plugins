@@ -23,6 +23,8 @@ CODEX_SAYS = {"added": "Add", "updated": "Update", "deleted": "Delete"}
 CODEX_HOOKS = TOP / "plugins" / "codex" / "mainline" / "hooks" / "hooks.json"
 # What the developer sets for the plugin to name their machine.
 MACHINE_NAME = "MAINLINE_MACHINE_NAME"
+# The full ID of the story ABC12345, as Mainline has it in a pass.
+OWN_STORY = "abc12345-0000-4000-8000-000000000000"
 
 LAUNCHER = """#!/usr/bin/env python3
 import json, os, pathlib, subprocess, sys
@@ -327,14 +329,14 @@ sys.exit(bad)
             more += ["--migrations", path]
         return self._run("start", self._scenario_job("tester", "Pay by card", story), "--suite", suite, *more)
 
-    def _job(self, capability, story, **parts):
+    def _job(self, capability, short_id, **parts):
         path = self.room / f"{capability}-job.json"
         where = "https://elsewhere.example" if self.elsewhere else self.mainline
         record = {"url": f"{where}/api/runs", "token": self.job_pass}
         cycle = {"cycle": {"version": self.cycle_needed, "steps": [{"kind": kind} for kind in self.play]}} \
             if self.play or self.cycle_needed != 1 else {}
         path.write_text(json.dumps({"capability": capability, "image": "mainline/specialist:0.3.1",
-                                    "story": {"id": "1", "short_id": story, "title": "Checkout"}, "record": record,
+                                    "story": {"id": "1", "short_id": short_id, "title": "Checkout"}, "record": record,
                                     **cycle, **parts}))
         return str(path)
 
@@ -381,12 +383,12 @@ sys.exit(bad)
         return self._run("start", self.own_job(), "--suite", "./suite", "--reports", str(self.room / "reports" / "*.xml"),
                          *more)
 
-    def own_job(self, scenario="Pay by card", pass_for="coordinator", of_story="1", **parts):
+    def own_job(self, scenario="Pay by card", pass_for="coordinator", of_story=OWN_STORY, story="ABC12345", **parts):
         """The main agent's own job. Its pass says whose it is and of which
         story, as Mainline signed it, whatever the file around it says."""
         says = base64.urlsafe_b64encode(json.dumps({"capability": pass_for, "story": of_story}).encode()).decode()
-        return self._job("coordinator", "ABC12345", scenario={"name": scenario, "text": f"Scenario: {scenario}"},
-                         tests=["checks"], test_drivers=["checks/wiring"],
+        return self._job("coordinator", story, scenario={"name": scenario, "text": f"Scenario: {scenario}"},
+                         story={"id": OWN_STORY, "short_id": story, "title": "Checkout"}, tests=["checks"], test_drivers=["checks/wiring"],
                          record={"url": f"{self.mainline}/api/runs", "token": f"{says}:1.signed"}, **parts)
 
     def tries_the_default_play_with(self, job):

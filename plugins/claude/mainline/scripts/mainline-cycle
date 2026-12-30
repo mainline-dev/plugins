@@ -203,7 +203,7 @@ CODEX_RUNS = ("unasked", "red", "green", "commit", "rebase", "update", "review",
               "status")
 # A step of the cycle's as Codex's rules see it: one plain command, whose
 # program isn't quoted. Codex applies no rule to anything else.
-PLAIN = re.compile(r"[^\s'\"]*mainline-cycle[ \t]+\w+([ \t][^;&|<>`$()\n]*)?")
+PLAIN = re.compile(r"[^\s'\";&|<>`$()]*mainline-cycle[ \t]+\w+([ \t][^;&|<>`$()\n]*)?")
 # The files a patch of Codex's changes: those it adds, updates or deletes,
 # and where it moves one to.
 PATCHED = re.compile(r"^\*\*\* (?:(?:Add|Update|Delete) File|Move to): (.+?)\s*$", re.MULTILINE)
@@ -855,7 +855,8 @@ def made_for_the_coordinator(job, args):
         made_for = says["capability"], says["story"]
     except (KeyError, TypeError, ValueError, AttributeError):
         made_for = None
-    if made_for != (COORDINATOR, job["story"].get("id")):
+    named = job["story"].get("id"), job["story"]["short_id"]
+    if made_for != (COORDINATOR, named[0]) or named[1] != str(named[0])[:8].upper():
         raise Stop("Mainline didn't make this job for you on this story. Call get_job with coordinator as the capability, and "
                    "save the job unchanged.")
     status, _ = post_to_mainline(record, "steps-that-wait", {"step": "suite", "command": args.suite, "report": args.reports}) or \
@@ -2026,17 +2027,20 @@ def starting(parser=None):
     return step
 
 
+def given_to_start(command):
+    """What a start in a shell command is given, and the words it has no use
+    for. A ValueError when it can't be read as one."""
+    words = shlex.split(command[THEIRS.search(command).end():])
+    words = words[:next((at for at, word in enumerate(words) if word in ("|", "&&", "||", ";", "&")), len(words))]
+    return starting().parse_known_args(words)
+
+
 def starts_as_mainline_says(cwd, command):
     """Whether a start runs the suite, and reads the reports, that its job
     names and Mainline says the developer agreed to, with a linter they
     agreed to in this checkout before, and nothing else in their place."""
     try:
-        words = shlex.split(command[THEIRS.search(command).end():])
-    except ValueError:
-        return False
-    words = words[:next((at for at, word in enumerate(words) if word in ("|", "&&", "||", ";", "&")), len(words))]
-    try:
-        given, unread = starting().parse_known_args(words)
+        given, unread = given_to_start(command)
         job = json.loads(pathlib.Path(cwd, given.job).read_text())
         named, record = job.get("suite") or {}, job.get("record") or {}
     except (OSError, TypeError, ValueError, AttributeError):
@@ -2078,7 +2082,11 @@ def mainline_has_their_yes(record, given):
 def question(step, asked, command):
     story = story_around(pathlib.Path(os.path.realpath(asked.get("cwd", "."))))
     if step == "start":
-        waits = "" if "--migrations" in command else " It names no folder of migrations, so none would wait for your yes."
+        try:
+            named = given_to_start(command)[0].migrations
+        except ValueError:
+            named = []
+        waits = "" if named else " It names no folder of migrations, so none would wait for your yes."
         return f"Start working a story with these commands? The cycle then runs them without asking again.{waits}\n\n{command}"
     if step == "built":
         scenario = story.known.get("scenario") if story and story.known else None
