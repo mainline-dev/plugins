@@ -91,16 +91,16 @@ class TheMainAgentCantWriteTheCode(unittest.TestCase):
         job = self.shop.job_naming_the_suite("./suite", "reports/*.xml")
 
         self.assertIsNone(self.shop.runs_in_the_shell(
-            f"mainline-cycle start {job} --suite ./suite --reports 'reports/*.xml' "))
+            f"mainline-cycle start {job} --suite ./suite --reports 'reports/*.xml' --migrations migrate"))
 
     def test_a_start_with_another_suite_is_asked_about(self):
         job = self.shop.job_naming_the_suite("./suite", "reports/*.xml")
 
-        for start in (f"mainline-cycle start {job} --suite 'rm -rf .' --reports 'reports/*.xml'",
-                      f"mainline-cycle start {job} --suite ./suite --reports 'elsewhere/*.xml'",
-                      f"mainline-cycle start {job} --suite ./suite",
+        for start in (f"mainline-cycle start {job} --suite 'rm -rf .' --reports 'reports/*.xml' --migrations migrate",
+                      f"mainline-cycle start {job} --suite ./suite --reports 'elsewhere/*.xml' --migrations migrate",
+                      f"mainline-cycle start {job} --suite ./suite --migrations migrate",
                       f"mainline-cycle start {self.shop._scenario_job('tester', 'Pay by card', 'ABC12345')} "
-                      "--suite ./suite --reports 'reports/*.xml'"):
+                      "--suite ./suite --reports 'reports/*.xml' --migrations migrate"):
             with self.subTest(start=start):
                 self.assertEqual(self.shop.runs_in_the_shell(start), "ask")
 
@@ -200,7 +200,7 @@ class AStartWaitsWhenMainlineSaysTo(unittest.TestCase):
 
     def start_with(self, **more):
         return f"mainline-cycle start {self.shop.job_naming_the_suite('./suite', 'reports/*.xml', **more)} " \
-               "--suite ./suite --reports 'reports/*.xml'"
+               "--suite ./suite --reports 'reports/*.xml' --migrations migrate"
 
     def test_a_suite_the_developer_is_to_say_yes_to_is_asked_about(self):
         self.assertEqual(self.shop.runs_in_the_shell(self.start_with(confirm_first=True)), "ask")

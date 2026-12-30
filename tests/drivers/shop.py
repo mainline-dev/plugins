@@ -5,6 +5,7 @@ The made-up shop keeps its code in engine/, its tests in checks/, and runs
 them with ./suite, which passes when every check does."""
 
 import ast
+import base64
 import json
 import os
 import pathlib
@@ -376,12 +377,20 @@ sys.exit(bad)
         more = [] if lint is None else ["--lint", lint]
         for path in migrations:
             more += ["--migrations", path]
+        self.mainline_will_answer(200, step="suite", work="wait")
         return self._run("start", self.own_job(), "--suite", "./suite", "--reports", str(self.room / "reports" / "*.xml"),
                          *more)
 
-    def own_job(self, scenario="Pay by card", **parts):
+    def own_job(self, scenario="Pay by card", pass_for="coordinator", of_story="1", **parts):
+        """The main agent's own job. Its pass says whose it is and of which
+        story, as Mainline signed it, whatever the file around it says."""
+        says = base64.urlsafe_b64encode(json.dumps({"capability": pass_for, "story": of_story}).encode()).decode()
         return self._job("coordinator", "ABC12345", scenario={"name": scenario, "text": f"Scenario: {scenario}"},
-                         tests=["checks"], test_drivers=["checks/wiring"], **parts)
+                         tests=["checks"], test_drivers=["checks/wiring"],
+                         record={"url": f"{self.mainline}/api/runs", "token": f"{says}:1.signed"}, **parts)
+
+    def tries_the_default_play_with(self, job):
+        return self._run("start", job, "--suite", "./suite", "--reports", str(self.room / "reports" / "*.xml"))
 
     def writes_a_test_for(self, word):
         """The main agent writes the scenario's test itself."""
@@ -394,6 +403,18 @@ sys.exit(bad)
         """The story's cycle has ended here, and what the developer agreed to
         in this checkout is still kept."""
         (self.checkout / ".git" / "mainline-cycle" / "story.json").unlink(missing_ok=True)
+
+    def developer_commits(self, path, text):
+        self.write(path, text)
+        self.git("add", path)
+        self.git("commit", "-q", "-m", f"add {path}")
+
+    def gits_folder_is_elsewhere(self):
+        """The checkout's own git folder lives outside it, as a submodule's
+        does. Returns where."""
+        elsewhere = self.room / "kept-elsewhere"
+        self.git("init", "-q", f"--separate-git-dir={elsewhere}")
+        return elsewhere
 
     def commands_mainline_was_told_were_left(self):
         """How many commands Mainline was last told were left to the app, or

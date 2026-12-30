@@ -169,7 +169,7 @@ class CodexGoesOnWhereClaudeCodeDoes(unittest.TestCase):
         self.addCleanup(self.shop.close)
         self.shop.in_codex()
         self.shop.start()
-        self.suite = "--suite ./suite --reports 'reports/*.xml'"
+        self.suite = "--suite ./suite --reports 'reports/*.xml' --migrations migrate"
 
     def start_of(self, **more):
         return f"{self.shop.cycle()} start {self.shop.job_naming_the_suite('./suite', 'reports/*.xml', **more)} {self.suite}"

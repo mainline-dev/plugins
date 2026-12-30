@@ -117,6 +117,7 @@ other way stops the cycle.
 It needs git and Python 3.9 or later, and nothing else."""
 
 import argparse
+import base64
 import glob
 import json
 import os
@@ -202,7 +203,7 @@ CODEX_RUNS = ("unasked", "red", "green", "commit", "rebase", "update", "review",
               "status")
 # A step of the cycle's as Codex's rules see it: one plain command, whose
 # program isn't quoted. Codex applies no rule to anything else.
-PLAIN = re.compile(r"[^\s'\"]*mainline-cycle\s+\w+(\s[^;&|<>`$()]*)?")
+PLAIN = re.compile(r"[^\s'\"]*mainline-cycle[ \t]+\w+([ \t][^;&|<>`$()\n]*)?")
 # The files a patch of Codex's changes: those it adds, updates or deletes,
 # and where it moves one to.
 PATCHED = re.compile(r"^\*\*\* (?:(?:Add|Update|Delete) File|Move to): (.+?)\s*$", re.MULTILINE)
@@ -812,6 +813,8 @@ def start(story, args):
     if job["capability"] not in ("tester", COORDINATOR):
         raise Stop(f"A story starts from the tester's job, or the coordinator's own, and this is the {job['capability']}'s.")
     own = job["capability"] == COORDINATOR
+    if own:
+        made_for_the_coordinator(job, args)
     follows(job)
     name = job["story"]["short_id"]
     if story.checkout.git("status", "--porcelain", "--untracked-files=no").strip():
@@ -841,6 +844,27 @@ def start(story, args):
     print(f"{name} is being worked. {next_test(story, 'the first scenario')}")
 
 
+def made_for_the_coordinator(job, args):
+    """Stops unless Mainline made this job for the main agent, on this story.
+    It makes one only on a play where nobody else writes the tests. The job
+    is a file the main agent could have changed, so its pass is read, and
+    Mainline is asked whether the pass is one it signed."""
+    record = job.get("record") or {}
+    try:
+        says = json.loads(base64.urlsafe_b64decode(record["token"].split(":")[0]))
+        made_for = says["capability"], says["story"]
+    except (KeyError, TypeError, ValueError, AttributeError):
+        made_for = None
+    if made_for != (COORDINATOR, job["story"].get("id")):
+        raise Stop("Mainline didn't make this job for you on this story. Call get_job with coordinator as the capability, and "
+                   "save the job unchanged.")
+    status, _ = post_to_mainline(record, "steps-that-wait", {"step": "suite", "command": args.suite, "report": args.reports}) or \
+        (None, {})
+    if status != "200":
+        raise Stop("Mainline couldn't be asked whether it made this job, so the story isn't begun. Get a new job, then run "
+                   "mainline-cycle start again.")
+
+
 def now():
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 
@@ -852,7 +876,7 @@ def next_test(story, which="the next scenario"):
     return f"Next: the tester, on {which}."
 
 
-NOTHING_AGREED = {"lint": [], "migrations": []}
+NOTHING_AGREED = {"lint": [], "migrations": None}  # None: they were never asked
 
 
 def agreed_here(checkout):
@@ -1797,12 +1821,13 @@ def names_a_step(words):
     return len(words) > 1 and os.path.basename(words[0]) == "mainline-cycle" and words[1] in STEPS
 
 
-def runs_a_step(words):
-    """Whether the words run one of the cycle's steps in any way at all, such
+def step_run_by(words):
+    """The step of the cycle's these words run and what it is given, as the
+    shell hands them over, or nothing. However the step is run counts, such
     as through python3 or with a variable set first."""
     while words and (re.fullmatch(r"\w+=.*", words[0], re.DOTALL) or re.fullmatch(r"python[\d.]*|env", os.path.basename(words[0]))):
         words = words[1:]
-    return names_a_step(words)
+    return words[1:] if names_a_step(words) else []
 
 
 def of_the_shell(cwd, command):
@@ -1812,10 +1837,12 @@ def of_the_shell(cwd, command):
     to anything else would take that along with it, so it is refused."""
     parts, plain = segments(command)
     each = [words_of(part) for part in parts]
-    if not plain and any(map(runs_a_step, each)):
+    if not plain and any(map(step_run_by, each)):
         return "deny", ("A step of the cycle runs alone, so nothing else is allowed along with it. Run it as one plain "
                         "command: no pipe, redirect or variable, and nothing before or after it.")
-    waits = waits_for_them({"cwd": cwd}, command)
+    # Read from the words themselves: a name with quotes in it is the same step to the shell.
+    step = step_run_by(each[0]) if plain else []
+    waits = waits_for_them({"cwd": cwd}, shlex.join(["mainline-cycle", *step]) if step else command)
     if waits:
         return "ask", question(waits[0], {"cwd": cwd}, waits[1])
     if plain and names_a_step(each[0]) and os.path.isabs(each[0][0]) and \
@@ -1844,7 +1871,9 @@ def hook(asked, codex=False):
         return of_the_shell(asked.get("cwd") or ".", wants.get("command", ""))
     if asked.get("tool_name") == "Bash":
         step = THEIRS.search(wants.get("command", ""))
-        if step and codex and not PLAIN.fullmatch(wants["command"].strip()):
+        theirs = step or any(step_run_by(words_of(part))[:1] == [each] for part in segments(wants.get("command", ""))[0]
+                             for each in CODEX_ASKS)
+        if theirs and not PLAIN.fullmatch(wants["command"].strip()):
             return "deny", ("Codex asks the developer before this step only when it is run as a plain command: the "
                             "script's full path, not quoted, then the step and its arguments, with nothing before or "
                             "after.")
@@ -1870,8 +1899,8 @@ def hook(asked, codex=False):
 def edit(asked, path):
     """Whether the main agent may write a file: deny, and why, or None."""
     path = pathlib.Path(os.path.realpath(os.path.join(asked.get("cwd", "."), path)))
-    folders = [part.casefold() for part in path.parts[:-1]]  # as some disks take .GIT for .git
-    if ".git" in folders and "mainline-cycle" in folders[folders.index(".git"):]:
+    if any(each.name.casefold() == "mainline-cycle" and (each.parent / "HEAD").exists() or
+           {".git", "mainline-cycle"} <= {part.casefold() for part in each.parts} for each in path.parents):
         return "deny", f"{path.name} is what the cycle remembers. Only the cycle writes it."
     story = story_around(path.parent)
     if story is None or story.known is None:
@@ -2019,10 +2048,22 @@ def starts_as_mainline_says(cwd, command):
 
 def agreed_before(cwd, given):
     """Whether the developer let a story start here with this linter before,
-    and every migration they had wait then still waits."""
+    and every migration they had wait then still waits. Before the first
+    start here, whether it has every migration of the repo's wait."""
     story = story_around(pathlib.Path(os.path.realpath(cwd)))
     agreed = agreed_here(story.checkout) if story else NOTHING_AGREED
-    return (not given.lint or given.lint in agreed["lint"]) and set(agreed["migrations"]) <= set(given.migrations)
+    if (given.lint or agreed["lint"]) and given.lint not in agreed["lint"]:
+        return False
+    if agreed["migrations"] is None:
+        return bool(given.migrations) and not (story and migrations_left_out(story, given.migrations))
+    return set(agreed["migrations"]) <= set(given.migrations)
+
+
+def migrations_left_out(story, named):
+    """Files of the repo's that look like migrations by the folder they are
+    in, and are in none of those named."""
+    return [path for path in story.checkout.git("ls-files", "-z").split("\0")
+            if {"migrate", "migrations"} & {part.casefold() for part in path.split("/")[:-1]} and not inside(path, named)]
 
 
 def mainline_has_their_yes(record, given):
@@ -2037,7 +2078,8 @@ def mainline_has_their_yes(record, given):
 def question(step, asked, command):
     story = story_around(pathlib.Path(os.path.realpath(asked.get("cwd", "."))))
     if step == "start":
-        return f"Start working a story with these commands? The cycle then runs them without asking again.\n\n{command}"
+        waits = "" if "--migrations" in command else " It names no folder of migrations, so none would wait for your yes."
+        return f"Start working a story with these commands? The cycle then runs them without asking again.{waits}\n\n{command}"
     if step == "built":
         scenario = story.known.get("scenario") if story and story.known else None
         return (f"Keep the tester's test for \"{scenario or 'this scenario'}\", which passes already, because an earlier "

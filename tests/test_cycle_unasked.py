@@ -34,6 +34,24 @@ class OnAPlayWithNoTester(unittest.TestCase):
                          ["checks/cards.sh", "engine/pay.txt"])
         self.assertEqual(self.shop.runs("tester"), [])
 
+    def test_a_job_made_for_another_specialist_or_story_doesnt_begin_it(self):
+        self.shop.mainline_will_answer(200, step="suite", work="go_on")
+
+        for parts in ({"pass_for": "tester"}, {"of_story": "2"}):
+            with self.subTest(parts=parts):
+                self.assertNotEqual(self.shop.tries_the_default_play_with(self.shop.own_job(**parts)), 0)
+                self.shop.where()
+                self.assertIsNone(self.shop.step_it_is_on())
+
+    def test_a_job_mainline_doesnt_know_doesnt_begin_it(self):
+        self.shop.mainline_will_answer(401, error="unauthorized")
+        self.assertNotEqual(self.shop.tries_the_default_play_with(self.shop.own_job()), 0)
+
+        self.shop.mainline_is_not_there()
+        self.assertNotEqual(self.shop.tries_the_default_play_with(self.shop.own_job()), 0)
+        self.shop.where()
+        self.assertIsNone(self.shop.step_it_is_on())
+
     def test_nothing_is_committed_before_the_test_was_seen_to_fail(self):
         self.shop.starts_on_the_default_play()
         self.shop.writes_a_test_for("cards")
@@ -129,6 +147,21 @@ class TheHookAllowsTheCyclesSteps(unittest.TestCase):
             with self.subTest(step=step):
                 self.assertEqual(self.says(f"{self.cycle} {step}"), "ask")
 
+    def test_a_step_that_is_the_developers_asks_however_its_name_is_written(self):
+        self.shop.starts_on_the_default_play()
+
+        for step in ('"agree"', "'agree'", "a\\gree", 'dr"op"', "''abandon", '"unfixed" 1', "  '' agree", "\\\nagree"):
+            with self.subTest(step=step):
+                self.assertNotEqual(self.says(f"{self.cycle} {step}"), "allow")
+        self.assertEqual(self.says(f'{self.cycle} "agree"'), "ask")
+        self.assertEqual(self.says(f'python3 {self.cycle} "agree"'), "ask")
+
+    def test_codex_refuses_a_step_that_is_the_developers_written_so_its_rules_miss_it(self):
+        for command in (f'{self.cycle} "agree"', f"{self.cycle} a\\gree", f"{self.cycle} status\n{self.cycle} agree",
+                        f"{self.cycle}\nagree"):
+            with self.subTest(command=command):
+                self.assertEqual(self.shop.codex_runs_in_the_shell(command), "deny")
+
     def test_a_stop_that_will_be_refused_runs_unasked(self):
         self.shop.suite_is_loud("junit")
         self.shop.starts_on_the_default_play()
@@ -171,7 +204,7 @@ class TheHookAllowsTheCyclesSteps(unittest.TestCase):
 
     # The suite runs as I agreed.
 
-    def start(self, suite="./suite", more=""):
+    def start(self, suite="./suite", more=" --migrations engine/migrations"):
         job = self.shop.own_job(suite={"command": "./suite", "report": REPORTS, "confirm_first": False})
         return f"{self.cycle} start {job} --suite {suite} --reports '{REPORTS}'{more}"
 
@@ -208,20 +241,41 @@ class TheHookAllowsTheCyclesSteps(unittest.TestCase):
     def test_a_linter_is_asked_about_until_it_was_agreed_to_here(self):
         self.shop.mainline_will_answer(200, step="suite", work="go_on")
         self.shop.suite_is_loud("junit")
-        self.assertEqual(self.says(self.start(more=" --lint true")), "ask")
+        waits = " --migrations engine/migrations"
+        self.assertEqual(self.says(self.start(more=f"{waits} --lint true")), "ask")
         self.shop.starts_on_the_default_play(lint="true")
         self.shop.cycle_is_gone()
+        self.shop.mainline_will_answer(200, step="suite", work="go_on")
 
         self.assertEqual(self.says(self.start(more=" --lint true")), "allow", self.shop.output)
         self.assertEqual(self.says(self.start(more=" --lint 'rm -rf x'")), "ask")
+        self.assertEqual(self.says(self.start()), "ask", "the linter agreed to is left out")
+
+    def test_a_start_that_has_no_migration_wait_is_asked_about_once(self):
+        self.shop.mainline_will_answer(200, step="suite", work="go_on")
+        self.shop.suite_is_loud("junit")
+        self.assertEqual(self.says(self.start(more="")), "ask")
+        self.shop.starts_on_the_default_play()
+        self.shop.cycle_is_gone()
+        self.shop.mainline_will_answer(200, step="suite", work="go_on")
+
+        self.assertEqual(self.says(self.start(more="")), "allow", self.shop.output)
+
+    def test_a_start_that_leaves_out_migrations_the_repo_has_is_asked_about(self):
+        self.shop.mainline_will_answer(200, step="suite", work="go_on")
+        self.shop.developer_commits("db/migrate/001_till.txt", "add till\n")
+
+        self.assertEqual(self.says(self.start()), "ask")
+        self.assertEqual(self.says(self.start(more=" --migrations db/migrate")), "allow", self.shop.output)
 
     def test_a_start_that_drops_the_migrations_agreed_to_here_is_asked_about(self):
         self.shop.mainline_will_answer(200, step="suite", work="go_on")
         self.shop.suite_is_loud("junit")
         self.shop.starts_on_the_default_play(migrations=["engine/migrations"])
         self.shop.cycle_is_gone()
+        self.shop.mainline_will_answer(200, step="suite", work="go_on")
 
-        self.assertEqual(self.says(self.start()), "ask")
+        self.assertEqual(self.says(self.start(more="")), "ask")
         self.assertEqual(self.says(self.start(more=" --migrations engine/migrations")), "allow", self.shop.output)
 
     def test_what_was_agreed_to_cant_be_edited(self):
@@ -229,6 +283,11 @@ class TheHookAllowsTheCyclesSteps(unittest.TestCase):
                      ".git/mainline-cycle/tester-runs/1.json", ".GIT/Mainline-Cycle/agreed.json"):
             with self.subTest(kept=kept):
                 self.assertEqual(self.shop.edits(kept), "deny")
+
+    def test_what_was_agreed_to_cant_be_edited_where_gits_folder_is_elsewhere(self):
+        kept = self.shop.gits_folder_is_elsewhere() / "mainline-cycle" / "agreed.json"
+
+        self.assertEqual(self.shop.edits(str(kept)), "deny")
 
 
 class WhatWasLeftToTheAppIsCounted(unittest.TestCase):
@@ -254,6 +313,7 @@ class WhatWasLeftToTheAppIsCounted(unittest.TestCase):
 
     def test_the_cycle_ends_though_mainline_cant_be_told(self):
         self.works_and_gives_up()
+        self.shop.mainline_is_not_there()
 
         self.assertEqual(self.shop.stop(), 0, self.shop.output)
 
