@@ -341,6 +341,11 @@ sys.exit(bad)
         job from Mainline says so."""
         self.cycle_needed = 99
 
+    def play_version_is_written(self, version):
+        """Each job from Mainline gives the version of the play's steps
+        written this way, such as the text "2" where a number belongs."""
+        self.cycle_needed = version
+
     def _scenario_job(self, capability, scenario, story):
         return self._job(capability, story, scenario={"name": scenario, "text": f"Scenario: {scenario}"},
                          **({"may_edit": ["checks"], "may_not_read": ["checks/wiring"]} if capability == "tester" else

@@ -750,9 +750,14 @@ def give_codex_its_rules():
 
 def follows(job):
     """Stops a story whose play needs a newer version of the steps than this
-    plugin follows, before anything is run."""
-    needs = (job.get("cycle") or {}).get("version")
-    if isinstance(needs, int) and needs > CYCLE_VERSION:
+    plugin follows, before anything is run. A version this plugin can't read
+    as a whole number is one it doesn't follow. A job from a Mainline that
+    names no steps at all has none to follow."""
+    cycle = job.get("cycle")
+    if cycle is None:
+        return
+    needs = cycle.get("version") if isinstance(cycle, dict) else None
+    if type(needs) is not int or needs > CYCLE_VERSION:
         raise Stop("This plugin is too old for the story's play. Tell the developer to update the Mainline plugin, "
                    f"then start again.\nSteps here: version {CYCLE_VERSION}. The play needs: version {needs}.")
 
@@ -1787,8 +1792,8 @@ def question(step, asked, command):
                             "agents skip the scenario until it changes, and its work is dropped."}.get(which.group(1) if which else "", f"Answer the conflict with an older acceptance test?\n\n{command}")
     return {"drop": "Throw away everything since the last commit?",
             "stop": "Stop working this story through its specialists? The main agent can then edit the checkout.",
-            "abandon": "Give this story up? Mainline is told what was left, and the main agent can then edit the "
-                       "checkout."}[step]
+            "abandon": "Give this story up? Mainline is told what was left. The cycle's checks on its commits and "
+                       "pushes end, and the main agent can then edit the checkout."}[step]
 
 
 MAINLINES_TOOL = re.compile(r"mcp__(?:plugin_mainline_)?mainline__\w+")

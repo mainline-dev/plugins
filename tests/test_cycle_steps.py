@@ -208,6 +208,18 @@ class TheCycleTakesOnlyTheStepsItsTableAllows(unittest.TestCase):
         self.assertTrue(self.shop.told_to_update())
         self.assertNotEqual(self.shop.where(), 0)
 
+    def test_a_play_whose_version_cant_be_read_is_not_started(self):
+        for written in ("2", 1.5, None):
+            with self.subTest(written=written):
+                self.shop.play_version_is_written(written)
+
+                self.assertNotEqual(self.shop.start(reports=True), 0)
+
+                self.assertNotEqual(self.shop.where(), 0)
+
+    def test_a_job_from_a_mainline_that_names_no_steps_is_started(self):
+        self.assertEqual(self.shop.start(reports=True), 0, self.shop.output)
+
 
 if __name__ == "__main__":
     unittest.main()
