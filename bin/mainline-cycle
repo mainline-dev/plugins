@@ -507,16 +507,22 @@ class Story:
             raise Stop("These changed since the last step, and no specialist changed them. Ask the developer what to "
                        "do:\n" + "\n".join(f"  {path}" for path in changed))
 
-    def job(self, path, capability):
+    def job(self, path, capability=None):
+        """A job from Mainline, for this capability when one is named and
+        for the story being worked. Its pass is kept as the newest one the
+        story has, since a pass lasts a day."""
         try:
             job = json.loads(pathlib.Path(path).read_text())
             named, story = job["capability"], job["story"]["short_id"]
         except (OSError, ValueError, KeyError, TypeError) as error:
             raise Stop(f"{path} is not a job from Mainline: {error}") from error
-        if named != capability:
+        if capability and named != capability:
             raise Stop(f"This step runs the {capability}, and the job is the {named}'s.")
         if self.known and story != self.known["story"]:
             raise Stop(f"The job is for {story}, and {self.known['story']} is being worked.")
+        if self.known and isinstance(job.get("record"), dict):
+            self.known = {**self.known, "newest": job["record"]}
+            self.file.write_text(json.dumps(self.known, indent=1))
         return job
 
     def run(self, command, name):
@@ -1007,10 +1013,16 @@ def post_to_mainline(record, what, tells, wait=30):
     return ran.stdout.strip() if ran.returncode == 0 else None, said if isinstance(said, dict) else {}
 
 
-def with_storys_pass(story, what, tells):
-    """What Mainline answered to this, sent with the pass the story keeps
-    from the tester's job, as post_to_mainline gives it."""
-    return post_to_mainline(story.known.get("record") or {}, what, tells)
+def newest_pass(known):
+    """The pass of the newest job the story has had from Mainline."""
+    return known.get("newest") or known.get("record") or {}
+
+
+def with_storys_pass(story, what, tells, newest=False):
+    """What Mainline answered to this, as post_to_mainline gives it, sent
+    with the pass the story keeps from the tester's job, or with its newest
+    job's for what any of its jobs may ask."""
+    return post_to_mainline(newest_pass(story.known) if newest else story.known.get("record") or {}, what, tells)
 
 
 def tell_mainline(story, what, does, tests=None, files=None, taken=None):
@@ -1281,7 +1293,7 @@ def abandon(story, args):
     if story.known is None:
         raise Stop("No story is being worked here.")
     left = [{"kind": kind, "what": what} for kind, what in owed(story)]
-    answer = with_storys_pass(story, "given-up", {"step": story.known["step"], "left": left})
+    answer = with_storys_pass(story, "given-up", {"step": story.known["step"], "left": left}, newest=True)
     end(story)
     for each in left:
         print(f"  left, {each['kind']}: {each['what']}")
@@ -2022,12 +2034,17 @@ def owed_here(story):
 def owed(story):
     """What the story still owes before its cycle can end. Once nothing is
     owed here and its commits are pushed, a green trunk is owed until
-    Mainline plainly says trunk is green with the story's last commit on it."""
+    Mainline plainly says trunk is green with the story's last commit on it,
+    or that it doesn't watch the repo's pipeline, so can never say. A pass
+    Mainline no longer takes is replaced by a new job's."""
     owes = owed_here(story)
     commits = story.known.get("commits") or []
     if not owes and commits and story.checkout.git("remote").strip():
-        status, said = with_storys_pass(story, "trunk", {"commit": commits[-1]}) or (None, {})
-        if status != "200" or said.get("trunk") != "green":
+        status, said = with_storys_pass(story, "trunk", {"commit": commits[-1]}, newest=True) or (None, {})
+        if status == "401":
+            owes.append(("trunk", "Mainline no longer takes the cycle's pass, so it can't say trunk is green. Get a "
+                                  "job for the story from Mainline again, then run mainline-cycle status JOB"))
+        elif status != "200" or said.get("trunk") not in ("green", "unwatched"):
             owes.append(("trunk", f"Mainline says trunk is {said['trunk']}" if isinstance(said.get("trunk"), str) else
                          "Mainline hasn't said trunk is green"))
     return owes
@@ -2043,11 +2060,13 @@ def said_steps(steps):
 
 def status(story, args):
     """Says where the cycle is: the step the story is on, the steps that can
-    be taken from it, and what the story still owes. Changes nothing. Once
-    nothing is owed here, it asks Mainline whether trunk is green, with the
-    story's pass."""
+    be taken from it, and what the story still owes. Changes nothing but
+    the pass, when a new job from Mainline is given. Once nothing is owed
+    here, it asks Mainline whether trunk is green, with the story's pass."""
     if story.known is None:
         raise Stop("No story is being worked here. Begin one with mainline-cycle start.")
+    if args.job:
+        story.job(args.job)
     step, owes = story.known["step"], owed(story)
     show([f"{story.known['story']} is being worked here.", f"Step: {step}",
           said_steps(STEPS_FROM.get(step, ())), *said_owed(owes)])
@@ -2071,7 +2090,7 @@ def where_now():
         return None
     at = {"step": known["step"], **({"scenario": known["scenario"]} if known["step"] != "ready" and known.get("scenario")
                                     else {})}
-    return at, known.get("record") or {}
+    return at, newest_pass(known)
 
 
 def tell_mainline_the_step(was):
@@ -2149,8 +2168,9 @@ def main():
     step.set_defaults(do=retest)
     for name, do in (("agree", agree), ("drop", drop), ("stop", stop), ("abandon", abandon)):
         steps.add_parser(name).set_defaults(do=do)
-    steps.add_parser("status", help="where the cycle is: its step, the steps it can take, and what the story owes"
-                     ).set_defaults(do=status)
+    step = steps.add_parser("status", help="where the cycle is: its step, the steps it can take, and what the story owes")
+    step.add_argument("job", nargs="?", help="a new job from Mainline for the story, when its pass is out of date")
+    step.set_defaults(do=status)
     args = parser.parse_args()
     if args.step == "hook":
         answer_hook(args.agent)

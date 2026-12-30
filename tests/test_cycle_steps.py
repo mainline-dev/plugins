@@ -169,6 +169,38 @@ class TheCycleTakesOnlyTheStepsItsTableAllows(unittest.TestCase):
 
         self.assertEqual(self.shop.still_owed(), ["trunk"])
 
+    def test_no_green_trunk_is_owed_for_a_repo_whose_pipeline_mainline_doesnt_watch(self):
+        self.pushed()
+        self.shop.mainline_will_answer(200, trunk="unwatched")
+
+        self.assertEqual(self.shop.stop(), 0, self.shop.output)
+
+        self.assertNotEqual(self.shop.where(), 0)
+
+    def test_mainline_is_asked_with_the_pass_of_the_newest_job(self):
+        self.pushed("tester", "builder", "security")
+        self.shop.jobs_now_carry("newer-pass.signed")
+        self.shop.security_will_find()
+        self.assertEqual(self.shop.secure(), 0, self.shop.output)
+        self.shop.mainline_will_answer(200, trunk="green")
+
+        self.assertEqual(self.shop.stop(), 0, self.shop.output)
+
+        self.assertEqual(self.shop.pass_last_sent(), "newer-pass.signed")
+
+    def test_a_pass_mainline_no_longer_takes_is_replaced_by_a_new_jobs(self):
+        self.pushed()
+        self.shop.mainline_will_answer(401, error="expired")
+        self.assertNotEqual(self.shop.stop(), 0)
+        self.assertEqual(self.shop.still_owed(), ["trunk"])
+
+        self.shop.jobs_now_carry("newer-pass.signed")
+        self.shop.mainline_will_answer(200, trunk="green")
+        self.assertEqual(self.shop.where(with_a_new_job=True), 0, self.shop.output)
+
+        self.assertEqual(self.shop.stop(), 0, self.shop.output)
+        self.assertEqual(self.shop.pass_last_sent(), "newer-pass.signed")
+
     def test_a_stop_that_will_be_refused_isnt_asked_about(self):
         self.part_way()
 

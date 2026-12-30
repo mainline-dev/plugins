@@ -157,6 +157,7 @@ class Shop:
         self.elsewhere = False
         self.play = ()
         self.cycle_needed = 1
+        self.job_pass = "pass-for-one-run.signed"
         self.code, self.output = None, ""
         # The agent running these tests says nothing of itself or of its
         # machine, and Codex's settings are the shop's own.
@@ -323,13 +324,24 @@ sys.exit(bad)
     def _job(self, capability, story, **parts):
         path = self.room / f"{capability}-job.json"
         where = "https://elsewhere.example" if self.elsewhere else "https://mainline.dev"
-        record = {"url": f"{where}/api/runs", "token": "pass-for-one-run.signed"}
+        record = {"url": f"{where}/api/runs", "token": self.job_pass}
         cycle = {"cycle": {"version": self.cycle_needed, "steps": [{"kind": kind} for kind in self.play]}} \
             if self.play or self.cycle_needed != 1 else {}
         path.write_text(json.dumps({"capability": capability, "image": "mainline/specialist:0.3.1",
                                     "story": {"id": "1", "short_id": story, "title": "Checkout"}, "record": record,
                                     **cycle, **parts}))
         return str(path)
+
+    def jobs_now_carry(self, job_pass):
+        """Each job Mainline makes from now on carries this pass, as a job
+        made later than another carries a newer one."""
+        self.job_pass = job_pass
+
+    def pass_last_sent(self):
+        """The pass the cycle last sent Mainline, apart from telling it a step."""
+        headers = self.room / "curl.headers"
+        sent = re.findall(r"^Authorization: Bearer (\S+)$", headers.read_text(), re.MULTILINE) if headers.exists() else []
+        return sent[-1] if sent else None
 
     def play_has(self, *kinds):
         """The story's play has these steps, in this order, and each job
@@ -681,9 +693,10 @@ sys.exit(bad)
         """Whether the cycle last said Mainline took what it was told."""
         return bool(re.search(r"^Mainline has it\b", self.output, re.MULTILINE))
 
-    def where(self):
-        """The main agent asks where the cycle is."""
-        return self._run("status")
+    def where(self, with_a_new_job=False):
+        """The main agent asks where the cycle is, handing it a job Mainline
+        just made for the story when it has a new one."""
+        return self._run("status", *([self._scenario_job("tester", "Pay by card", "ABC12345")] if with_a_new_job else []))
 
     def commit(self, message="pay by card"):
         return self._run("commit", "--message", message)
