@@ -900,11 +900,13 @@ def own_red(story, args):
         raise Stop(OWN_ALREADY_PASSES)
     failing = sorted(name for name, how in story.reported.items() if how == "failed")
     older = [name for name in failing if unnumbered(name) in story.known["passing"]]
-    if older or not failing:
+    if older:
         story.keep(step="broken", failure=said, **here)
         raise Stop("These older tests fail too, so the suite doesn't show what is missing. Put back what broke them, then "
-                   "run mainline-cycle red again:\n" + "\n".join(f"  {name}" for name in older) if older else
-                   "The suite fails, and its report names no test that failed, so the new test never ran. Put it right, then "
+                   "run mainline-cycle red again:\n" + "\n".join(f"  {name}" for name in older))
+    if not failing:
+        story.keep(step="broken", failure=said, **here)
+        raise Stop("The suite fails, and its report names no test that failed, so the new test never ran. Put it right, then "
                    "run mainline-cycle red again. The report is needed: the story starts with --reports.")
     story.keep(step="red", failure=said, **{**here, "failing": failing})
     print("The suite fails with the new test. Check that it fails because the behaviour is missing. If so, build it and run "
