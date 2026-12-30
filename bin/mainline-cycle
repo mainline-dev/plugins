@@ -462,6 +462,10 @@ class Story:
     def forget(self):
         self.file.unlink()
 
+    def changed_since_commit(self):
+        """The paths that differ from the story's last commit."""
+        return self.checkout.between(self.known["base"], self.checkout.snapshot())
+
     def testers_paths(self, paths):
         """Those of the paths that only the tester may change."""
         tests, hidden = self.known["testers"]
@@ -874,7 +878,7 @@ def own_red(story, args):
         raise Stop("There is work in hand. Finish it first, or give it up: mainline-cycle drop.")
     if step != "ready" and story.known.get("scenario") != scenario:
         raise Stop(f"\"{story.known['scenario']}\" isn't committed yet. Finish it first.")
-    changed = story.checkout.between(story.known["base"], story.checkout.snapshot())
+    changed = story.changed_since_commit()
     if not changed:
         raise Stop(f"Nothing has changed since the last commit. Write a test for \"{scenario}\" first.")
     story.checkout.stage(changed)
@@ -963,7 +967,7 @@ def can_go_back(story, step, scenario):
     it yet: the tester is only ever given a failure from before the code."""
     if step not in ("red", "broken"):
         raise Stop(f"There is no failing test for \"{scenario}\" to send back to the tester.")
-    changed = story.checkout.between(story.known["base"], story.checkout.snapshot())
+    changed = story.changed_since_commit()
     theirs = story.testers_paths(changed)
     code = [path for path in changed if path not in theirs]
     if code:
@@ -1151,7 +1155,7 @@ def passing_tests(story):
     if story.known["step"] != "passes":
         raise Stop("No tester's test is waiting that already passes. The tester goes first: mainline-cycle red.")
     if story.known.get("own_tests"):
-        return story.checkout.between(story.known["base"], story.checkout.snapshot())
+        return story.changed_since_commit()
     return sorted(path for run in story.tester_runs() for path in story.run_left(run))
 
 
@@ -1615,11 +1619,12 @@ def made(story):
     making, passes = TIDYING if story.known["step"] in TIDYING else FIXING
     again = "Put it right, then run mainline-cycle green again."
     stage_own_changes(story)
-    tests = story.testers_paths(story.checkout.between(story.known["base"], story.checkout.snapshot()))
+    changed = story.changed_since_commit()
+    tests = story.testers_paths(changed)
     if tests:
         raise Stop(f"A {what} changes no scenario's test. Put these back as they were, then run mainline-cycle green again:\n"
                    + "\n".join(f"  {path}" for path in tests))
-    if not story.checkout.between(story.known["base"], story.checkout.snapshot()):
+    if not changed:
         story.keep(step=making)
         raise Stop(f"Nothing has changed since the last commit, so there is no {what} to check. Make it, then "
                    "run mainline-cycle green again. To give it up: mainline-cycle drop.")
