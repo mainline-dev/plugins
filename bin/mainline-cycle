@@ -178,7 +178,8 @@ THEIRS = re.compile(r"mainline-cycle['\"]?\s+(start|built|agree|drop|stop|wrong|
 # The steps Codex runs outside its sandbox: those it asks the developer
 # about first, and the rest. Its hooks can't have it ask, but its rules can.
 CODEX_ASKS = ("start", "built", "agree", "drop", "stop", "wrong", "unfixed")
-CODEX_RUNS = ("unasked", "red", "green", "commit", "rebase", "update", "review", "suggest", "tidy", "secure", "fix")
+CODEX_RUNS = ("unasked", "red", "green", "commit", "rebase", "update", "review", "suggest", "tidy", "secure", "fix",
+              "status")
 # A step of the cycle's as Codex's rules see it: one plain command, whose
 # program isn't quoted. Codex applies no rule to anything else.
 PLAIN = re.compile(r"[^\s'\"]*mainline-cycle\s+\w+(\s[^;&|<>`$()]*)?")
@@ -1908,6 +1909,35 @@ def show(said):
     print("\n".join(said))
 
 
+def owed(story):
+    """What the story still owes before its cycle can end, each as its kind
+    and what to say of it: work in hand that isn't committed, security
+    problems not settled, and commits that aren't pushed."""
+    known, git, owes = story.known, story.checkout.git, []
+    if known["step"] in MAKING:
+        owes.append(("fix" if known["step"] in FIXING else "refactoring", f"the {MAKING[known['step']]} isn't committed"))
+    elif known["step"] != "ready":
+        owes.append(("scenario", f"\"{known.get('scenario')}\" isn't committed"))
+    if unsettled(story):
+        owes.append(("security", f"{len(unsettled(story))} of the problems found aren't settled"))
+    ahead = int(git("rev-list", "--count", "HEAD", "--not", "--remotes").strip()) if git("remote").strip() else \
+        len(known["commits"])
+    if known["commits"] and ahead:
+        owes.append(("push", f"{ahead} of its commits aren't pushed" if ahead > 1 else "its commit isn't pushed"))
+    return owes
+
+
+def status(story, args):
+    """Says where the cycle is: the step the story is on, the steps that can
+    be taken from it, and what the story still owes. Changes nothing."""
+    if story.known is None:
+        raise Stop("No story is being worked here. Begin one with mainline-cycle start.")
+    step, owes = story.known["step"], owed(story)
+    show([f"{story.known['story']} is being worked here.", f"Step: {step}",
+          f"Steps it can take now: {', '.join(STEPS_FROM.get(step, ()))}.",
+          "Still owed:" if owes else "Nothing is owed.", *(f"  {kind}: {what}" for kind, what in owes)])
+
+
 def can_take_now():
     """The steps that can be taken from the step the story is on now, or
     none when no story is being worked here."""
@@ -1975,6 +2005,8 @@ def main():
     step.set_defaults(do=retest)
     for name, do in (("agree", agree), ("drop", drop), ("stop", stop)):
         steps.add_parser(name).set_defaults(do=do)
+    steps.add_parser("status", help="where the cycle is: its step, the steps it can take, and what the story owes"
+                     ).set_defaults(do=status)
     args = parser.parse_args()
     if args.step == "hook":
         answer_hook(args.agent)

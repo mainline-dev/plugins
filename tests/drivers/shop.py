@@ -620,6 +620,10 @@ sys.exit(bad)
         """The developer ends the cycle, and keeps the checkout as it is."""
         return self._run("stop")
 
+    def where(self):
+        """The main agent asks where the cycle is."""
+        return self._run("status")
+
     def commit(self, message="pay by card"):
         return self._run("commit", "--message", message)
 
@@ -697,6 +701,16 @@ sys.exit(bad)
 
     def said(self, words):
         return words in self.output
+
+    def step_it_is_on(self):
+        """The step the cycle last said the story is on."""
+        named = re.search(r"^Step: (\S+)$", self.output, re.MULTILINE)
+        return named.group(1) if named else None
+
+    def still_owed(self):
+        """What the cycle last said the story still owes, each by its kind,
+        in the order it gave them."""
+        return re.findall(r"^  (\w+): ", self.output.partition("Still owed:")[2], re.MULTILINE)
 
     def steps_it_can_take(self):
         """The steps the cycle last said can be taken now, or none if it

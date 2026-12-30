@@ -24,6 +24,17 @@ class TheCycleTakesOnlyTheStepsItsTableAllows(unittest.TestCase):
         self.assertEqual(self.shop.commits_made(), made)
         self.assertEqual(self.shop.steps_it_can_take(), {"green", "red", "drop", "stop"})
 
+    def test_where_the_story_is(self):
+        self.shop.has_a_remote()
+        self.shop.start(reports=True)
+        self.shop.scenario_is_committed("cards")
+        self.shop.scenario_is_red("cheques", "Pay by cheque")
+
+        self.assertEqual(self.shop.where(), 0, self.shop.output)
+
+        self.assertEqual(self.shop.step_it_is_on(), "red")
+        self.assertEqual(self.shop.still_owed(), ["scenario", "push"])
+
 
 if __name__ == "__main__":
     unittest.main()
