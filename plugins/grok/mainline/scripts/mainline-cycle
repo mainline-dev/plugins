@@ -2018,6 +2018,10 @@ def said_owed(owes):
     return ["Still owed:" if owes else "Nothing is owed.", *(f"  {kind}: {what}" for kind, what in owes)]
 
 
+def said_steps(steps):
+    return f"Steps it can take now: {', '.join(steps)}."
+
+
 def status(story, args):
     """Says where the cycle is: the step the story is on, the steps that can
     be taken from it, and what the story still owes. Changes nothing."""
@@ -2025,8 +2029,7 @@ def status(story, args):
         raise Stop("No story is being worked here. Begin one with mainline-cycle start.")
     step, owes = story.known["step"], owed(story)
     show([f"{story.known['story']} is being worked here.", f"Step: {step}",
-          f"Steps it can take now: {', '.join(STEPS_FROM.get(step, ()))}.",
-          *said_owed(owes)])
+          said_steps(STEPS_FROM.get(step, ())), *said_owed(owes)])
 
 
 def known_here():
@@ -2145,7 +2148,7 @@ def main():
         print(f"mainline-cycle: {why}", file=sys.stderr)
         steps = can_take_now()
         if steps:
-            print(f"Steps it can take now: {', '.join(steps)}.", file=sys.stderr)
+            print(said_steps(steps), file=sys.stderr)
         return 1
     finally:
         if args.step != "abandon":
