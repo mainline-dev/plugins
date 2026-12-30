@@ -10,6 +10,10 @@ them depends on what the main agent is told.
       are. The linter may correct files. What failed is read from the JUnit
       reports the suite writes, such as 'tmp/junit/*.xml' or the folder they
       go in, or from minitest's own summary
+  mainline-cycle red JOB
+      on a play with no tester, once the main agent has written the scenario's
+      test itself, with the job Mainline gives it as coordinator: see that new
+      test fail. Nothing can be built until it has been seen to
   mainline-cycle red TESTER_JOB
       run the tester on one scenario, and see its test fail. Run it again to
       throw that test away and have another written. When the suite stopped
@@ -67,7 +71,12 @@ them depends on what the main agent is told.
       the code, never the tester's tests. Then mainline-cycle green runs the
       linter and the suite on it, and mainline-cycle commit settles it
 
-Some steps are the developer's to decide, and Claude Code asks them first:
+The plugin's hook allows each step, run alone by this script's full path, so
+the developer isn't asked about it. A step joined to another command is
+refused. A start is allowed only when Mainline says the developer agreed to
+its suite, and they agreed to its linter in this checkout before. Any other
+command is left to the app, and Mainline is told how many were as the cycle
+ends. Some steps are the developer's to decide, and the app asks them first:
 
   mainline-cycle agree     run the migration the coding agent wrote, with the suite
   mainline-cycle unfixed NUMBER
@@ -132,6 +141,10 @@ ALREADY_PASSES = ("The tester's test already passes, so it shows nothing is miss
                   "answers. Ask them. If an earlier scenario's work already built this one, run mainline-cycle "
                   "built. If the test doesn't test the scenario, get a new tester's job for it and run "
                   "mainline-cycle retest JOB.")
+OWN_ALREADY_PASSES = ("The new test already passes, so it shows nothing is missing. If it doesn't test the scenario, or its "
+                      "code is written already, put that right and run mainline-cycle red again. If an earlier scenario's "
+                      "work built this one, only the developer can say so: mainline-cycle built.")
+COORDINATOR = "coordinator"  # whose job it is on a play where the main agent writes the tests itself
 TIDYING = ("tidying", "tidied")  # the steps in which the main agent makes a refactoring the developer picked
 FIXING = ("fixing", "fixed")  # the steps in which it fixes a security problem that was found
 MAKING = {"tidying": "refactoring", "tidied": "refactoring", "fixing": "security fix", "fixed": "security fix"}
@@ -156,6 +169,10 @@ STEPS_FROM = {
     "fixing": ("green", "drop", "abandon"),
     "fixed": ("commit", "green", "drop", "abandon"),
 }
+# Where the main agent writes the tests itself, it puts its own right.
+OWN_STEPS_FROM = {**STEPS_FROM, "passes": ("red", "built", "drop", "abandon")}
+OWN_TESTS = ("ready", "unlinted", "broken", "passes")  # the steps in which it may write them, before one has failed
+STEPS = {"start", "status", "unasked", *(step for steps in STEPS_FROM.values() for step in steps)}
 AGENT = "claude-code"  # whose plugin this comes with, unless MAINLINE_AGENT, Codex, Antigravity or Grok names another
 TESTERS_RUN = re.compile(r"^Mainline-Tester-Run: (\S+)\s*$", re.MULTILINE)
 # Git's hooks. While a story is worked, git runs the cycle's own copy of each,
@@ -678,7 +695,7 @@ def commit_check(message_file):
         return True
     listed = story.checkout.git("diff", "--cached", "--name-only", "--no-renames", "-z")
     staged = [path for path in listed.split("\0") if path]
-    theirs = story.testers_paths(staged)
+    theirs = [] if story.known.get("own_tests") else story.testers_paths(staged)
     if not theirs:
         return True
     named = TESTERS_RUN.findall(pathlib.Path(message_file).read_text(errors="replace"))
@@ -782,7 +799,10 @@ def start(story, args):
     agents_line()
     if in_codex():
         give_codex_its_rules()
-    job = story.job(args.job, "tester")
+    job = story.job(args.job)
+    if job["capability"] not in ("tester", COORDINATOR):
+        raise Stop(f"A story starts from the tester's job, or the coordinator's own, and this is the {job['capability']}'s.")
+    own = job["capability"] == COORDINATOR
     follows(job)
     name = job["story"]["short_id"]
     if story.checkout.git("status", "--porcelain", "--untracked-files=no").strip():
@@ -802,15 +822,84 @@ def start(story, args):
     story.keep(story=name, suite=args.suite, reports=args.reports, reported=bool(story.reported), setup=setup_page(job), lint=args.lint,
                migrations=args.migrations, commits=[], suggested=[], play=play_of(job),
                had_remote=bool(story.checkout.git("remote").strip()),
-               testers=[job.get("may_edit", []), job.get("may_not_read", [])])
+               testers=[job.get("tests", []), job.get("test_drivers", [])] if own else
+               [job.get("may_edit", []), job.get("may_not_read", [])],
+               own_tests=own, passing=sorted(map(unnumbered, story.reported)), began=now(), record=job.get("record"))
     hook_in(story.checkout)
     story.committed()
     (story.checkout.kept / "watched").write_text(name)
-    print(f"{name} is being worked. Next: the tester, on the first scenario.")
+    keep_agreed(story.checkout, args.lint, args.migrations)
+    print(f"{name} is being worked. {next_test(story, 'the first scenario')}")
+
+
+def now():
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+
+def next_test(story, which="the next scenario"):
+    """What comes next, by who writes the tests on the story's play."""
+    if story.known.get("own_tests"):
+        return f"Next: write one test for {which}, then mainline-cycle red with your coordinator's job for it."
+    return f"Next: the tester, on {which}."
+
+
+def agreed_here(checkout):
+    """The linters the developer has let a story start with in this checkout,
+    and the migrations they last had wait."""
+    try:
+        return json.loads((checkout.kept / "agreed.json").read_text())
+    except (OSError, ValueError):
+        return {"lint": [], "migrations": []}
+
+
+def keep_agreed(checkout, lint, migrations):
+    agreed = agreed_here(checkout)
+    (checkout.kept / "agreed.json").write_text(json.dumps(
+        {"lint": sorted({*agreed["lint"], *([lint] if lint else [])}), "migrations": migrations}))
 
 
 def red(story, args):
+    if story.known and story.known.get("own_tests"):
+        return own_red(story, args)
     run_tester(story, args.job, broken=args.broken)
+
+
+def own_red(story, args):
+    """The main agent wrote the scenario's test itself: sees that a test that
+    wasn't there before fails, and that every older one still passes."""
+    story.worked()
+    job = story.job(args.job, COORDINATOR)
+    step, scenario = story.known["step"], job["scenario"]["name"]
+    if step not in (*OWN_TESTS, "red"):
+        raise Stop("There is work in hand. Finish it first, or give it up: mainline-cycle drop.")
+    if step != "ready" and story.known.get("scenario") != scenario:
+        raise Stop(f"\"{story.known['scenario']}\" isn't committed yet. Finish it first.")
+    changed = story.checkout.between(story.known["base"], story.checkout.snapshot())
+    if not changed:
+        raise Stop(f"Nothing has changed since the last commit. Write a test for \"{scenario}\" first.")
+    story.checkout.stage(changed)
+    here = {"scenario": scenario, "scenario_text": job["scenario"].get("text", scenario), "run": None, "runs": [],
+            "updated": [], "failing": [], "record": job.get("record")}
+    passed, said = story.lint()
+    if not passed:
+        story.keep(step="unlinted", failure=said[-NOTED:], **here)
+        show(said[-SHOWN:])
+        raise Stop("The linter refuses the new test. Put it right, then run mainline-cycle red again.")
+    passed, said = story.test(story.known["suite"], story.known["reports"])
+    if passed:
+        story.keep(step="passes", failure=said, **here)
+        raise Stop(OWN_ALREADY_PASSES)
+    failing = sorted(name for name, how in story.reported.items() if how == "failed")
+    older = [name for name in failing if unnumbered(name) in story.known["passing"]]
+    if older or not failing:
+        story.keep(step="broken", failure=said, **here)
+        raise Stop("These older tests fail too, so the suite doesn't show what is missing. Put back what broke them, then "
+                   "run mainline-cycle red again:\n" + "\n".join(f"  {name}" for name in older) if older else
+                   "The suite fails, and its report names no test that failed, so the new test never ran. Put it right, then "
+                   "run mainline-cycle red again. The report is needed: the story starts with --reports.")
+    story.keep(step="red", failure=said, **{**here, "failing": failing})
+    print("The suite fails with the new test. Check that it fails because the behaviour is missing. If so, build it and run "
+          "mainline-cycle green. If it's a typo or broken setup, put the test right and run mainline-cycle red again.")
 
 
 def run_tester(story, job_path, broken=False):
@@ -919,7 +1008,7 @@ def stage_own_changes(story):
     """Stages what the main agent changed since the last step. The tests are
     still only the tester's, so a change to one of them stops it."""
     changed = story.checkout.between(story.known["tree"], story.checkout.snapshot())
-    theirs = story.testers_paths(changed)
+    theirs = [] if story.known.get("own_tests") else story.testers_paths(changed)
     if theirs:
         raise Stop("Only the tester changes these, and they changed since the last step. Put them back as they were:\n"
                    + "\n".join(f"  {path}" for path in theirs))
@@ -938,6 +1027,7 @@ def suite_decides(story):
         told = [HIDDEN, *hidden, *not_run(story.known, hidden)]
         story.keep(failure=told)
         raise Stop("\n".join([*told, "Put right what the suite runs, then run mainline-cycle green again."]))
+    story.known["passing"] = sorted(map(unnumbered, story.reported))
     story.keep(step="passed", trailer=agents_line())
     print("The linter and the suite pass. Next: commit the scenario.")
 
@@ -1060,6 +1150,8 @@ def passing_tests(story):
     story.ready()
     if story.known["step"] != "passes":
         raise Stop("No tester's test is waiting that already passes. The tester goes first: mainline-cycle red.")
+    if story.known.get("own_tests"):
+        return story.checkout.between(story.known["base"], story.checkout.snapshot())
     return sorted(path for run in story.tester_runs() for path in story.run_left(run))
 
 
@@ -1069,11 +1161,13 @@ def already_built(story, args):
     tests = passing_tests(story)
     scenario = story.known["scenario"]
     tell_mainline(story, "already-built", "keep", tests=tests, taken=("recorded", "used"))
-    commit_runs(story, scenario)
+    if story.known.get("own_tests"):
+        story.checkout.git("commit", "-q", "-m", f"[{story.known['story']}] test for {scenario}", "-m", agents_line())
+    else:
+        commit_runs(story, scenario)
     story.remember_commit()
     story.keep(last_scenario=story.known["head"])
-    print(f"Mainline has it: \"{scenario}\" was already built, and the tester's test is committed as its test. "
-          "Next: the tester, on the next scenario.")
+    print(f"Mainline has it: \"{scenario}\" was already built, and its test is committed. {next_test(story)}")
 
 
 def retest(story, args):
@@ -1081,6 +1175,8 @@ def retest(story, args):
     scenario. Once Mainline has it, the test is taken back, and the tester
     runs again on the new job."""
     tests = passing_tests(story)
+    if story.known.get("own_tests"):
+        raise Stop("You wrote this test. Put it right, then run mainline-cycle red again.")
     tell_mainline(story, "wrong-tests", "drop", tests=tests)
     story.checkout.put_back(story.known["base"])
     story.keep(step="ready", run=None, runs=[])
@@ -1100,6 +1196,11 @@ def wrong_scenario(story):
 def wrong_test(story):
     """The work is kept, and the tester brings each older test in line."""
     tell_mainline(story, "outdated-tests", "update")
+    if story.known.get("own_tests"):
+        story.keep(step="red", updated=[name for name, *_ in story.known["broken"]])
+        print("Mainline has it. Bring each of these older tests in line with the scenario, and change no other, then run "
+              "mainline-cycle green:\n" + "\n".join(f"  {path}: {own}" for _, path, own in story.known["broken"]))
+        return
     story.keep(step="outdated", outdated=[[path, own] for _, path, own in story.known["broken"]])
     print(f"Mainline has it. {next_update(story)}")
 
@@ -1265,7 +1366,7 @@ def drop(story, args):
     story.ready()
     story.checkout.put_back(story.known["base"])
     story.committed()
-    print("Everything since the last commit is gone. Next: the tester.")
+    print(f"Everything since the last commit is gone. {next_test(story, 'the scenario')}")
 
 
 def stop(story, args):
@@ -1281,11 +1382,21 @@ def stop(story, args):
 
 
 def end(story):
-    """The cycle ends: git gets its own hooks back, and the checkout stays as
+    """The cycle ends: Mainline is told how many commands were left to the
+    developer's app, git gets its own hooks back, and the checkout stays as
     it is."""
+    with_storys_pass(story, "left-to-app", {"commands": left_to_app(story)}, newest=True)
     hook_out(story.checkout)
     print(f"{story.known['story']} is no longer being worked here. The checkout is as it was.")
     story.forget()
+
+
+def left_to_app(story):
+    """How many of the main agent's shell commands the hook left for the
+    developer's app to decide, since this cycle began."""
+    log = story.checkout.kept / f"calls-{story.known['story']}.jsonl"
+    calls = map(json.loads, log.read_text().splitlines()) if log.exists() else ()
+    return sum(bool(call.get("left")) and call["at"] >= story.known.get("began", "") for call in calls)
 
 
 def abandon(story, args):
@@ -1338,7 +1449,7 @@ def commit(story, args):
     if story.known["step"] not in ("passed", "tidied", "fixed"):
         raise Stop("Nothing has passed the linter and the suite since the last commit.")
     was = story.known["step"]
-    scenarios = was == "passed" and bool(story.tester_runs())
+    scenarios = was == "passed" and bool(story.tester_runs() or story.known.get("own_tests"))
     trailer = ["-m", story.known["trailer"]] if story.known["trailer"] else []
     commit_runs(story, args.message)
     story.checkout.git("commit", "-q", "-m", f"[{story.known['story']}] {args.message}", *trailer)
@@ -1373,7 +1484,7 @@ def rebase(story, args):
                    "checkout is as it was. Ask the developer what to do.")
     story.keep(commits=rebased(git, story.known["commits"], was, trunk))
     story.committed()
-    print(f"Rebased onto {trunk}. Next: the tester, on the next scenario.")
+    print(f"Rebased onto {trunk}. {next_test(story)}")
 
 
 def rebased_fails(story):
@@ -1504,6 +1615,10 @@ def made(story):
     making, passes = TIDYING if story.known["step"] in TIDYING else FIXING
     again = "Put it right, then run mainline-cycle green again."
     stage_own_changes(story)
+    tests = story.testers_paths(story.checkout.between(story.known["base"], story.checkout.snapshot()))
+    if tests:
+        raise Stop(f"A {what} changes no scenario's test. Put these back as they were, then run mainline-cycle green again:\n"
+                   + "\n".join(f"  {path}" for path in tests))
     if not story.checkout.between(story.known["base"], story.checkout.snapshot()):
         story.keep(step=making)
         raise Stop(f"Nothing has changed since the last commit, so there is no {what} to check. Make it, then "
@@ -1629,6 +1744,71 @@ def push_check():
     return False
 
 
+def segments(command):
+    """The parts a shell would run a command as, and whether it is one plain
+    command: nothing joined to it, sent anywhere or worked out by the shell.
+    Only what isn't quoted joins, but the shell works some things out inside
+    double quotes too."""
+    parts, quote, plain, escaped = [""], None, True, False
+    for letter in command.strip():
+        if escaped:
+            plain, escaped = plain and letter != "\n", False
+        elif letter == "\\" and quote != "'":
+            escaped = True
+        elif quote:
+            plain = plain and not (quote == '"' and letter in "$`")
+            quote = None if letter == quote else quote
+        elif letter in "'\"":
+            quote = letter
+        elif letter in ";&|()<>\n`$":
+            plain = False
+            parts.append("")
+            continue
+        parts[-1] += letter
+    return parts, plain and not quote
+
+
+def words_of(part):
+    """The words of one command, or none when it can't be read as any."""
+    try:
+        return shlex.split(part)
+    except ValueError:
+        return []
+
+
+def names_a_step(words):
+    """Whether the words run a script called mainline-cycle, on one of the
+    cycle's steps."""
+    return len(words) > 1 and os.path.basename(words[0]) == "mainline-cycle" and words[1] in STEPS
+
+
+def runs_a_step(words):
+    """Whether the words run one of the cycle's steps in any way at all, such
+    as through python3 or with a variable set first."""
+    while words and (re.fullmatch(r"\w+=.*", words[0], re.DOTALL) or re.fullmatch(r"python[\d.]*|env", os.path.basename(words[0]))):
+        words = words[1:]
+    return names_a_step(words)
+
+
+def of_the_shell(cwd, command):
+    """What to tell an app about a shell command: a decision and why, or None
+    to leave it to the app. A step of the cycle's is allowed when it is this
+    very script, run alone, and is not the developer's to decide. One joined
+    to anything else would take that along with it, so it is refused."""
+    parts, plain = segments(command)
+    each = [words_of(part) for part in parts]
+    if not plain and any(map(runs_a_step, each)):
+        return "deny", ("A step of the cycle runs alone, so nothing else is allowed along with it. Run it as one plain "
+                        "command: no pipe, redirect or variable, and nothing before or after it.")
+    waits = waits_for_them({"cwd": cwd}, command)
+    if waits:
+        return "ask", question(waits[0], {"cwd": cwd}, waits[1])
+    if plain and names_a_step(each[0]) and os.path.isabs(each[0][0]) and \
+            os.path.realpath(each[0][0]) == os.path.realpath(__file__):
+        return "allow", "One of the steps of Mainline's cycle."
+    return None
+
+
 def waits_for_them(asked, command):
     """The first step of the developer's in a shell command that needs their
     answer, and the command from that step on, or None when none does. A
@@ -1645,6 +1825,8 @@ def hook(asked, codex=False):
     why, or None to leave the call to its own rules. Codex can't be told to
     ask, so its rules ask for it."""
     wants = asked.get("tool_input", {})
+    if asked.get("tool_name") == "Bash" and not codex:
+        return of_the_shell(asked.get("cwd") or ".", wants.get("command", ""))
     if asked.get("tool_name") == "Bash":
         step = THEIRS.search(wants.get("command", ""))
         if step and codex and not PLAIN.fullmatch(wants["command"].strip()):
@@ -1655,8 +1837,8 @@ def hook(asked, codex=False):
             at = step.start(1)
             return "deny", ("This needs no answer from the developer, but Codex's rules ask before it. Run it this way "
                             f"instead, and Codex won't ask:\n{wants['command'][:at]}unasked {wants['command'][at:]}")
-        waits = None if not step or codex else waits_for_them(asked, wants["command"])
-        return ("ask", question(waits[0], asked, waits[1])) if waits else None
+        joined = of_the_shell(asked.get("cwd") or ".", wants.get("command", "")) if not step else None
+        return joined if joined and joined[0] == "deny" else None
     if asked.get("tool_name") == "apply_patch":
         paths = PATCHED.findall(wants.get("command", ""))
     elif asked.get("tool_name") in EDITS:
@@ -1673,6 +1855,9 @@ def hook(asked, codex=False):
 def edit(asked, path):
     """Whether the main agent may write a file: deny, and why, or None."""
     path = pathlib.Path(os.path.realpath(os.path.join(asked.get("cwd", "."), path)))
+    folders = [part.casefold() for part in path.parts[:-1]]  # as some disks take .GIT for .git
+    if ".git" in folders and "mainline-cycle" in folders[folders.index(".git"):]:
+        return "deny", f"{path.name} is what the cycle remembers. Only the cycle writes it."
     story = story_around(path.parent)
     if story is None or story.known is None:
         return None
@@ -1680,10 +1865,13 @@ def edit(asked, path):
     if name.split("/")[0] != ".git" and story.checkout.ignores(name):
         return None
     tests, hidden = story.known["testers"]
-    testers = inside(name, tests) and not inside(name, hidden)
+    own = story.known.get("own_tests")
+    testers = inside(name, tests) and not inside(name, hidden) and not (own and story.known["step"] not in MAKING)
     # The coding agent builds once the tester's test has failed.
-    if not testers and name.split("/")[0] != ".git" and story.known["step"] in BUILDING:
+    if not testers and name.split("/")[0] != ".git" and story.known["step"] in (*BUILDING, *(OWN_TESTS if own else ())):
         return None
+    if testers and own:
+        return "deny", f"{name} is a test. A {MAKING[story.known['step']]} changes no scenario's test."
     if testers and story.known["step"] in TIDYING:
         return "deny", f"{name} is the tester's to change. A refactoring changes no test."
     if testers and story.known["step"] in FIXING:
@@ -1693,7 +1881,16 @@ def edit(asked, path):
     return "deny", f"{story.known['story']} is being worked. The coding agent may edit code only after a failing test."
 
 
-def write_down(asked):
+def left_to_the_app(asked, reply):
+    """Whether this is a shell command the hook said nothing of, so the
+    developer's app decides whether to ask. Codex's rules decide about the
+    cycle's own steps, so those aren't left."""
+    if reply or asked.get("tool_name") not in ("Bash", "run_command"):
+        return False
+    return not names_a_step(words_of(asked.get("tool_input", {}).get("command", "")))
+
+
+def write_down(asked, reply=None):
     """Adds the call to those made on the story being watched, if there is
     one. That ends when the main agent says the story is ready for its
     walkthrough: work done by hand, with the cycle stopped, still counts."""
@@ -1707,9 +1904,10 @@ def write_down(asked):
         full = os.path.realpath(os.path.join(asked.get("cwd", "."), on))
         root = os.path.realpath(story.checkout.root)
         on = os.path.relpath(full, root) if inside(full, [root]) else on
-    call = {"at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "tool": tool,
+    call = {"at": now(), "tool": tool,
             "on": on or wants.get("command", "")[:MOST_KEPT] or None,
-            "scenario": (story.known or {}).get("scenario"), "session": asked.get("transcript_path")}
+            "scenario": (story.known or {}).get("scenario"), "session": asked.get("transcript_path"),
+            **({"left": True} if left_to_the_app(asked, reply) else {})}
     with open(story.checkout.kept / f"calls-{watched.read_text()}.jsonl", "a") as log:
         log.write(json.dumps(call) + "\n")
     if tool.endswith("ready_for_walkthrough"):
@@ -1765,31 +1963,66 @@ def needs_no_answer(step, words):
         raise Stop(f"The developer is to be asked before this. Run it without unasked: mainline-cycle {step}.")
 
 
+class Unread(argparse.ArgumentParser):
+    """Reads a command's words without ever ending this script."""
+
+    def error(self, message):
+        raise ValueError(message)
+
+
+def starting(parser=None):
+    """What a start is given."""
+    step = parser or Unread(add_help=False, allow_abbrev=False)
+    step.add_argument("job")
+    step.add_argument("--suite", required=True, help="the command that runs the whole suite")
+    step.add_argument("--reports", metavar="PATHS", help="the JUnit reports the suite writes, such as 'tmp/junit/*.xml', or the folder they go in")
+    step.add_argument("--lint", help="the command that lints the repository, correcting what it can")
+    step.add_argument("--migrations", action="append", default=[], metavar="PATH",
+                      help="where migrations are: the developer sees each one before it runs")
+    return step
+
+
 def starts_as_mainline_says(cwd, command):
     """Whether a start runs the suite, and reads the reports, that its job
-    from Mainline names, and nothing else in their place, and the job doesn't
-    say the developer is to be asked first."""
+    names and Mainline says the developer agreed to, with a linter they
+    agreed to in this checkout before, and nothing else in their place."""
     try:
         words = shlex.split(command[THEIRS.search(command).end():])
     except ValueError:
         return False
     words = words[:next((at for at, word in enumerate(words) if word in ("|", "&&", "||", ";", "&")), len(words))]
-    given = {"job": words[0] if words else None}
-    for at, word in enumerate(words[:-1]):
-        if word in ("--suite", "--reports"):
-            given[word] = words[at + 1]
     try:
-        named = json.loads(pathlib.Path(cwd, given["job"]).read_text()).get("suite") or {}
+        given, unread = starting().parse_known_args(words)
+        job = json.loads(pathlib.Path(cwd, given.job).read_text())
+        named, record = job.get("suite") or {}, job.get("record") or {}
     except (OSError, TypeError, ValueError, AttributeError):
         return False
-    return bool(named.get("command")) and not named.get("confirm_first") and given.get("--suite") == named["command"] and \
-        given.get("--reports") == named.get("report")
+    if unread or named.get("confirm_first") or given.suite != named.get("command") or given.reports != named.get("report"):
+        return False
+    return agreed_before(cwd, given) and mainline_has_their_yes(record, given)
+
+
+def agreed_before(cwd, given):
+    """Whether the developer let a story start here with this linter before,
+    and every migration they had wait then still waits."""
+    story = story_around(pathlib.Path(os.path.realpath(cwd)))
+    agreed = agreed_here(story.checkout) if story else {"lint": [], "migrations": []}
+    return (not given.lint or given.lint in agreed["lint"]) and set(agreed["migrations"]) <= set(given.migrations)
+
+
+def mainline_has_their_yes(record, given):
+    """Whether Mainline says the developer agreed to this very suite. The job
+    says so too, but it is a file the main agent could have changed. The pass
+    in it is one only Mainline can make."""
+    status, said = post_to_mainline(record, "steps-that-wait", {"step": "suite", "command": given.suite, "report": given.reports},
+                                    wait=5) or (None, {})
+    return status == "200" and said.get("work") == "go_on"
 
 
 def question(step, asked, command):
     story = story_around(pathlib.Path(os.path.realpath(asked.get("cwd", "."))))
     if step == "start":
-        return f"Start working a story through its specialists, with these commands?\n\n{command}"
+        return f"Start working a story with these commands? The cycle then runs them without asking again.\n\n{command}"
     if step == "built":
         scenario = story.known.get("scenario") if story and story.known else None
         return (f"Keep the tester's test for \"{scenario or 'this scenario'}\", which passes already, because an earlier "
@@ -1903,9 +2136,8 @@ def antigravity_hook(asked):
     tool, args = call.get("name", ""), call.get("args") or {}
     cwd = asked.get("cwd") or "."
     if tool == "run_command":
-        command = args.get("CommandLine", "")
-        waits = waits_for_them({"cwd": cwd}, command)
-        return {"decision": "ask", "reason": question(waits[0], {"cwd": cwd}, waits[1])} if waits else None
+        decided = of_the_shell(cwd, args.get("CommandLine", ""))
+        return {"decision": decided[0], "reason": decided[1]} if decided else None
     if tool in ("edit_file", "write_file") and args.get("Path"):
         decided = edit({"cwd": cwd}, args["Path"])
         return {"decision": decided[0], "reason": decided[1]} if decided else None
@@ -1992,11 +2224,11 @@ def answer_hook(agent=None):
         print(json.dumps(reply))
     try:
         if agent == "antigravity":
-            write_down(antigravity_call(asked))
+            write_down(antigravity_call(asked), reply)
         elif agent == "grok":
-            write_down(grok_call(asked))
+            write_down(grok_call(asked), reply)
         else:
-            write_down(asked)
+            write_down(asked, reply)
     except Exception as error:  # noqa: BLE001
         print(f"mainline-cycle hook: {error}", file=sys.stderr)
 
@@ -2071,7 +2303,7 @@ def status(story, args):
         raise Stop("The job is from another Mainline than the one the story's jobs came from, so its pass isn't taken.")
     step, owes = story.known["step"], owed(story)
     show([f"{story.known['story']} is being worked here.", f"Step: {step}",
-          said_steps(STEPS_FROM.get(step, ())), *said_owed(owes)])
+          said_steps(steps_from(story.known)), *said_owed(owes)])
 
 
 def known_here():
@@ -2110,20 +2342,18 @@ def can_take_now():
     """The steps that can be taken from the step the story is on now, or
     none when no story is being worked here."""
     known = known_here()
-    return STEPS_FROM.get(known["step"], ()) if known else ()
+    return steps_from(known) if known else ()
+
+
+def steps_from(known):
+    """The steps that can be taken from where the story is."""
+    return (OWN_STEPS_FROM if known.get("own_tests") else STEPS_FROM).get(known["step"], ())
 
 
 def main():
     parser = argparse.ArgumentParser(prog="mainline-cycle", description="Works one Mainline story.")
     steps = parser.add_subparsers(dest="step", required=True)
-    step = steps.add_parser("start")
-    step.add_argument("job")
-    step.add_argument("--suite", required=True, help="the command that runs the whole suite")
-    step.add_argument("--reports", metavar="PATHS", help="the JUnit reports the suite writes, such as 'tmp/junit/*.xml', or the folder they go in")
-    step.add_argument("--lint", help="the command that lints the repository, correcting what it can")
-    step.add_argument("--migrations", action="append", default=[], metavar="PATH",
-                      help="where migrations are: the developer sees each one before it runs")
-    step.set_defaults(do=start)
+    starting(steps.add_parser("start", allow_abbrev=False)).set_defaults(do=start)
     step = steps.add_parser("red")
     step.add_argument("job")
     step.add_argument("--broken", action="store_true",

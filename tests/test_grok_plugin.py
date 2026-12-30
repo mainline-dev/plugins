@@ -58,7 +58,7 @@ class TheGrokHook(unittest.TestCase):
         ran = subprocess.run([sys.executable, str(self.shop.room / "bin" / "mainline-cycle"), "hook", "grok"],
                              input=json.dumps(payload), cwd=self.shop.checkout,
                              capture_output=True, text=True, check=True,
-                             env={**self.shop.surroundings, "ROOM": str(self.shop.room)})
+                             env=self.shop.around())
         said = json.loads(ran.stdout) if ran.stdout.strip() else {}
         named = said.get("hookSpecificOutput") or said
         return named.get("permissionDecision") or named.get("decision"), named
@@ -92,6 +92,14 @@ class TheGrokHook(unittest.TestCase):
 
         left_alone, _ = self.run_hook("run_terminal_command", {"command": "mainline-cycle green"})
         self.assertIsNone(left_alone)
+
+    def test_a_cycle_step_runs_unasked_and_a_joined_one_is_refused(self):
+        self.shop.start()
+
+        self.assertEqual(self.run_hook("run_terminal_command", {"command": f"{self.shop.cycle()} green"})[0], "allow")
+        self.assertEqual(self.run_hook("run_terminal_command", {"command": f"{self.shop.cycle()} green | cat"})[0], "deny")
+        self.assertIsNone(self.run_hook("run_terminal_command", {"command": "ls"})[0])
+        self.assertEqual([call.get("left") for call in self.shop.calls()], [None, None, True])
 
     def test_names_session_on_grok_mainline_mcp_tool_calls(self):
         said, named = self.run_hook("mainline__get_story", {"story_id": "1"}, session_id="s-42")

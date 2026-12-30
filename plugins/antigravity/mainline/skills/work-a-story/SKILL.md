@@ -27,7 +27,26 @@ The Mainline tools come from the Mainline MCP server: `list_maps`, `get_map`, `g
 
 ## 3. One scenario at a time
 
-Take the scenarios one at a time, and finish each one before you start the next:
+Take the scenarios one at a time, and finish each one before you start the next.
+
+### With the cycle
+
+If Mainline's `get_job` tool is available, work through `mainline-cycle`. It sees each new test fail before anything is built, runs the linter and the suite, and makes each commit. The plugin lets each of its steps run without your app asking the person, as long as you run the step alone.
+
+The script is `"${CLAUDE_PLUGIN_ROOT}/scripts/mainline-cycle"`. If that path still begins with a dollar sign where you read this, you are in Codex, Antigravity or Grok: the script is `scripts/mainline-cycle` in the plugin's own folder, two folders above this skill's folder (`../../scripts/mainline-cycle`). Write its full path wherever this page says `mainline-cycle`, without quotes in Codex. Run each step as one plain command from inside the checkout: no pipe, redirect or variable, and nothing before or after it. A step joined to anything else is refused. A suite can take minutes, so run the long steps in the background and wait for them to end.
+
+1. **Begin.** Call `get_job` with `coordinator` as the capability, the first scenario's name, and the output of `git remote get-url origin`. Save the job unchanged to a file outside the checkout. If its `suite` has `confirm_first` as true and its `instructions` name `agree_suite_command`, call that with the command, then get the job again and save it. Read the repo's own instructions for its linter and where its migrations are. Then run `mainline-cycle start JOB --suite "COMMAND" --reports "PATHS" --lint "COMMAND" --migrations PATH`, with the suite's `command` and `report` exactly as the job has them. Leave out `--lint` or `--migrations` only if the repo has none. Your app asks the person about a linter the first time.
+2. **Red.** Write one executable test for the scenario, as step 1 of the list below says, and no other code. For each scenario after the first, get and save its own coordinator's job. Run `mainline-cycle red JOB`. Read the failure: it must fail because the behaviour is missing. If not, put the test right and run it again.
+3. **Green.** Make the smallest change that passes it, then run `mainline-cycle green`. If it refuses, change the code and run it again. If it stops at a migration, show the person the whole of it and run `mainline-cycle agree`, which your app asks them to confirm. If it stops because an older test broke, show the person that test and the scenario, and change nothing until they say which is wrong: then run `mainline-cycle wrong` with `build`, `scenario`, `test` or `gone`.
+4. **Commit.** Run `mainline-cycle commit --message "MESSAGE"`. It adds the story's ID.
+
+Never edit what the cycle remembers, and never run git's own commit or rebase while it works. When trunk has moved, run `mainline-cycle rebase`. For the play's other steps on the whole story, such as a refactorer or a security check, follow part 3 of `work-with-specialists`. Once everything is committed and pushed, run `mainline-cycle stop`. It lists what is still owed if it refuses. Only the person gives a story up.
+
+If the new test already passes, follow the paragraph below on a test that already passes. Once they say an earlier scenario built it, run `mainline-cycle built`.
+
+If `get_job` refuses because the repo isn't set up for coding agents, or isn't available, use the list below by itself. If it refuses because the play has a specifier, use `work-with-specialists`.
+
+### The steps
 
 1. Write an executable test for this scenario only. Use the project's existing test framework, layout and naming, and any feature files or step definitions already present. Make the test traceable to its scenario, for example by using the scenario's name as the test name. When `start_story` returned `tests` with the `play`, use the first kind in `cheapest_first` that fits the scenario, going by its `use_when`, and write no dearer test as well.
 2. Run it and confirm it fails for the expected reason: the behaviour is missing. A failure from a typo, a missing import or broken setup does not count. Fix the test until it fails for the right reason. If the test already passes, follow the paragraph on a test that already passes.

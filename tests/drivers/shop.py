@@ -108,8 +108,8 @@ sys.exit(bool(failed))
 
 
 # Where the stand-ins for curl note what the cycle sent: the steps it tells
-# Mainline it has moved to apart from what it sends for an answer.
-NOTES = """case "$*" in *"/api/cycle-steps") notes="$ROOM/steps" ;; *) notes="$ROOM/curl" ;; esac
+# Mainline it has moved to, and how many commands were left, apart from what it sends for an answer.
+NOTES = """case "$*" in *"/api/cycle-steps") notes="$ROOM/steps" ;; *"/api/left-to-app") notes="$ROOM/left" ;; *) notes="$ROOM/curl" ;; esac
 echo "$*" >> "$notes.log"
 """
 # Notes what the cycle sent, and answers as Mainline would.
@@ -304,11 +304,15 @@ sys.exit(bad)
 
     # What the main agent runs.
 
+    def around(self):
+        """What the cycle and its hook run with: the stand-in for curl comes
+        first, so neither reaches the real Mainline."""
+        return {**self.surroundings, "ROOM": str(self.room), "PATH": f"{self.room / 'bin'}:{self.surroundings.get('PATH', '')}"}
+
     def _run(self, *arguments, inside="."):
         ran = subprocess.run([sys.executable, str(self.room / "bin" / "mainline-cycle"), *arguments], check=False,
                              cwd=self.checkout / inside, capture_output=True, text=True, stdin=subprocess.DEVNULL,
-                             env={**self.surroundings, "ROOM": str(self.room),
-                                  "PATH": f"{self.room / 'bin'}:{self.surroundings.get('PATH', '')}"})
+                             env=self.around())
         self.code, self.output = ran.returncode, ran.stdout + ran.stderr
         return self.code
 
@@ -364,6 +368,39 @@ sys.exit(bad)
         written this way, such as the text "2" where a number belongs."""
         self.cycle_needed = version
 
+    # A play where nobody else writes the tests: the main agent does.
+
+    def starts_on_the_default_play(self, migrations=(), lint=None):
+        """Begins the story on a play with no tester, from the main agent's
+        own job on its first scenario."""
+        more = [] if lint is None else ["--lint", lint]
+        for path in migrations:
+            more += ["--migrations", path]
+        return self._run("start", self.own_job(), "--suite", "./suite", "--reports", str(self.room / "reports" / "*.xml"),
+                         *more)
+
+    def own_job(self, scenario="Pay by card", **parts):
+        return self._job("coordinator", "ABC12345", scenario={"name": scenario, "text": f"Scenario: {scenario}"},
+                         tests=["checks"], test_drivers=["checks/wiring"], **parts)
+
+    def writes_a_test_for(self, word):
+        """The main agent writes the scenario's test itself."""
+        self.write(f"checks/{word}.sh", f"grep -q {word} engine/pay.txt\n")
+
+    def sees_its_test_fail(self, scenario="Pay by card"):
+        return self._run("red", self.own_job(scenario))
+
+    def cycle_is_gone(self):
+        """The story's cycle has ended here, and what the developer agreed to
+        in this checkout is still kept."""
+        (self.checkout / ".git" / "mainline-cycle" / "story.json").unlink(missing_ok=True)
+
+    def commands_mainline_was_told_were_left(self):
+        """How many commands Mainline was last told were left to the app, or
+        None when it was told of none."""
+        body = self.room / "left.body"
+        return json.loads(body.read_text())["commands"] if body.exists() else None
+
     def _scenario_job(self, capability, scenario, story):
         return self._job(capability, story, scenario={"name": scenario, "text": f"Scenario: {scenario}"},
                          **({"may_edit": ["checks"], "may_not_read": ["checks/wiring"]} if capability == "tester" else
@@ -371,7 +408,10 @@ sys.exit(bad)
 
     def job_naming_the_suite(self, command, report, **more):
         """The tester's job, with the suite the repo's setup in Mainline names,
-        and whether the developer says yes to it first, as confirm_first."""
+        and whether the developer says yes to it first, as confirm_first.
+        Mainline says the same when it is asked."""
+        if not more.get("confirm_first"):
+            self.mainline_will_answer(200, step="suite", work="go_on")
         return self._job("tester", "ABC12345", scenario={"name": "Pay by card", "text": "Scenario: Pay by card"},
                          may_edit=["checks"], may_not_read=["checks/wiring"],
                          suite={"command": command, "report": report, **more})
@@ -525,7 +565,7 @@ sys.exit(bad)
                             **({"session_id": session} if session else {})})
         hook = hook or [sys.executable, str(self.room / "bin" / "mainline-cycle"), "hook"]
         ran = subprocess.run(hook, input=asked, cwd=self.checkout / inside, capture_output=True, text=True,
-                             check=True, env={**self.surroundings, "ROOM": str(self.room)})
+                             check=True, env=self.around())
         said = json.loads(ran.stdout)["hookSpecificOutput"] if ran.stdout.strip() else {}
         self.output = said.get("permissionDecisionReason", "")
         self.sent_on = said.get("updatedInput")

@@ -78,7 +78,7 @@ class TheMainAgentCantWriteTheCode(unittest.TestCase):
 
         for step in ("drop", "stop"):
             self.assertEqual(self.shop.runs_in_the_shell(f"mainline-cycle {step}"), "ask", step)
-        self.assertEqual(self.shop.runs_in_the_shell("cd x && /some/where/mainline-cycle  stop"), "ask")
+        self.assertEqual(self.shop.runs_in_the_shell("cd x && /some/where/mainline-cycle  stop"), "deny")
 
     def test_the_other_steps_are_left_to_claude_code(self):
         self.shop.start()
@@ -91,7 +91,7 @@ class TheMainAgentCantWriteTheCode(unittest.TestCase):
         job = self.shop.job_naming_the_suite("./suite", "reports/*.xml")
 
         self.assertIsNone(self.shop.runs_in_the_shell(
-            f"mainline-cycle start {job} --suite ./suite --reports 'reports/*.xml' --lint 'make lint' 2>&1 | tail -2"))
+            f"mainline-cycle start {job} --suite ./suite --reports 'reports/*.xml' "))
 
     def test_a_start_with_another_suite_is_asked_about(self):
         job = self.shop.job_naming_the_suite("./suite", "reports/*.xml")

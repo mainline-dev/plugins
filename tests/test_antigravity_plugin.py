@@ -90,7 +90,7 @@ class TheAntigravityHook(unittest.TestCase):
         ran = subprocess.run([sys.executable, str(self.shop.room / "bin" / "mainline-cycle"), "hook", "antigravity"],
                              input=json.dumps(payload), cwd=self.shop.checkout / inside,
                              capture_output=True, text=True, check=True,
-                             env={**self.shop.surroundings, "ROOM": str(self.shop.room)})
+                             env=self.shop.around())
         return json.loads(ran.stdout) if ran.stdout.strip() else {}
 
     def test_blocks_code_edits_before_red_and_test_edits_always(self):
@@ -118,6 +118,14 @@ class TheAntigravityHook(unittest.TestCase):
 
         left_alone = self.run_hook("run_command", {"CommandLine": "mainline-cycle green"})
         self.assertEqual(left_alone, {})
+
+    def test_a_cycle_step_runs_unasked_and_a_joined_one_is_refused(self):
+        self.shop.start()
+
+        self.assertEqual(self.run_hook("run_command", {"CommandLine": f"{self.shop.cycle()} green"}).get("decision"), "allow")
+        self.assertEqual(self.run_hook("run_command", {"CommandLine": f"{self.shop.cycle()} green | cat"}).get("decision"), "deny")
+        self.assertEqual(self.run_hook("run_command", {"CommandLine": "ls"}), {})
+        self.assertEqual([call.get("left") for call in self.shop.calls()], [None, None, True])
 
     def test_names_session_and_machine_on_mainline_mcp_tool_calls(self):
         self.shop.machine_name_is_set_to("desk")
