@@ -360,6 +360,10 @@ sys.exit(bad)
         self.git("remote", "add", "origin", str(remote))
         self.git("push", "-q", "-u", "origin", "master")
 
+    def loses_its_remote(self):
+        """The checkout's remote is taken away, as git remote remove does."""
+        self.git("remote", "remove", "origin")
+
     def pushes(self):
         ran = subprocess.run(["git", "-C", str(self.checkout), "push", "-q"], check=False, capture_output=True,
                              text=True, env={**os.environ, "ROOM": str(self.room)})

@@ -788,6 +788,7 @@ def start(story, args):
         raise Stop("The suite fails before any work, so a new test's failure would mean nothing. Repair it first.")
     story.keep(story=name, suite=args.suite, reports=args.reports, reported=bool(story.reported), setup=setup_page(job), lint=args.lint,
                migrations=args.migrations, commits=[], suggested=[], play=play_of(job),
+               had_remote=bool(story.checkout.git("remote").strip()),
                testers=[job.get("may_edit", []), job.get("may_not_read", [])])
     hook_in(story.checkout)
     story.committed()
@@ -1981,7 +1982,9 @@ def owed_here(story):
     """What the story still owes that this checkout alone can tell, each as
     its kind and what to say of it: work in hand that isn't committed, a step
     of its play not yet done on all of it, security problems not settled, and
-    commits that aren't pushed. A checkout with no remote has nowhere to push."""
+    commits that aren't pushed. A checkout that never had a remote has nowhere
+    to push. One that had a remote when the story began owes the push until
+    it has one again."""
     known, git, owes = story.known, story.checkout.git, []
     play, commits = known.get("play") or [], known.get("commits") or []
     if known["step"] in MAKING:
@@ -1994,8 +1997,11 @@ def owed_here(story):
         owes.append(("security", f"{len(unsettled(story))} of the problems found aren't settled"))
     elif "security" in play and commits and known.get("secured_for") != commits[-1]:
         owes.append(("security", "the security check hasn't read the story since its last commit"))
-    ahead = not_pushed(git) if git("remote").strip() else 0
-    if commits and ahead:
+    has_remote = bool(git("remote").strip())
+    ahead = not_pushed(git) if has_remote else 0
+    if commits and known.get("had_remote") and not has_remote:
+        owes.append(("push", "the checkout's remote is gone, so its commits can't be pushed"))
+    elif commits and ahead:
         owes.append(("push", f"{ahead} of its commits aren't pushed" if ahead > 1 else "its commit isn't pushed"))
     return owes
 

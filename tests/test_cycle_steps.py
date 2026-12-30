@@ -123,6 +123,16 @@ class TheCycleTakesOnlyTheStepsItsTableAllows(unittest.TestCase):
 
         self.assertEqual(self.shop.still_owed(), ["push"])
 
+    def test_ending_is_refused_when_the_checkout_lost_its_remote(self):
+        self.pushed()
+        self.shop.loses_its_remote()
+        self.shop.mainline_will_answer(200, trunk="green")
+
+        self.assertNotEqual(self.shop.stop(), 0)
+
+        self.assertEqual(self.shop.still_owed(), ["push"])
+        self.assertEqual(self.shop.where(), 0)
+
     def test_ending_is_refused_while_the_play_owes_tidying(self):
         self.pushed("tester", "builder", "refactorer")
 
