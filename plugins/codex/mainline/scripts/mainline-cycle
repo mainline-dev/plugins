@@ -852,13 +852,16 @@ def next_test(story, which="the next scenario"):
     return f"Next: the tester, on {which}."
 
 
+NOTHING_AGREED = {"lint": [], "migrations": []}
+
+
 def agreed_here(checkout):
     """The linters the developer has let a story start with in this checkout,
     and the migrations they last had wait."""
     try:
         return json.loads((checkout.kept / "agreed.json").read_text())
     except (OSError, ValueError):
-        return {"lint": [], "migrations": []}
+        return NOTHING_AGREED
 
 
 def keep_agreed(checkout, lint, migrations):
@@ -2018,7 +2021,7 @@ def agreed_before(cwd, given):
     """Whether the developer let a story start here with this linter before,
     and every migration they had wait then still waits."""
     story = story_around(pathlib.Path(os.path.realpath(cwd)))
-    agreed = agreed_here(story.checkout) if story else {"lint": [], "migrations": []}
+    agreed = agreed_here(story.checkout) if story else NOTHING_AGREED
     return (not given.lint or given.lint in agreed["lint"]) and set(agreed["migrations"]) <= set(given.migrations)
 
 
