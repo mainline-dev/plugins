@@ -158,6 +158,7 @@ class Shop:
         self.play = ()
         self.cycle_needed = 1
         self.job_pass = "pass-for-one-run.signed"
+        self.mainline = "https://mainline.dev"
         self.code, self.output = None, ""
         # The agent running these tests says nothing of itself or of its
         # machine, and Codex's settings are the shop's own.
@@ -323,7 +324,7 @@ sys.exit(bad)
 
     def _job(self, capability, story, **parts):
         path = self.room / f"{capability}-job.json"
-        where = "https://elsewhere.example" if self.elsewhere else "https://mainline.dev"
+        where = "https://elsewhere.example" if self.elsewhere else self.mainline
         record = {"url": f"{where}/api/runs", "token": self.job_pass}
         cycle = {"cycle": {"version": self.cycle_needed, "steps": [{"kind": kind} for kind in self.play]}} \
             if self.play or self.cycle_needed != 1 else {}
@@ -336,6 +337,11 @@ sys.exit(bad)
         """Each job Mainline makes from now on carries this pass, as a job
         made later than another carries a newer one."""
         self.job_pass = job_pass
+
+    def jobs_now_come_from_mainlines_other_address(self):
+        """Each job from now on names the Mainline teams try things out on,
+        as a job made there for a story of the same name would."""
+        self.mainline = "https://dev.mainline.dev"
 
     def pass_last_sent(self):
         """The pass the cycle last sent Mainline, apart from telling it a step."""

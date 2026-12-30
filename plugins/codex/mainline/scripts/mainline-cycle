@@ -510,7 +510,8 @@ class Story:
     def job(self, path, capability=None):
         """A job from Mainline, for this capability when one is named and
         for the story being worked. Its pass is kept as the newest one the
-        story has, since a pass lasts a day."""
+        story has, since a pass lasts a day, but only when the job names the
+        same Mainline as the story's earlier jobs."""
         try:
             job = json.loads(pathlib.Path(path).read_text())
             named, story = job["capability"], job["story"]["short_id"]
@@ -520,7 +521,8 @@ class Story:
             raise Stop(f"This step runs the {capability}, and the job is the {named}'s.")
         if self.known and story != self.known["story"]:
             raise Stop(f"The job is for {story}, and {self.known['story']} is being worked.")
-        if self.known and isinstance(job.get("record"), dict):
+        if self.known and isinstance(job.get("record"), dict) and \
+                job["record"].get("url") == newest_pass(self.known).get("url", job["record"].get("url")):
             self.known = {**self.known, "newest": job["record"]}
             self.file.write_text(json.dumps(self.known, indent=1))
         return job
@@ -2065,8 +2067,8 @@ def status(story, args):
     here, it asks Mainline whether trunk is green, with the story's pass."""
     if story.known is None:
         raise Stop("No story is being worked here. Begin one with mainline-cycle start.")
-    if args.job:
-        story.job(args.job)
+    if args.job and story.job(args.job).get("record") != story.known.get("newest"):
+        raise Stop("The job is from another Mainline than the one the story's jobs came from, so its pass isn't taken.")
     step, owes = story.known["step"], owed(story)
     show([f"{story.known['story']} is being worked here.", f"Step: {step}",
           said_steps(STEPS_FROM.get(step, ())), *said_owed(owes)])

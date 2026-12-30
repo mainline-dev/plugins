@@ -201,6 +201,19 @@ class TheCycleTakesOnlyTheStepsItsTableAllows(unittest.TestCase):
         self.assertEqual(self.shop.stop(), 0, self.shop.output)
         self.assertEqual(self.shop.pass_last_sent(), "newer-pass.signed")
 
+    def test_a_new_job_from_another_mainline_doesnt_replace_the_storys_pass(self):
+        self.pushed()
+        self.shop.jobs_now_carry("other-mainlines-pass.signed")
+        self.shop.jobs_now_come_from_mainlines_other_address()
+        self.shop.mainline_will_answer(200, trunk="green")
+
+        self.assertNotEqual(self.shop.where(with_a_new_job=True), 0)
+
+        self.assertEqual(self.shop.stop(), 0, self.shop.output)
+        sent = self.shop.sent_to_mainline()
+        self.assertEqual((self.shop.pass_last_sent(), sent["url"]),
+                         ("pass-for-one-run.signed", "https://mainline.dev/api/trunk"))
+
     def test_a_stop_that_will_be_refused_isnt_asked_about(self):
         self.part_way()
 
