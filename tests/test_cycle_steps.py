@@ -174,6 +174,14 @@ class TheCycleTakesOnlyTheStepsItsTableAllows(unittest.TestCase):
 
         self.assertIsNone(self.shop.runs_in_the_shell("mainline-cycle stop"))
 
+    def test_a_step_of_the_developers_chained_after_one_that_needs_no_answer_is_asked_about(self):
+        self.part_way()
+
+        for after in ("drop", "abandon", "unfixed 1"):
+            with self.subTest(after=after):
+                self.assertEqual(self.shop.runs_in_the_shell(f"mainline-cycle stop; mainline-cycle {after}"), "ask")
+                self.assertEqual(self.shop.runs_in_the_shell(f"mainline-cycle stop && mainline-cycle {after}"), "ask")
+
     def test_mainline_is_told_each_step_the_cycle_moves_to(self):
         self.shop.mainline_will_answer(200, said="recorded")
         self.shop.start(reports=True)

@@ -1615,6 +1615,17 @@ def push_check():
     return False
 
 
+def waits_for_them(asked, command):
+    """The first step of the developer's in a shell command that needs their
+    answer, and the command from that step on, or None when none does. A
+    command can chain several steps, and one that needs no answer doesn't
+    excuse those after it."""
+    for step in THEIRS.finditer(command):
+        if not settled(step.group(1), asked, command[step.start():]):
+            return step.group(1), command[step.start():]
+    return None
+
+
 def hook(asked, codex=False):
     """What to tell Claude Code or Codex about a tool call: a decision and
     why, or None to leave the call to its own rules. Codex can't be told to
@@ -1630,9 +1641,8 @@ def hook(asked, codex=False):
             at = step.start(1)
             return "deny", ("This needs no answer from the developer, but Codex's rules ask before it. Run it this way "
                             f"instead, and Codex won't ask:\n{wants['command'][:at]}unasked {wants['command'][at:]}")
-        if not step or codex or settled(step.group(1), asked, wants["command"]):
-            return None
-        return "ask", question(step.group(1), asked, wants["command"])
+        waits = None if not step or codex else waits_for_them(asked, wants["command"])
+        return ("ask", question(waits[0], asked, waits[1])) if waits else None
     if asked.get("tool_name") == "apply_patch":
         paths = PATCHED.findall(wants.get("command", ""))
     elif asked.get("tool_name") in EDITS:
@@ -1880,10 +1890,8 @@ def antigravity_hook(asked):
     cwd = asked.get("cwd") or "."
     if tool == "run_command":
         command = args.get("CommandLine", "")
-        step = THEIRS.search(command)
-        if step and not settled(step.group(1), {"cwd": cwd}, command):
-            return {"decision": "ask", "reason": question(step.group(1), {"cwd": cwd}, command)}
-        return None
+        waits = waits_for_them({"cwd": cwd}, command)
+        return {"decision": "ask", "reason": question(waits[0], {"cwd": cwd}, waits[1])} if waits else None
     if tool in ("edit_file", "write_file") and args.get("Path"):
         decided = edit({"cwd": cwd}, args["Path"])
         return {"decision": decided[0], "reason": decided[1]} if decided else None
@@ -2035,7 +2043,9 @@ def said_steps(steps):
 
 def status(story, args):
     """Says where the cycle is: the step the story is on, the steps that can
-    be taken from it, and what the story still owes. Changes nothing."""
+    be taken from it, and what the story still owes. Changes nothing. Once
+    nothing is owed here, it asks Mainline whether trunk is green, with the
+    story's pass."""
     if story.known is None:
         raise Stop("No story is being worked here. Begin one with mainline-cycle start.")
     step, owes = story.known["step"], owed(story)
