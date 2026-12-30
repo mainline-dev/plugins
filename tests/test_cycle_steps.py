@@ -22,7 +22,8 @@ class TheCycleTakesOnlyTheStepsItsTableAllows(unittest.TestCase):
         self.assertNotEqual(self.shop.commit(), 0)
 
         self.assertEqual(self.shop.commits_made(), made)
-        self.assertEqual(self.shop.steps_it_can_take(), {"green", "red", "drop", "stop"})
+        self.assertIn("green", self.shop.steps_it_can_take())
+        self.assertNotIn("commit", self.shop.steps_it_can_take())
 
     def test_where_the_story_is(self):
         self.shop.has_a_remote()
@@ -66,6 +67,35 @@ class TheCycleTakesOnlyTheStepsItsTableAllows(unittest.TestCase):
         self.shop.scenario_is_committed("cheques")
         self.shop.where()
         self.assertIn("tidying", self.shop.still_owed())
+
+    def part_way(self):
+        self.shop.has_a_remote()
+        self.shop.start(reports=True)
+        self.shop.scenario_is_committed("cards")
+        self.shop.scenario_is_red("cheques", "Pay by cheque")
+        self.shop.agent_adds("cheques")
+
+    def test_giving_up_is_its_own_step(self):
+        self.part_way()
+        self.shop.mainline_will_answer(200, said="recorded")
+
+        self.assertEqual(self.shop.gives_up(), 0, self.shop.output)
+
+        self.assertEqual(self.shop.told_mainline_it_was_given_up(), {"step": "red", "left": ["scenario", "push"]})
+        self.assertNotEqual(self.shop.where(), 0)
+        self.assertIn("engine/pay.txt", self.shop.changed())
+
+    def test_the_developer_is_asked_before_a_story_is_given_up(self):
+        self.part_way()
+
+        self.assertEqual(self.shop.runs_in_the_shell("mainline-cycle abandon"), "ask")
+
+    def test_a_story_can_be_given_up_when_mainline_is_not_there(self):
+        self.part_way()
+
+        self.assertEqual(self.shop.gives_up(), 0, self.shop.output)
+
+        self.assertNotEqual(self.shop.where(), 0)
 
 
 if __name__ == "__main__":

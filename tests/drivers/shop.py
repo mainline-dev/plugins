@@ -627,6 +627,19 @@ sys.exit(bad)
         """The developer ends the cycle, and keeps the checkout as it is."""
         return self._run("stop")
 
+    def gives_up(self):
+        """The developer has the main agent give the story up."""
+        return self._run("abandon")
+
+    def told_mainline_it_was_given_up(self):
+        """What Mainline was last told of a story given up: the step it was
+        on and each kind of thing left, or None when it was told of nothing
+        of the sort."""
+        sent = self.sent_to_mainline()
+        if not (sent["url"] or "").endswith("/api/given-up"):
+            return None
+        return {"step": sent["body"]["step"], "left": [each["kind"] for each in sent["body"]["left"]]}
+
     def where(self):
         """The main agent asks where the cycle is."""
         return self._run("status")

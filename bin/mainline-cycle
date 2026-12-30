@@ -139,19 +139,19 @@ BUILDING = ("red", "migration", "passed", *TIDYING, *FIXING)  # the steps in whi
 # The steps that can be taken from each step the cycle can be on. A refusal
 # names them, so the main agent is told what it can do and need not guess.
 STEPS_FROM = {
-    "ready": ("red", "review", "suggest", "tidy", "secure", "fix", "unfixed", "rebase", "drop", "stop"),
-    "unlinted": ("red", "drop", "stop"),
-    "broken": ("red", "drop", "stop"),
-    "passes": ("built", "retest", "drop", "stop"),
-    "red": ("green", "red", "drop", "stop"),
-    "migration": ("agree", "green", "drop", "stop"),
-    "conflict": ("wrong", "drop", "stop"),
-    "outdated": ("update", "wrong", "drop", "stop"),
-    "passed": ("commit", "green", "drop", "stop"),
-    "tidying": ("green", "drop", "stop"),
-    "tidied": ("commit", "green", "drop", "stop"),
-    "fixing": ("green", "drop", "stop"),
-    "fixed": ("commit", "green", "drop", "stop"),
+    "ready": ("red", "review", "suggest", "tidy", "secure", "fix", "unfixed", "rebase", "drop", "stop", "abandon"),
+    "unlinted": ("red", "drop", "stop", "abandon"),
+    "broken": ("red", "drop", "stop", "abandon"),
+    "passes": ("built", "retest", "drop", "stop", "abandon"),
+    "red": ("green", "red", "drop", "stop", "abandon"),
+    "migration": ("agree", "green", "drop", "stop", "abandon"),
+    "conflict": ("wrong", "drop", "stop", "abandon"),
+    "outdated": ("update", "wrong", "drop", "stop", "abandon"),
+    "passed": ("commit", "green", "drop", "stop", "abandon"),
+    "tidying": ("green", "drop", "stop", "abandon"),
+    "tidied": ("commit", "green", "drop", "stop", "abandon"),
+    "fixing": ("green", "drop", "stop", "abandon"),
+    "fixed": ("commit", "green", "drop", "stop", "abandon"),
 }
 AGENT = "claude-code"  # whose plugin this comes with, unless MAINLINE_AGENT, Codex, Antigravity or Grok names another
 TESTERS_RUN = re.compile(r"^Mainline-Tester-Run: (\S+)\s*$", re.MULTILINE)
@@ -174,10 +174,10 @@ CLOSES = re.compile(r"(end|[\])}>]+)[\]\[)(}{>;,:\s]*\Z")
 BRINGS_IN = re.compile(r"(require(_relative)?|include|import|from\s+\S+\s+import|source|use|using|\.)\s")
 # A comment or a decorator, which belongs to the test it is straight above.
 ABOVE_A_TEST = re.compile(r"(#(?!!)|//|@)")
-THEIRS = re.compile(r"mainline-cycle['\"]?\s+(start|built|agree|drop|stop|wrong|unfixed)\b")
+THEIRS = re.compile(r"mainline-cycle['\"]?\s+(start|built|agree|drop|stop|abandon|wrong|unfixed)\b")
 # The steps Codex runs outside its sandbox: those it asks the developer
 # about first, and the rest. Its hooks can't have it ask, but its rules can.
-CODEX_ASKS = ("start", "built", "agree", "drop", "stop", "wrong", "unfixed")
+CODEX_ASKS = ("start", "built", "agree", "drop", "stop", "abandon", "wrong", "unfixed")
 CODEX_RUNS = ("unasked", "red", "green", "commit", "rebase", "update", "review", "suggest", "tidy", "secure", "fix",
               "status")
 # A step of the cycle's as Codex's rules see it: one plain command, whose
@@ -1231,9 +1231,30 @@ def drop(story, args):
 def stop(story, args):
     if story.known is None:
         raise Stop("No story is being worked here.")
+    end(story)
+
+
+def end(story):
+    """The cycle ends: git gets its own hooks back, and the checkout stays as
+    it is."""
     hook_out(story.checkout)
     print(f"{story.known['story']} is no longer being worked here. The checkout is as it was.")
     story.forget()
+
+
+def abandon(story, args):
+    """The developer gives the story up. Mainline is told the step it was on
+    and what was left, for the story's history, and the cycle ends whether
+    Mainline took it or not, so the developer can always take over."""
+    if story.known is None:
+        raise Stop("No story is being worked here.")
+    left = [{"kind": kind, "what": what} for kind, what in owed(story)]
+    answer = post_to_mainline(story.known.get("record") or {}, "given-up", {"step": story.known["step"], "left": left})
+    end(story)
+    for each in left:
+        print(f"  left, {each['kind']}: {each['what']}")
+    print("Mainline has it: the story was given up, with what was left." if answer and answer[0] == "200" else
+          "Mainline wasn't told the story was given up. Tell the developer, so the story's history can say so.")
 
 
 def commit_runs(story, message):
@@ -1729,7 +1750,9 @@ def question(step, asked, command):
                 "scenario": "Say the older acceptance test is right and the scenario isn't? Mainline is told, "
                             "agents skip the scenario until it changes, and its work is dropped."}.get(which.group(1) if which else "", f"Answer the conflict with an older acceptance test?\n\n{command}")
     return {"drop": "Throw away everything since the last commit?",
-            "stop": "Stop working this story through its specialists? The main agent can then edit the checkout."}[step]
+            "stop": "Stop working this story through its specialists? The main agent can then edit the checkout.",
+            "abandon": "Give this story up? Mainline is told what was left, and the main agent can then edit the "
+                       "checkout."}[step]
 
 
 MAINLINES_TOOL = re.compile(r"mcp__(?:plugin_mainline_)?mainline__\w+")
@@ -2015,7 +2038,7 @@ def main():
     step = steps.add_parser("retest", help="the developer says the tester's passing test doesn't test the scenario")
     step.add_argument("job", help="a new tester's job for the same scenario")
     step.set_defaults(do=retest)
-    for name, do in (("agree", agree), ("drop", drop), ("stop", stop)):
+    for name, do in (("agree", agree), ("drop", drop), ("stop", stop), ("abandon", abandon)):
         steps.add_parser(name).set_defaults(do=do)
     steps.add_parser("status", help="where the cycle is: its step, the steps it can take, and what the story owes"
                      ).set_defaults(do=status)
