@@ -1001,6 +1001,12 @@ def post_to_mainline(record, what, tells, wait=30):
     return ran.stdout.strip() if ran.returncode == 0 else None, said if isinstance(said, dict) else {}
 
 
+def with_storys_pass(story, what, tells):
+    """What Mainline answered to this, sent with the pass the story keeps
+    from the tester's job, as post_to_mainline gives it."""
+    return post_to_mainline(story.known.get("record") or {}, what, tells)
+
+
 def tell_mainline(story, what, does, tests=None, files=None, taken=None):
     """Tells Mainline the developer's answer to the conflict, naming the
     tests, with the pass from the tester's job, and stops unless Mainline
@@ -1009,7 +1015,7 @@ def tell_mainline(story, what, does, tests=None, files=None, taken=None):
     same work whether it took the answer or not, what it said must be one of
     taken."""
     tests = tests or [f"{path}: {own}" for _, path, own in story.known["broken"]]
-    answer = post_to_mainline(story.known.get("record") or {}, what, {"tests": tests, **({"files": files} if files else {})})
+    answer = with_storys_pass(story, what, {"tests": tests, **({"files": files} if files else {})})
     if not answer:
         raise Stop("The tester's job has no pass for Mainline, so Mainline wasn't told and nothing changed. "
                    "Tell the developer.")
@@ -1024,7 +1030,7 @@ def goes_on(story, step):
     """Whether Mainline says, as things stand now, that this step goes on
     without the developer's yes: a migration, or keeping a test that already
     passes, as already_built. It waits unless Mainline plainly says so."""
-    status, said = post_to_mainline(story.known.get("record") or {}, "steps-that-wait", {"step": step}) or (None, {})
+    status, said = with_storys_pass(story, "steps-that-wait", {"step": step}) or (None, {})
     return status == "200" and said.get("work") == "go_on"
 
 
@@ -1269,7 +1275,7 @@ def abandon(story, args):
     if story.known is None:
         raise Stop("No story is being worked here.")
     left = [{"kind": kind, "what": what} for kind, what in owed(story)]
-    answer = post_to_mainline(story.known.get("record") or {}, "given-up", {"step": story.known["step"], "left": left})
+    answer = with_storys_pass(story, "given-up", {"step": story.known["step"], "left": left})
     end(story)
     for each in left:
         print(f"  left, {each['kind']}: {each['what']}")
@@ -1997,7 +2003,7 @@ def owed(story):
     owes = owed_here(story)
     commits = story.known.get("commits") or []
     if not owes and commits and story.checkout.git("remote").strip():
-        status, said = post_to_mainline(story.known.get("record") or {}, "trunk", {"commit": commits[-1]}) or (None, {})
+        status, said = with_storys_pass(story, "trunk", {"commit": commits[-1]}) or (None, {})
         if status != "200" or said.get("trunk") != "green":
             owes.append(("trunk", f"Mainline says trunk is {said['trunk']}" if isinstance(said.get("trunk"), str) else
                          "Mainline hasn't said trunk is green"))
