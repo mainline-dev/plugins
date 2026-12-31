@@ -128,7 +128,9 @@ appears in the checkout between two steps that git doesn't track, no step made
 and the main agent's own edit tools never wrote, the step runs and the file
 is left as it is: no step stages it, commits it or takes it away. When a
 specialist's run ends early, as when its provider cuts the reply short, what
-it changed is taken back and it runs again on the same job.
+it changed is taken back and it runs again on the same job. Mainline is told
+of each fault mended, with what went wrong and what the cycle did about it,
+for the story's history.
 
 Run it from inside the checkout. Each job comes from Mainline and is passed on
 unchanged to mainline-specialist, beside this script. What the cycle knows is
@@ -177,6 +179,8 @@ BUILDING = ("red", "migration", "passed", *TIDYING, *FIXING)  # the steps in whi
 # version its story's play needs, and a newer one is refused at the start.
 CYCLE_VERSION = 1
 MENDS = 2  # how many times the cycle tries to mend one fault before it asks
+MOST_SAID = 300  # characters of what went wrong, or of what the cycle did, in what Mainline is told of a mend
+MOST_NAMED = 5  # files named in it
 # The steps that can be taken from each step the cycle can be on. A refusal
 # names them, so the main agent is told what it can do and need not guess.
 STEPS_FROM = {
@@ -617,6 +621,16 @@ class Story:
         self.committed(run=None, runs=[], updated=[], removals=[], commits=[*self.known["commits"], self.checkout.head()],
                        doing=None, **more)
 
+    def mended(self, fault, what, did):
+        """Writes down a fault the cycle mended, by its kind, with what went
+        wrong and what the cycle did about it, and says both. Mainline is
+        told for the story's history: now if it answers, and otherwise once
+        a later step has been taken."""
+        mend = {"fault": fault, "what": what[:MOST_SAID], "did": did[:MOST_SAID], "step": self.taking, "at": now()}
+        self.note(mended=[*(self.known.get("mended") or []), mend])
+        print(f"{what} {did}", flush=True)
+        tell_mainline_what_was_mended(self)
+
     def forget(self):
         self.file.unlink()
 
@@ -709,9 +723,11 @@ class Story:
         if appeared:
             self.checkout.apart = sorted({*self.checkout.apart, *appeared})
             self.note(apart=sorted({*(self.known.get("apart") or []), *appeared}))
-            print("These appeared in the checkout, and no step of the story made them. They are left as they are: no "
-                  "step stages, commits or removes them. If one is the story's work, write it with your own edit "
-                  "tool, and it is taken with your next change:\n" + "\n".join(f"  {path}" for path in appeared))
+            named = ", ".join(appeared[:MOST_NAMED]) + (f" and {len(appeared) - MOST_NAMED} more"
+                                                        if len(appeared) > MOST_NAMED else "")
+            self.mended("file_appeared", f"Files appeared in the checkout that no step of the story made: {named}.",
+                        "The cycle left them as they are: no step stages, commits or removes them.")
+            print("If one is the story's work, write it with your own edit tool, and it is taken with your next change.")
         return appeared
 
     def ready(self):
@@ -902,8 +918,9 @@ class Story:
             if not ended_early(answer) or tried == MENDS:
                 raise Stop("The run failed, so what it changed was taken back.")
             tried += 1
-            print("The specialist's reply was cut short, so its run ended early. What it changed was taken back, and "
-                  "it runs again.", flush=True)
+            self.mended("reply_cut_short", f"The {answer.get('capability') or 'specialist'}'s run ended early, as when "
+                        f"its provider cuts the reply short. It said: {answer.get('outcome')}.",
+                        "The cycle took back what the run changed and ran it again.")
             answer = self.launch(words)
         changed = self.checkout.between(before, self.checkout.snapshot())
         self.checkout.stage(changed)
@@ -1412,6 +1429,24 @@ def post_to_mainline(record, what, tells, wait=30):
         except (OSError, ValueError):
             said = {}
     return ran.stdout.strip() if ran.returncode == 0 else None, said if isinstance(said, dict) else {}
+
+
+def tell_mainline_what_was_mended(story):
+    """Tells Mainline each fault the cycle mended that it hasn't been told
+    of, with the story's newest pass. One Mainline answered about, whether
+    it took it or refused it, is not sent again. One it gave no answer about
+    waits, with those after it, until a later step has been taken. Mainline
+    is not waited for long, and the cycle goes on whatever it answers."""
+    mends = (story.known or {}).get("mended") or []
+    waiting = [mend for mend in mends if not mend.get("told")]
+    for mend in waiting:
+        answer = post_to_mainline(newest_pass(story.known), "mended",
+                                  {name: mend[name] for name in ("fault", "what", "did", "step", "at")}, wait=5)
+        if answer and (answer[0] is None or answer[0].startswith("5")):
+            break
+        mend["told"] = True
+    if any(mend.get("told") for mend in waiting):
+        story.note(mended=mends)
 
 
 def newest_pass(known):
@@ -1935,8 +1970,8 @@ def on_a_newer_trunk(story):
         raise Stop(f"The story's commits were put onto a newer trunk with git itself, and the {failing} fails on them "
                    "there, so they can't be pushed. Ask the developer what to do.")
     story.committed(commits=commits)
-    print("The story's commits were put onto a newer trunk with git itself, and hold the same changes. The linter and "
-          "the suite pass on them, so the cycle carries on from them.")
+    story.mended("commits_moved", "The story's commits were put onto a newer trunk with git itself, and hold the same "
+                 "changes.", "The linter and the suite passed on them there, so the cycle carried on from them.")
     return True
 
 
@@ -2822,6 +2857,17 @@ def tell_mainline_the_step(was):
         post_to_mainline(was[1], "cycle-steps", {"step": "ended"}, wait=5)
 
 
+def told_later():
+    """Tells Mainline, once a step has been taken, of any mended fault it
+    gave no answer about before."""
+    try:
+        story = Story(Checkout())
+    except Stop:
+        return
+    if story.known:
+        tell_mainline_what_was_mended(story)
+
+
 def can_take_now():
     """The steps that can be taken from the step the story is on now, or
     none when no story is being worked here."""
@@ -2983,6 +3029,7 @@ def main():
     finally:
         if args.step != "abandon":
             tell_mainline_the_step(was)
+            told_later()
     return 0
 
 

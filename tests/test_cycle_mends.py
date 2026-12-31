@@ -284,3 +284,90 @@ class ASpecialistsDroppedReply(unittest.TestCase):
 
         self.assertNotEqual(self.shop.red(), 0)
         self.assertEqual(len(self.shop.runs("tester")), 1)
+
+
+class TheHistorySaysWhatWasMended(unittest.TestCase):
+    """The cycle tells Mainline of each fault it mended, with the story's
+    pass, and Mainline keeps it in the story's history."""
+
+    def setUp(self):
+        self.shop = Shop()
+        self.addCleanup(self.shop.close)
+        self.shop.suite_is_loud("junit")
+        self.shop.follows_a_trunk()
+        self.shop.start(reports=True)
+        self.shop.scenario_is_red("cards")
+        self.shop.agent_adds("cards")
+        assert self.shop.built() == 0, self.shop.output
+
+    def a_file_appears(self):
+        self.shop.write("notes/seen.txt", "left by something else\n")
+
+    # The history says what was mended.
+
+    def test_mainline_is_told_what_went_wrong_and_what_the_cycle_did_about_it(self):
+        self.shop.mainline_will_answer(201, said="recorded")
+        self.a_file_appears()
+
+        self.assertEqual(self.shop.commit(), 0, self.shop.output)
+
+        told = self.shop.mends_mainline_was_told()
+        self.assertEqual([each["fault"] for each in told], ["file_appeared"])
+        self.assertTrue(told[0]["what"].strip() and told[0]["did"].strip(), told)
+
+    def test_it_is_told_with_the_storys_pass_which_is_on_no_command_line(self):
+        self.shop.mainline_will_answer(201, said="recorded")
+        self.a_file_appears()
+
+        self.shop.commit()
+
+        self.assertEqual(self.shop.mends_were_sent_with(), {"pass": "pass-for-one-run.signed", "on_command_line": False,
+                                                            "to": "https://mainline.dev/api/mended"})
+
+    def test_commits_taken_up_on_a_newer_trunk_are_told(self):
+        self.shop.mainline_will_answer(201, said="recorded")
+        self.shop.commit()
+        self.shop.trunk_moves("engine/refunds.txt", "refunds cash\n")
+        self.shop.rebases_by_hand()
+
+        self.assertEqual(self.shop.review(), 0, self.shop.output)
+
+        self.assertEqual([each["fault"] for each in self.shop.mends_mainline_was_told()], ["commits_moved"])
+
+    def test_a_dropped_reply_tried_again_is_told(self):
+        self.shop.mainline_will_answer(201, said="recorded")
+        self.shop.commit()
+        self.shop.reply_is_cut_short("reviewer")
+
+        self.assertEqual(self.shop.review(), 0, self.shop.output)
+
+        self.assertEqual([each["fault"] for each in self.shop.mends_mainline_was_told()], ["reply_cut_short"])
+
+    def test_a_mend_is_told_once(self):
+        self.shop.mainline_will_answer(201, said="recorded")
+        self.a_file_appears()
+        self.shop.commit()
+
+        self.shop.scenario_is_committed("coins")
+
+        self.assertEqual(len(self.shop.mends_mainline_was_told()), 1)
+
+    def test_the_step_carries_on_when_mainline_is_not_there_and_tells_it_after_a_later_step(self):
+        self.a_file_appears()
+        self.assertEqual(self.shop.commit(), 0, self.shop.output)
+        self.assertEqual(self.shop.mends_mainline_was_told(), [])
+
+        self.shop.mainline_will_answer(201, said="recorded")
+        self.shop.where()
+
+        self.assertEqual([each["fault"] for each in self.shop.mends_mainline_was_told()], ["file_appeared"])
+
+    def test_a_mainline_that_refuses_it_is_not_told_again(self):
+        self.shop.mainline_will_answer(404)
+        self.a_file_appears()
+        self.shop.commit()
+
+        self.shop.where()
+        self.shop.where()
+
+        self.assertEqual(len(self.shop.mends_mainline_was_told()), 1)

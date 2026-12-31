@@ -116,7 +116,7 @@ sys.exit(bool(failed))
 
 # Where the stand-ins for curl note what the cycle sent: the steps it tells
 # Mainline it has moved to, and how many commands were left, apart from what it sends for an answer.
-NOTES = """case "$*" in *"/api/cycle-steps") notes="$ROOM/steps" ;; *"/api/left-to-app") notes="$ROOM/left" ;; *) notes="$ROOM/curl" ;; esac
+NOTES = """case "$*" in *"/api/cycle-steps") notes="$ROOM/steps" ;; *"/api/left-to-app") notes="$ROOM/left" ;; *"/api/mended") notes="$ROOM/mended" ;; *) notes="$ROOM/curl" ;; esac
 echo "$*" >> "$notes.log"
 """
 # Notes what the cycle sent, and answers as Mainline would.
@@ -126,7 +126,7 @@ before=""
 while [ $# -gt 0 ]; do
   case "$1" in
     -H) case "$2" in @*) cat "${2#@}" >> "$notes.headers" ;; *) echo "$2" >> "$notes.headers" ;; esac; shift ;;
-    --data-binary) cat "${2#@}" > "$notes.body"; shift ;;
+    --data-binary) cat "${2#@}" > "$notes.body"; { cat "${2#@}"; echo; } >> "$notes.bodies"; shift ;;
     -o) out="$2"; shift ;;
     -w|--max-time|-X) shift ;;
     -*) ;;
@@ -503,6 +503,22 @@ sys.exit(bad)
         elsewhere = self.room / "kept-elsewhere"
         self.git("init", "-q", f"--separate-git-dir={elsewhere}")
         return elsewhere
+
+    def mends_mainline_was_told(self):
+        """Each fault the cycle told a Mainline that answered it had mended,
+        in order: its kind, what went wrong and what the cycle did."""
+        bodies = self.room / "mended.bodies"
+        return [json.loads(line) for line in bodies.read_text().splitlines() if line.strip()] if bodies.exists() else []
+
+    def mends_were_sent_with(self):
+        """The pass the cycle last told Mainline of a mend with, whether it
+        was on a command line, and where it was sent."""
+        def read(name):
+            return (self.room / name).read_text() if (self.room / name).exists() else ""
+
+        sent = re.findall(r"^Authorization: Bearer (\S+)$", read("mended.headers"), re.MULTILINE)
+        return {"pass": sent[-1] if sent else None, "on_command_line": "pass-for-one-run" in read("mended.log"),
+                "to": read("mended.url").strip() or None}
 
     def commands_mainline_was_told_were_left(self):
         """How many commands Mainline was last told were left to the app, or
