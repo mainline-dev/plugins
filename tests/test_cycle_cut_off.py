@@ -50,6 +50,17 @@ class ACycleThatWasCutOff(unittest.TestCase):
         self.assertEqual(self.shop.where(), 0, self.shop.output)
         self.assertEqual(self.shop.steps_it_can_take(), {"commit", "abandon"})
 
+    def test_a_commit_changed_while_the_step_was_cut_off_is_not_taken_for_the_cycles(self):
+        self.shop.next_commit_cuts_the_cycle_off()
+        self.shop.commit()
+        self.shop.write("engine/pay.txt", "takes anything\n")
+        self.shop.git("commit", "-q", "-a", "--amend", "--no-edit", "--no-verify")
+        made = self.shop.commits_made()
+
+        self.assertNotEqual(self.shop.commit(), 0)
+        self.assertEqual(self.shop.commits_made(), made)
+        self.assertEqual(self.shop.steps_it_can_take(), {"commit", "abandon"})
+
     def test_the_developer_can_give_up_a_story_whose_step_was_cut_off(self):
         self.shop.next_commit_cuts_the_cycle_off()
         self.shop.commit()
@@ -89,6 +100,28 @@ class ACommitOfATestersRunsThatWasCutOff(unittest.TestCase):
 
         self.assertNotEqual(self.shop.commit(), 0)
         self.assertEqual(self.shop.commits_made(), made)
+
+    def test_a_commit_of_a_run_changed_meanwhile_is_not_taken_for_the_cycles(self):
+        self.shop.next_commit_cuts_the_cycle_off()
+        self.shop.commit()
+        self.shop.write("checks/cards.sh", "exit 0\n")
+        self.shop.git("commit", "-q", "--amend", "--no-edit", "--no-verify", "checks/cards.sh")
+        made = self.shop.commits_made()
+
+        self.assertNotEqual(self.shop.commit(), 0)
+        self.assertEqual(self.shop.commits_made(), made)
+
+    def test_what_changed_in_the_checkout_meanwhile_is_not_committed_and_stops_the_next_step(self):
+        built = self.shop.holds("engine/pay.txt")
+        self.shop.next_commit_cuts_the_cycle_off()
+        self.shop.commit()
+        self.shop.write("engine/pay.txt", "takes anything\n")
+
+        self.assertEqual(self.shop.commit(), 0, self.shop.output)
+        self.assertEqual(self.shop.holds_at("HEAD", "engine/pay.txt"), built)
+        self.shop.tester_will_test_for("invoices")
+        self.assertNotEqual(self.shop.red("Pay by invoice"), 0)
+        self.assertEqual(len(self.shop.runs("tester")), 1)
 
 
 class ARebaseThatWasCutOff(unittest.TestCase):

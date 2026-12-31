@@ -519,7 +519,7 @@ class Story:
 
     def keep(self, **known):
         """Remembers what a step came to, and the checkout as it is now."""
-        self.known = {**(self.known or {}), **known, "head": self.checkout.head(), "tree": self.checkout.snapshot()}
+        self.known = {**(self.known or {}), "head": self.checkout.head(), "tree": self.checkout.snapshot(), **known}
         put(self.file, json.dumps(self.known, indent=1))
 
     def note(self, **known):
@@ -532,7 +532,7 @@ class Story:
         began from, and what it needs to finish if it is cut off part way.
         It is kept with the rest of what the story remembers, so the step
         that remembers what it came to forgets this in the same write."""
-        doing = {"step": self.taking, "head": self.known["head"], **doing}
+        doing = {"step": self.taking, "head": self.known["head"], "tree": self.checkout.snapshot(), **doing}
         self.note(doing=doing)
         return doing
 
@@ -548,8 +548,11 @@ class Story:
     def committed(self, **more):
         """Remembers the checkout as it is, for the next scenario, and
         anything more the step came to. All in one write, so a step cut off
-        here has remembered the whole of it or none."""
-        self.keep(step="ready", agreed={}, base=self.checkout.snapshot(), **more)
+        here has remembered the whole of it or none. A step that names the
+        tree it began with has the checkout remembered as that, so whatever
+        changed in it meanwhile stops the next step."""
+        tree = more.pop("tree", None) or self.checkout.snapshot()
+        self.keep(step="ready", agreed={}, base=tree, tree=tree, **more)
 
     def remember_commit(self, **more):
         """Clears the scenario's runs, resets the checkout for the next
@@ -1319,7 +1322,7 @@ def passing_tests(story):
 def already_built(story, args):
     """The developer says an earlier scenario's work built this one, so the
     tester's passing test is committed as its test, once Mainline has it."""
-    doing = story.cut_off()
+    doing = cut_off = story.cut_off()
     if not doing:
         tests = passing_tests(story)
         scenario = story.known["scenario"]
@@ -1327,7 +1330,7 @@ def already_built(story, args):
         doing = story.begins(message=scenario, trailer=agents_line(), staged=story.checkout.git("write-tree").strip(),
                              last=f"test for {scenario}" if story.known.get("own_tests") else None)
     make_commits(story, doing)
-    story.remember_commit(last_scenario=story.checkout.head())
+    story.remember_commit(last_scenario=story.checkout.head(), tree=began_with(cut_off))
     print(f"Mainline has it: \"{doing['message']}\" was already built, and its test is committed. {next_test(story)}")
 
 
@@ -1579,6 +1582,17 @@ def abandon(story, args):
           "Mainline wasn't told the story was given up. Tell the developer, so the story's history can say so.")
 
 
+def put_in(git, left, staged, index=None):
+    """Stages what a tester's run left in each of its paths, from the blobs
+    of the run, in git's own index or in another."""
+    for path, blob in left.items():
+        if blob is None:
+            git("update-index", "--force-remove", "--", path, index=index)
+        else:
+            mode = (git("ls-tree", staged, "--", path).split() or ["100644"])[0]
+            git("update-index", "--add", "--cacheinfo", f"{mode},{blob},{path}", index=index)
+
+
 def commit_runs(story, message, made=()):
     """Commits what each of the tester's runs left, a commit to a run, since
     the pipeline takes a commit only as one run left it. A later run may have
@@ -1593,12 +1607,7 @@ def commit_runs(story, message, made=()):
             if not left or run in made:
                 continue
             git("read-tree", "HEAD")
-            for path, blob in left.items():
-                if blob is None:
-                    git("update-index", "--force-remove", "--", path)
-                else:
-                    mode = (git("ls-tree", staged, "--", path).split() or ["100644"])[0]
-                    git("update-index", "--add", "--cacheinfo", f"{mode},{blob},{path}")
+            put_in(git, left, staged)
             corrects = 0 < at <= (story.known.get("corrected") or 0)
             about = f"{'corrected ' if corrects else 'older ' if at else ''}test for {message}"
             if run in (story.known.get("removals") or []):
@@ -1609,18 +1618,56 @@ def commit_runs(story, message, made=()):
         git("read-tree", staged)
 
 
+def began_with(cut_off):
+    """The checkout as it was when a step that was cut off began, for the
+    step to remember in place of the checkout as it is now: what changed in
+    it meanwhile was never checked, and stops the next step. None for a step
+    that wasn't cut off, which remembers the checkout as it is."""
+    return (cut_off or {}).get("tree")
+
+
+def made_already(story, doing, last):
+    """The commits a step had made when it was cut off: the tester's runs they
+    are for, and whether the step's own is among them. Each has to be the
+    commit the cycle makes, by what it holds as well as what it says: one to
+    a run, in the runs' order, holding what that run left and no more, then
+    the step's own, holding what was staged as the step began. Any other
+    commit stops the cycle."""
+    git, index = story.checkout.git, story.checkout.kept / "index"
+    other = Stop("There is a commit here that the cycle didn't make. Ask the developer what to do.")
+    if git("merge-base", doing["head"], "HEAD").strip() != doing["head"]:
+        raise other
+    owed = [run for run in story.tester_runs() if story.run_left(run)]
+    runs, own, parent = [], False, doing["head"]
+    for commit in git("rev-list", "--reverse", f"{doing['head']}..HEAD").split():
+        said, named = git("log", "-1", "--format=%B", commit), None
+        tree = git("rev-parse", f"{commit}^{{tree}}").strip()
+        if own or git("log", "-1", "--format=%P", commit).split() != [parent]:
+            raise other
+        if TESTERS_RUN.search(said):
+            named = TESTERS_RUN.findall(said)
+            if named != owed[len(runs):len(runs) + 1]:
+                raise other
+            git("read-tree", parent, index=index)
+            put_in(git, story.run_left(named[0]), doing["staged"], index)
+            if git("write-tree", index=index).strip() != tree:
+                raise other
+            runs.append(named[0])
+        elif said.splitlines()[:1] != [last] or tree != doing["staged"]:
+            raise other
+        else:
+            own = True
+        parent = commit
+    return runs, own
+
+
 def make_commits(story, doing):
     """Makes each commit of a step's that isn't there yet: one to each of the
     tester's runs, then the step's own, when it has one. A step cut off part
     way made some of them already, and each is made once."""
     git = story.checkout.git
     last = f"[{story.known['story']}] {doing['last']}" if doing["last"] else None
-    made = [git("log", "-1", "--format=%B", each) for each in git("rev-list", f"{doing['head']}..HEAD").split()]
-    runs = {run for said in made for run in TESTERS_RUN.findall(said)}
-    own = [said for said in made if not TESTERS_RUN.search(said)]
-    if (git("merge-base", doing["head"], "HEAD").strip() != doing["head"] or not runs <= set(story.tester_runs())
-            or any(said.splitlines()[:1] != [last] for said in own) or len(own) > 1):
-        raise Stop("There is a commit here that the cycle didn't make. Ask the developer what to do.")
+    runs, own = made_already(story, doing, last)
     if not own:
         git("read-tree", doing["staged"])
         commit_runs(story, doing["message"], runs)
@@ -1629,7 +1676,7 @@ def make_commits(story, doing):
 
 
 def commit(story, args):
-    doing = story.cut_off()
+    doing = cut_off = story.cut_off()
     if not doing:
         story.ready()
         if story.known["step"] not in ("passed", "tidied", "fixed"):
@@ -1638,7 +1685,7 @@ def commit(story, args):
                              was=story.known["step"], staged=story.checkout.git("write-tree").strip())
     was = doing["was"]
     make_commits(story, doing)
-    more = {}
+    more = {"tree": began_with(cut_off)}
     if was == "passed" and (story.tester_runs() or story.known.get("own_tests")):
         more["last_scenario"] = story.checkout.head()
     if was == "tidied":
