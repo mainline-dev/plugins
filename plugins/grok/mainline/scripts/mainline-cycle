@@ -527,17 +527,14 @@ class Story:
         self.known = {**self.known, **known}
         put(self.file, json.dumps(self.known, indent=1))
 
-    def write_down(self, doing):
-        """Writes down the step in hand, or that none is."""
-        self.note(doing=doing)
-        return doing
-
     def begins(self, **doing):
         """Writes down a step that can't simply be run again: the commit it
         began from, and what it needs to finish if it is cut off part way.
         It is kept with the rest of what the story remembers, so the step
         that remembers what it came to forgets this in the same write."""
-        return self.write_down({"step": self.taking, "head": self.known["head"], **doing})
+        doing = {"step": self.taking, "head": self.known["head"], **doing}
+        self.note(doing=doing)
+        return doing
 
     def cut_off(self):
         """The step that began here and never finished, as it wrote itself
@@ -546,7 +543,7 @@ class Story:
 
     def finished(self):
         """Forgets the step written down, when it remembers nothing else."""
-        self.write_down(None)
+        self.note(doing=None)
 
     def committed(self, **more):
         """Remembers the checkout as it is, for the next scenario, and
