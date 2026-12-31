@@ -853,6 +853,12 @@ sys.exit(bad)
         """The main agent rebases the story's commits onto trunk."""
         return self._run("rebase")
 
+    def others_can_read_what_the_cycle_remembers(self):
+        """Each file the cycle keeps of the story, the run pass among them,
+        that somebody else on the machine could read."""
+        kept = pathlib.Path(self.git("rev-parse", "--absolute-git-dir").strip()) / "mainline-cycle"
+        return sorted(file.name for file in kept.glob("story.json*") if file.stat().st_mode & 0o077)
+
     def set_aside(self, path):
         """What that file held each time the cycle set the checkout aside
         before going back to an earlier commit."""

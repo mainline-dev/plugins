@@ -348,6 +348,12 @@ class AFinishedStepRunAgain(unittest.TestCase):
         self.assertEqual(self.shop.commit(), 0, self.shop.output)
         self.assertEqual(len(self.shop.commits_made()), 1)
 
+    def test_what_the_cycle_remembers_of_the_story_is_the_developers_alone_to_read(self):
+        self.assertEqual(self.shop.others_can_read_what_the_cycle_remembers(), [])
+        assert self.shop.commit() == 0, self.shop.output
+
+        self.assertEqual(self.shop.others_can_read_what_the_cycle_remembers(), [])
+
 
 class ASpecialistsStepRunAgain(unittest.TestCase):
     def setUp(self):
