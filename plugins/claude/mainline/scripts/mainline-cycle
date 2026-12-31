@@ -1407,7 +1407,7 @@ def green(story, args):
     failed. The tests are still only the tester's."""
     story.worked()
     if story.known["step"] == "conflict":
-        raise asked(story)
+        raise older_test_broken(story)
     if story.known["step"] in MAKING:
         return made(story)
     if story.known["step"] not in BUILDING:
@@ -1472,12 +1472,12 @@ def conflict(story):
     if not broken:
         return
     story.keep(step="conflict", broken=broken)
-    raise asked(story)
+    raise older_test_broken(story)
 
 
-def asked(story):
-    """The older tests the change broke, beside the scenario, and the
-    question for the developer."""
+def older_test_broken(story):
+    """The stop for an older acceptance test the change broke: the older
+    tests beside the scenario, and the question for the developer."""
     scenario = story.known.get("scenario_text") or story.known["scenario"]
     return Ask("\n".join(["The change breaks an older acceptance test:",
                           *(f"  {name} [{path}]" for name, path, _ in story.known["broken"]), "",
