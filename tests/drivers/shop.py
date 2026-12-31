@@ -853,6 +853,12 @@ sys.exit(bad)
         """The main agent rebases the story's commits onto trunk."""
         return self._run("rebase")
 
+    def set_aside(self, path):
+        """What that file held each time the cycle set the checkout aside
+        before going back to an earlier commit."""
+        kept = self.git("for-each-ref", "--format=%(refname)", "refs/mainline-cycle/set-aside").split()
+        return [self.git("show", f"{ref}:{path}") for ref in kept]
+
     # Trunk, on a remote others push to.
 
     def follows_a_trunk(self):

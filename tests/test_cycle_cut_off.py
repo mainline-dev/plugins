@@ -144,6 +144,24 @@ class ARebaseThatWasCutOff(unittest.TestCase):
         self.shop.tester_will_test_for("coins")
         self.assertEqual(self.shop.red("Pay by coins"), 0, self.shop.output)
 
+    def test_what_was_written_in_the_checkout_meanwhile_is_set_aside_and_not_lost(self):
+        self.shop.next_rebase_cuts_the_cycle_off()
+        self.shop.rebase()
+        self.shop.write("engine/pay.txt", "half an idea\n")
+        self.shop.write("engine/notes.txt", "a note\n")
+
+        self.assertEqual(self.shop.rebase(), 0, self.shop.output)
+        self.assertEqual(self.shop.set_aside("engine/pay.txt"), ["half an idea\n"])
+        self.assertEqual(self.shop.set_aside("engine/notes.txt"), ["a note\n"])
+        self.assertEqual(self.shop.changed(), [])
+
+    def test_nothing_is_set_aside_when_nothing_was_written_meanwhile(self):
+        self.shop.next_rebase_cuts_the_cycle_off()
+        self.shop.rebase()
+
+        self.assertEqual(self.shop.rebase(), 0, self.shop.output)
+        self.assertEqual(self.shop.set_aside("engine/pay.txt"), [])
+
 
 class ASpecialistsRunThatWasNeverRecorded(unittest.TestCase):
     def setUp(self):

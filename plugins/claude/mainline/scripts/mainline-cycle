@@ -1727,12 +1727,25 @@ def commit(story, args):
 
 def back_to_where_it_began(story, doing):
     """Undoes a rebase that was cut off part way: one git left half made is
-    given up, and the commits are as they were when the step began."""
+    given up, and the commits and the checkout are as they were when the
+    step began. Whatever the checkout held that isn't committed, such as
+    something written there since, is set aside first under a ref of its
+    own, and nothing is lost."""
     git = story.checkout.git
-    if any(pathlib.Path(story.checkout.root, git("rev-parse", "--git-path", left).rstrip("\n")).exists()
-           for left in ("rebase-merge", "rebase-apply")):
+    half_made = any(pathlib.Path(story.checkout.root, git("rev-parse", "--git-path", left).rstrip("\n")).exists()
+                    for left in ("rebase-merge", "rebase-apply"))
+    left = story.checkout.snapshot()
+    if left != git("rev-parse", "HEAD^{tree}").strip():
+        aside = git("commit-tree", left, "-p", "HEAD", "-m",
+                    f"[{story.known['story']}] the checkout as a rebase that was cut off left it").strip()
+        git("update-ref", f"refs/mainline-cycle/set-aside/{aside[:12]}", aside)
+        print(f"The checkout held work that isn't committed. It is set aside, and nothing is lost: git show "
+              f"refs/mainline-cycle/set-aside/{aside[:12]}")
+    if half_made:
         git("rebase", "--abort")
     git("reset", "-q", "--hard", doing["head"])
+    if doing.get("tree"):
+        story.checkout.put_back(doing["tree"])
 
 
 def rebase(story, args):
