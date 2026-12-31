@@ -971,29 +971,14 @@ class Story:
         answer = answer if isinstance(answer, dict) else {}
         return {**answer, "outcome": "failed"} if running.returncode and answer.get("outcome") == "finished" else answer
 
-    def specialist(self, job_file, note=None, lint=None, linter=None, failure=None, about=None):
-        """Runs a specialist and stages what it changed. Its answer, and the
-        paths. A run that fails is taken back. Given the repository's linter,
-        the launcher runs it inside the run, so the files Mainline is told
-        of are as the linter left them. A run that finished is written down
-        at once, with the checkout as it was before. A run that ended early,
-        as when its provider cut the reply short, is a fault the cycle
-        mends: what it changed is taken back, and it runs again on the same
-        job. If the cycle is cut off
-        before its step remembers what the run came to, the step run again
-        takes it up from there, and the specialist isn't run twice."""
-        doing = self.cut_off()
-        if doing:
-            self.as_the_run_left_it(doing)
-            return doing["answer"], doing["changed"]
-        before = self.checkout.snapshot()
-        words = [str(LAUNCHER), os.path.abspath(job_file)]
-        if linter:
-            words += ["--linter", linter]
-        for flag, text in (([], note), (["--lint"], lint), (["--failure"], failure)):
-            if text is not None:
-                (self.checkout.kept / "note.txt").write_text(text)
-                words += [*flag, str(self.checkout.kept / "note.txt")]
+    def run_to_its_end(self, words, before):
+        """Launches a specialist's run with these words, and gives the answer
+        of one that finished. A run that ended early, as when its provider
+        cut the reply short, is a fault the cycle mends: what it changed is
+        taken back, to the checkout as it was before, and it runs again on
+        the same job, as often as the team lets the cycle try. After that,
+        or when a run fails any other way, what it changed is taken back and
+        the cycle stops."""
         answer, tried = self.launch(words), 0
         while answer.get("outcome") != "finished":
             self.checkout.put_back(before)
@@ -1008,6 +993,29 @@ class Story:
                         f"its provider cuts the reply short. It said: {answer.get('outcome')}.",
                         "The cycle took back what the run changed and ran it again.")
             answer = self.launch(words)
+        return answer
+
+    def specialist(self, job_file, note=None, lint=None, linter=None, failure=None, about=None):
+        """Runs a specialist and stages what it changed. Its answer, and the
+        paths. A run that fails is taken back. Given the repository's linter,
+        the launcher runs it inside the run, so the files Mainline is told
+        of are as the linter left them. A run that finished is written down
+        at once, with the checkout as it was before. If the cycle is cut off
+        before its step remembers what the run came to, the step run again
+        takes it up from there, and the specialist isn't run twice."""
+        doing = self.cut_off()
+        if doing:
+            self.as_the_run_left_it(doing)
+            return doing["answer"], doing["changed"]
+        before = self.checkout.snapshot()
+        words = [str(LAUNCHER), os.path.abspath(job_file)]
+        if linter:
+            words += ["--linter", linter]
+        for flag, text in (([], note), (["--lint"], lint), (["--failure"], failure)):
+            if text is not None:
+                (self.checkout.kept / "note.txt").write_text(text)
+                words += [*flag, str(self.checkout.kept / "note.txt")]
+        answer = self.run_to_its_end(words, before)
         changed = self.checkout.between(before, self.checkout.snapshot())
         self.checkout.stage(changed)
         self.begins(answer=answer, changed=changed, before=before, **({"about": about} if about else {}))
