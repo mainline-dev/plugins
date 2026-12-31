@@ -635,10 +635,14 @@ class Story:
                        "do:\n" + "\n".join(f"  {path}" for path in changed))
 
     def ready_or_cut_off(self):
-        """The step cut off part way here, for the step to finish. When none
-        was, stops unless the checkout is ready, and gives None."""
+        """The step cut off part way here, for the step to finish, once no
+        commit has been made since it began: a specialist's step makes none.
+        When none was cut off, stops unless the checkout is ready, and gives
+        None."""
         doing = self.cut_off()
-        if not doing:
+        if doing:
+            self.worked()
+        else:
             self.ready()
         return doing
 

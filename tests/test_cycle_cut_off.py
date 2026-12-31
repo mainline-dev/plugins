@@ -215,6 +215,29 @@ class ASpecialistsRunThatWasNeverRecorded(unittest.TestCase):
         self.assertEqual(self.shop.commit("extract function"), 0, self.shop.output)
         self.assertEqual(self.shop.tidies(2), 0, self.shop.output)
 
+    def test_a_commit_made_while_a_testers_run_was_cut_off_is_not_taken_into_the_story(self):
+        self.shop.tester_will_test_for("cards")
+        self.shop.next_lint_cuts_the_cycle_off()
+        self.shop.red()
+        self.shop.write("engine/notes.txt", "a note\n")
+        self.shop.git("add", "engine/notes.txt")
+        self.shop.git("commit", "-q", "-m", "a note", "engine/notes.txt")
+
+        self.assertNotEqual(self.shop.red(), 0)
+        self.assertEqual(self.shop.steps_it_can_take(), {"red", "abandon"})
+
+    def test_a_commit_made_while_a_refactoring_was_cut_off_is_not_taken_into_the_story(self):
+        self.shop.scenario_is_committed("cards")
+        self.shop.refactorer_will_suggest("Extract Function")
+        assert self.shop.suggest() == 0, self.shop.output
+        self.shop.refactorer_will("printf 'takes cash, takes cards\\n' > engine/pay.txt")
+        self.shop.next_lint_cuts_the_cycle_off()
+        self.shop.tidy(1)
+        self.shop.developer_commits("engine/notes.txt", "a note\n")
+
+        self.assertNotEqual(self.shop.tidy(1), 0)
+        self.assertEqual(self.shop.steps_it_can_take(), {"tidy", "abandon"})
+
     def test_a_refactoring_the_refactorer_made_is_made_once(self):
         self.shop.scenario_is_committed("cards")
         self.shop.refactorer_will_suggest("Extract Function")
