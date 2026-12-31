@@ -634,6 +634,14 @@ class Story:
             raise Stop("These changed since the last step, and no specialist changed them. Ask the developer what to "
                        "do:\n" + "\n".join(f"  {path}" for path in changed))
 
+    def ready_or_cut_off(self):
+        """The step cut off part way here, for the step to finish. When none
+        was, stops unless the checkout is ready, and gives None."""
+        doing = self.cut_off()
+        if not doing:
+            self.ready()
+        return doing
+
     def job(self, path, capability=None):
         """A job from Mainline, for this capability when one is named and
         for the story being worked. Its pass is kept as the newest one the
@@ -1064,8 +1072,7 @@ def run_tester(story, job_path, broken=False):
     if story.known["step"] in TIDYING:
         raise Stop("A refactoring is started and isn't committed yet. Commit it first, or give it up: "
                    "mainline-cycle drop.")
-    if not story.cut_off():
-        story.ready()
+    story.ready_or_cut_off()
     job = story.job(job_path, "tester")
     scenario = job["scenario"]["name"]
     if story.known["step"] == "passed":
@@ -1482,9 +1489,7 @@ def update(story, args):
     """Runs the tester on one older test the developer said is out of date,
     then the linter and the suite once the last is in line. A run that
     changed more than that test is taken back."""
-    doing = story.cut_off()
-    if not doing:
-        story.ready()
+    doing = story.ready_or_cut_off()
     if story.known["step"] != "outdated":
         raise Stop("No older test is waiting to be updated. The developer says first which is wrong.")
     job = story.job(args.job, "tester")
@@ -1768,11 +1773,9 @@ def with_made(suggested, number):
 
 
 def tidy(story, args):
-    doing = story.cut_off()
+    doing = story.ready_or_cut_off()
     if doing and args.job is None:
         raise Stop(cut_off_part_way(doing))
-    if not doing:
-        story.ready()
     if args.job is None:
         return starts_tidying(story, args.number)
     job = story.job(args.job, "refactorer")
