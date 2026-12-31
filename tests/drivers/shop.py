@@ -264,6 +264,19 @@ sys.exit(bad)
     def allow_commits(self):
         (self.checkout / ".git" / "hooks" / "commit-msg").unlink()
 
+    def next_commit_cuts_the_cycle_off(self):
+        """The cycle is killed, with git, just after git takes its next
+        commit and before the cycle can remember it. Once only."""
+        self._cut_off_at("post-commit")
+
+    def next_rebase_cuts_the_cycle_off(self):
+        """The cycle is killed, with git, just after git has rebased the
+        story's commits and before the cycle can check them. Once only."""
+        self._cut_off_at("post-rewrite")
+
+    def _cut_off_at(self, hook):
+        self._script(self.checkout / ".git" / "hooks" / hook, '#!/bin/sh\nrm "$0"\nkill -9 0\n')
+
     def head(self):
         return self.git("rev-parse", "HEAD").strip()
 
@@ -313,9 +326,10 @@ sys.exit(bad)
         return {**self.surroundings, "ROOM": str(self.room), "PATH": f"{self.room / 'bin'}:{self.surroundings.get('PATH', '')}"}
 
     def _run(self, *arguments, inside="."):
+        # In a group of its own, so a test can cut the cycle off with all it started.
         ran = subprocess.run([sys.executable, str(self.room / "bin" / "mainline-cycle"), *arguments], check=False,
                              cwd=self.checkout / inside, capture_output=True, text=True, stdin=subprocess.DEVNULL,
-                             env=self.around())
+                             env=self.around(), start_new_session=True)
         self.code, self.output = ran.returncode, ran.stdout + ran.stderr
         return self.code
 
