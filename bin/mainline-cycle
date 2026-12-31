@@ -162,6 +162,7 @@ import shlex
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unicodedata
 import uuid
@@ -327,14 +328,43 @@ def who_ran(answer):
 
 
 def not_the_cycles_own(said):
-    """Why the cycle stopped, with any line of it that reads like the
-    cycle's own question or one of its answers marked as quoted. Such a line
-    comes from outside, in a file's name or what a run said, and only the
-    question the cycle gives after it is the cycle's. A line ends wherever
-    anything that reads it could end one, a newline or not, and nothing in it
-    that can't be seen is passed on."""
+    """Words that came from outside the cycle, with any line of them that
+    reads like the cycle's own question or one of its answers marked as
+    quoted. A line ends wherever anything that reads it could end one, a
+    newline or not, and nothing in it that can't be seen is passed on."""
     lines = ("".join(each if each.isprintable() or each == "\t" else " " for each in line) for line in said.splitlines())
     return "\n".join(re.sub(r"^(\s*)(?=(?:Question|Answer|then):)", r"\1> ", line) for line in lines)
+
+
+class Quoting:
+    """Where the cycle prints while it takes a step. Much of what it prints
+    came from outside it: what a run or the suite said, a file's name, what
+    a specialist found. So every line is passed on whole, and one that reads
+    like the cycle's own question or one of its answers is marked as quoted.
+    Only the question the cycle asks when it stops is printed past this."""
+
+    def __init__(self, stream):
+        self.stream, self.held = stream, ""
+
+    def write(self, said):
+        *whole, self.held = (self.held + said).split("\n")
+        if whole:
+            self.stream.write("\n".join(map(not_the_cycles_own, whole)) + "\n")
+        return len(said)
+
+    def flush(self):
+        self.stream.flush()
+
+    def ended(self):
+        """Passes on a last line that never ended, and gives the stream
+        itself, for the cycle's own question."""
+        if self.held:
+            self.write("\n")
+        self.stream.flush()
+        return self.stream
+
+    def __getattr__(self, name):
+        return getattr(self.stream, name)
 
 
 def one_line(text):
@@ -1029,16 +1059,24 @@ class Story:
                        "that, and it finishes.")
 
     def launch(self, words):
-        """Runs the launcher, and shows what it says as it says it. The
-        specialist's answer, which is the last line, and whether the
-        launcher says the run failed: one it failed has not finished,
-        whatever its answer says."""
+        """Runs the launcher, and shows what it says as it says it, its
+        errors too, through the cycle's own output, which marks any line
+        posing as the cycle's question. The specialist's answer, which is
+        the last line it says, and whether the launcher says the run failed:
+        one it failed has not finished, whatever its answer says."""
+        def shown(lines, to):
+            for line in lines:
+                print(line, end="", file=to, flush=True)
+
         last = ""
         with subprocess.Popen(words, cwd=self.checkout.root, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                              text=True) as running:
+                              stderr=subprocess.PIPE, text=True, errors="replace") as running:
+            errors = threading.Thread(target=shown, args=(running.stderr, sys.stderr))
+            errors.start()
             for line in running.stdout:
                 print(line, end="", flush=True)
                 last = line
+            errors.join()
         try:
             answer = json.loads(last)
         except ValueError:
@@ -3239,6 +3277,17 @@ def main():
     if args.step == "hook":
         answer_hook(args.agent)
         return 0
+    sys.stdout, sys.stderr = Quoting(sys.stdout), Quoting(sys.stderr)
+    try:
+        return stepped(parser, args)
+    finally:
+        sys.stdout.ended()
+        sys.stderr.ended()
+
+
+def stepped(parser, args):
+    """Takes the step the words name, or answers git's hook. What to exit
+    with."""
     if args.step == "push-check":
         return 0 if push_check() else 1
     if args.step == "commit-check":
@@ -3250,10 +3299,10 @@ def main():
             args = parser.parse_args([args.which, *args.words])
         take(Story(Checkout()), args)
     except Stop as why:
-        sys.stdout.flush()
-        print(f"mainline-cycle: {not_the_cycles_own(str(why))}", file=sys.stderr)
+        sys.stdout.ended()
+        print(f"mainline-cycle: {why}", file=sys.stderr)
         if isinstance(why, Ask):
-            print(why.said(), file=sys.stderr)
+            print(why.said(), file=sys.stderr.ended(), flush=True)
         steps = () if isinstance(why, InUse) else can_take_now()
         if steps:
             print(said_steps(steps), file=sys.stderr)
