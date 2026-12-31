@@ -292,12 +292,11 @@ def setup_page(job):
 def run_keeps_ending_early(answer, tried):
     """The stop for a specialist's run that ended early again once the cycle
     had run it again as often as the team lets it."""
-    who = answer.get("capability") or "specialist"
     again = {0: "and the team has the cycle try none again", 1: "after the cycle ran it again once"}.get(
         tried, f"after the cycle ran it again {tried} times")
     return Ask(f"The run failed, so what it changed was taken back. It ended early, {again}. It said: "
                f"{answer.get('outcome')}.",
-               f"The {who}'s run on the story keeps ending early, as when its provider cuts the reply short, {again}.",
+               f"The {who_ran(answer)}'s run on the story keeps ending early, as when its provider cuts the reply short, {again}.",
                answers=[TRY_AGAIN])
 
 
@@ -316,6 +315,12 @@ def not_the_cycles_commit():
 
 
 TRY_AGAIN = ("Try it again", "Get that specialist's job from Mainline again, save it, and run the same step with it.")
+
+
+def who_ran(answer):
+    """The specialist a run's answer is from, by its job, or a word for any
+    of them when the answer doesn't say."""
+    return answer.get("capability") or "specialist"
 
 
 def ended_early(answer):
@@ -984,13 +989,13 @@ class Story:
             self.checkout.put_back(before)
             if not ended_early(answer):
                 raise Ask("The run failed, so what it changed was taken back.",
-                          f"The {answer.get('capability') or 'specialist'}'s run on the story failed, and what it "
-                          "changed was taken back.", answers=[TRY_AGAIN])
+                          f"The {who_ran(answer)}'s run on the story failed, and what it changed was taken back.",
+                          answers=[TRY_AGAIN])
             if tried == self.mends():
                 raise run_keeps_ending_early(answer, tried)
             tried += 1
-            self.mended("reply_cut_short", f"The {answer.get('capability') or 'specialist'}'s run ended early, as when "
-                        f"its provider cuts the reply short. It said: {answer.get('outcome')}.",
+            self.mended("reply_cut_short", f"The {who_ran(answer)}'s run ended early, as when its provider cuts the "
+                        f"reply short. It said: {answer.get('outcome')}.",
                         "The cycle took back what the run changed and ran it again.")
             answer = self.launch(words)
         return answer
