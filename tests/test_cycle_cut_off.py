@@ -177,6 +177,20 @@ class ASpecialistsRunThatWasNeverRecorded(unittest.TestCase):
         self.assertEqual(self.shop.steps_it_can_take(), {"red", "abandon"})
         self.assertEqual(self.shop.changed(), ["checks/cards.sh"])
 
+    def test_the_testers_test_is_held_to_what_its_run_left(self):
+        self.shop.tester_will_test_for("cards")
+        self.shop.next_lint_cuts_the_cycle_off()
+        self.shop.red()
+        written = self.shop.holds("checks/cards.sh")
+        self.shop.write("checks/cards.sh", "exit 1\n")
+
+        self.assertEqual(self.shop.red(), 0, self.shop.output)
+        self.assertEqual(self.shop.holds("checks/cards.sh"), written)
+        self.shop.agent_adds("cards")
+        self.assertEqual(self.shop.built(), 0, self.shop.output)
+        self.assertEqual(self.shop.commit(), 0, self.shop.output)
+        self.assertEqual(self.shop.holds_at(self.shop.commits_made()[0], "checks/cards.sh"), written)
+
     def test_a_refactoring_the_refactorer_made_is_made_once(self):
         self.shop.scenario_is_committed("cards")
         self.shop.refactorer_will_suggest("Extract Function")

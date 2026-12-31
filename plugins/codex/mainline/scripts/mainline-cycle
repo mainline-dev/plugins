@@ -730,6 +730,18 @@ class Story:
         self.checkout.stage(self.checkout.between(before, self.checkout.snapshot()))
         return passed, said
 
+    def as_the_run_left_it(self, doing):
+        """Puts the checkout back as a specialist's run left it, when it has
+        changed since: a step that takes a run up again takes what the run
+        wrote, and nothing written after it."""
+        tree = doing.get("tree")
+        changed = self.checkout.between(tree, self.checkout.snapshot()) if tree else []
+        if changed:
+            self.checkout.put_back(tree)
+            self.checkout.stage(sorted({*changed, *doing["changed"]}))
+            print("These changed after the run ended, and are back as it left them:\n"
+                  + "\n".join(f"  {path}" for path in changed))
+
     def specialist(self, job_file, note=None, lint=None, linter=None, failure=None):
         """Runs a specialist and stages what it changed. Its answer, and the
         paths. A run that fails is taken back. Given the repository's linter,
@@ -738,8 +750,10 @@ class Story:
         at once, with the checkout as it was before. If the cycle is cut off
         before its step remembers what the run came to, the step run again
         takes it up from there, and the specialist isn't run twice."""
-        if self.cut_off():
-            return self.cut_off()["answer"], self.cut_off()["changed"]
+        doing = self.cut_off()
+        if doing:
+            self.as_the_run_left_it(doing)
+            return doing["answer"], doing["changed"]
         before = self.checkout.snapshot()
         words = [str(LAUNCHER), os.path.abspath(job_file)]
         if linter:
