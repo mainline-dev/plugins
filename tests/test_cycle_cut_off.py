@@ -191,6 +191,30 @@ class ASpecialistsRunThatWasNeverRecorded(unittest.TestCase):
         self.assertEqual(self.shop.commit(), 0, self.shop.output)
         self.assertEqual(self.shop.holds_at(self.shop.commits_made()[0], "checks/cards.sh"), written)
 
+    def test_a_testers_run_is_taken_up_only_for_the_scenario_it_was_run_on(self):
+        self.shop.tester_will_test_for("cards")
+        self.shop.next_lint_cuts_the_cycle_off()
+        self.shop.red()
+
+        self.assertNotEqual(self.shop.red("Pay by invoice"), 0)
+        self.assertEqual(self.shop.steps_it_can_take(), {"red", "abandon"})
+        self.assertEqual(self.shop.red(), 0, self.shop.output)
+        self.assertEqual(len(self.shop.runs("tester")), 1)
+
+    def test_a_refactoring_is_taken_up_only_as_the_suggestion_it_was_made_for(self):
+        self.shop.scenario_is_committed("cards")
+        self.shop.refactorer_will_suggest("Extract Function", "Rename Variable")
+        assert self.shop.suggest() == 0, self.shop.output
+        self.shop.refactorer_will("printf 'takes cash, takes cards\\n' > engine/pay.txt")
+        self.shop.next_lint_cuts_the_cycle_off()
+        self.shop.tidy(1)
+
+        self.assertNotEqual(self.shop.tidy(2), 0)
+        self.assertEqual(self.shop.steps_it_can_take(), {"tidy", "abandon"})
+        self.assertEqual(self.shop.tidy(1), 0, self.shop.output)
+        self.assertEqual(self.shop.commit("extract function"), 0, self.shop.output)
+        self.assertEqual(self.shop.tidies(2), 0, self.shop.output)
+
     def test_a_refactoring_the_refactorer_made_is_made_once(self):
         self.shop.scenario_is_committed("cards")
         self.shop.refactorer_will_suggest("Extract Function")

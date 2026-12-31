@@ -742,7 +742,15 @@ class Story:
             print("These changed after the run ended, and are back as it left them:\n"
                   + "\n".join(f"  {path}" for path in changed))
 
-    def specialist(self, job_file, note=None, lint=None, linter=None, failure=None):
+    def same_as_cut_off(self, about):
+        """Stops a step that was cut off part way from being run again for
+        something else: its run is taken up only for what it was run on."""
+        doing = self.cut_off()
+        if doing and doing.get("about", about) != about:
+            raise Stop(f"mainline-cycle {doing['step']} was cut off part way on {doing['about']}. Run it again for "
+                       "that, and it finishes.")
+
+    def specialist(self, job_file, note=None, lint=None, linter=None, failure=None, about=None):
         """Runs a specialist and stages what it changed. Its answer, and the
         paths. A run that fails is taken back. Given the repository's linter,
         the launcher runs it inside the run, so the files Mainline is told
@@ -777,7 +785,7 @@ class Story:
             raise Stop("The run failed, so what it changed was taken back.")
         changed = self.checkout.between(before, self.checkout.snapshot())
         self.checkout.stage(changed)
-        self.begins(answer=answer, changed=changed, before=before)
+        self.begins(answer=answer, changed=changed, before=before, **({"about": about} if about else {}))
         return answer, changed
 
 
@@ -1088,6 +1096,7 @@ def run_tester(story, job_path, broken=False):
     story.ready_or_cut_off()
     job = story.job(job_path, "tester")
     scenario = job["scenario"]["name"]
+    story.same_as_cut_off(f'"{scenario}"')
     if story.known["step"] == "passed":
         raise Stop(f"\"{story.known['scenario']}\" passes and isn't committed yet. Commit it first.")
     if story.known["step"] == "passes":
@@ -1107,7 +1116,7 @@ def run_tester(story, job_path, broken=False):
             story.checkout.put_back(story.known["base"])
             story.keep(step="ready")
         earlier, since, said = [], story.known["base"], {}
-    answer, changed = story.specialist(job_path, linter=story.known["lint"], **said)
+    answer, changed = story.specialist(job_path, linter=story.known["lint"], about=f'"{scenario}"', **said)
     if not changed:
         story.finished()
         raise Stop(f"The tester wrote nothing. It said: {answer.get('said', '')}")
@@ -1845,8 +1854,9 @@ def tidy(story, args):
     job = story.job(args.job, "refactorer")
     if job.get("step") != "do":
         raise Stop("That job is to suggest. Ask Mainline for the refactorer's job with the step do.")
+    story.same_as_cut_off(f"suggestion {args.number}")
     pick = picked(story, args.number)
-    answer, changed = story.specialist(args.job, note=json.dumps(pick))
+    answer, changed = story.specialist(args.job, note=json.dumps(pick), about=f"suggestion {args.number}")
     why = None
     if not answer.get("done") or not changed:
         why = f"The refactorer didn't make it. It said: {answer.get('said', '')}"
