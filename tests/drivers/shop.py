@@ -136,6 +136,17 @@ printf STATUS
 """
 
 
+# An agent's app, standing in for another session: it runs each command it
+# is handed, and stays open until it is killed.
+APP = """import json, subprocess, sys
+for line in sys.stdin:
+    asked = json.loads(line)
+    ran = subprocess.run(asked["words"], check=False, cwd=asked["cwd"], env=asked["env"], capture_output=True, text=True,
+                         stdin=subprocess.DEVNULL, start_new_session=True)
+    print(json.dumps([ran.returncode, ran.stdout + ran.stderr]), flush=True)
+"""
+
+
 class Shop:
     """A developer's checkout, and a story worked in it."""
 
@@ -158,6 +169,7 @@ class Shop:
         self.first = self.head()
         self.turns = 0
         self.jobs = 0
+        self.app, self.apps = None, []
         self.elsewhere = False
         self.play = ()
         self.cycle_needed = 1
@@ -174,7 +186,32 @@ class Shop:
         self.mainline_is_not_there()
 
     def close(self):
+        for app in self.apps:
+            app.kill()
+            app.wait()
+            app.stdin.close()
+            app.stdout.close()
         shutil.rmtree(self.room)
+
+    # Which session the main agent works from. The first is the test's own process.
+
+    def from_another_session(self):
+        """What the main agent does from now on comes from another session,
+        in an app of its own that stays open."""
+        self.app = subprocess.Popen([sys.executable, "-c", APP], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        self.apps.append(self.app)
+
+    def from_the_first_session(self):
+        """What the main agent does from now on comes from the first session
+        again. The other one's app stays open."""
+        self.app = None
+
+    def its_session_dies(self):
+        """That session's app is killed, as when it crashes or its window is
+        closed. What the main agent does next comes from a new session."""
+        self.app.kill()
+        self.app.wait()
+        self.app = None
 
     def _script(self, path, text):
         path.write_text(text)
@@ -336,10 +373,15 @@ sys.exit(bad)
         return {**self.surroundings, "ROOM": str(self.room), "PATH": f"{self.room / 'bin'}:{self.surroundings.get('PATH', '')}"}
 
     def _run(self, *arguments, inside="."):
+        words = [sys.executable, str(self.room / "bin" / "mainline-cycle"), *arguments]
+        if self.app:
+            print(json.dumps({"words": words, "cwd": str(self.checkout / inside), "env": self.around()}), file=self.app.stdin,
+                  flush=True)
+            self.code, self.output = json.loads(self.app.stdout.readline())
+            return self.code
         # In a group of its own, so a test can cut the cycle off with all it started.
-        ran = subprocess.run([sys.executable, str(self.room / "bin" / "mainline-cycle"), *arguments], check=False,
-                             cwd=self.checkout / inside, capture_output=True, text=True, stdin=subprocess.DEVNULL,
-                             env=self.around(), start_new_session=True)
+        ran = subprocess.run(words, check=False, cwd=self.checkout / inside, capture_output=True, text=True,
+                             stdin=subprocess.DEVNULL, env=self.around(), start_new_session=True)
         self.code, self.output = ran.returncode, ran.stdout + ran.stderr
         return self.code
 

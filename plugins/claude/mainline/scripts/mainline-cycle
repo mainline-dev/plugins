@@ -257,6 +257,10 @@ class Stop(Exception):
     """Why the cycle can't go on."""
 
 
+class InUse(Stop):
+    """Another session is working the story in this checkout."""
+
+
 def inside(path, folders):
     return any(path == each or path.startswith(each + "/") for each in map(os.path.normpath, folders))
 
@@ -434,6 +438,54 @@ class Checkout:
                 self.git("restore", f"--source={tree}", "--worktree", "--", path)
             else:
                 (self.root / path).unlink()
+
+
+SHELLS = ("sh", "bash", "zsh", "dash", "ksh", "fish", "env", "timeout", "nohup")
+
+
+def process(pid):
+    """A process that is running: its parent, its name and when it began, or
+    None when no such process runs. Linux says in /proc, and elsewhere ps
+    does."""
+    if os.path.isdir("/proc/self"):
+        try:
+            said = pathlib.Path(f"/proc/{pid}/stat").read_text()
+        except OSError:
+            return None
+        rest = said[said.rindex(")") + 2:].split()
+        return None if rest[0] == "Z" else (int(rest[1]), said[said.index("(") + 1:said.rindex(")")], rest[19])
+    try:
+        ran = subprocess.run(["ps", "-o", "ppid=,state=,lstart=,comm=", "-p", str(pid)], check=False, capture_output=True,
+                             text=True, env={**os.environ, "LC_ALL": "C"})
+    except OSError:
+        return None
+    said = ran.stdout.split(None, 7)
+    if ran.returncode or len(said) < 8 or said[1].startswith("Z"):
+        return None
+    return int(said[0]), said[7].strip(), " ".join(said[2:7])
+
+
+def this_session():
+    """The app this step runs in, which is the session taking it: the
+    nearest process above this one that is no shell, by its number and when
+    it began. None when that can't be told."""
+    pid = os.getppid()
+    for _ in range(32):
+        found = process(pid)
+        if not found:
+            return None
+        parent, name, began = found
+        if os.path.basename(name).lstrip("-") not in SHELLS or parent <= 1:
+            return {"pid": pid, "began": began}
+        pid = parent
+    return None
+
+
+def still_open(session):
+    """Whether that session's app still runs. Another process given its
+    number later began at another time."""
+    found = process(session["pid"])
+    return bool(found and found[2] == session["began"])
 
 
 def put(path, text):
@@ -878,7 +930,8 @@ def start(story, args):
                had_remote=bool(story.checkout.git("remote").strip()),
                testers=[job.get("tests", []), job.get("test_drivers", [])] if own else
                [job.get("may_edit", []), job.get("may_not_read", [])],
-               own_tests=own, passing=sorted(map(unnumbered, story.reported)), began=now(), record=job.get("record"))
+               own_tests=own, passing=sorted(map(unnumbered, story.reported)), began=now(), record=job.get("record"),
+               session=this_session())
     hook_in(story.checkout)
     story.committed()
     (story.checkout.kept / "watched").write_text(name)
@@ -2540,10 +2593,26 @@ def done_already(story, step, given):
                 and done["tree"] == known["tree"] == story.checkout.snapshot())
 
 
+def hold(story):
+    """Holds the checkout for the session working the story here. Another
+    session is turned away while that one's app still runs. Once it is gone,
+    the session taking this step holds the checkout from now on."""
+    mine, holder = this_session(), (story.known or {}).get("session")
+    if not story.known or not mine or mine == holder:
+        return
+    if holder and still_open(holder):
+        raise InUse(f"The checkout is in use: another session is working {story.known['story']} here, and its app is still "
+                    "open. Work in a checkout of your own, or wait until that session has ended.")
+    story.note(session=mine)
+
+
 def take(story, args):
-    """Takes the step. One cut off part way is finished before any other is
-    taken, though the developer can always give the story up. One that
-    finished, asked for again with nothing changed, is not taken twice."""
+    """Takes the step, for the one session that holds the checkout. One cut
+    off part way is finished before any other is taken, though the developer
+    can always give the story up. One that finished, asked for again with
+    nothing changed, is not taken twice."""
+    if args.step not in ("status", "abandon"):
+        hold(story)
     doing = story.cut_off()
     if doing and args.step not in (doing["step"], "abandon", "status"):
         raise Stop(cut_off_part_way(doing))
@@ -2631,7 +2700,7 @@ def main():
         take(Story(Checkout()), args)
     except Stop as why:
         print(f"mainline-cycle: {why}", file=sys.stderr)
-        steps = can_take_now()
+        steps = () if isinstance(why, InUse) else can_take_now()
         if steps:
             print(said_steps(steps), file=sys.stderr)
         return 1

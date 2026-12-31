@@ -257,5 +257,60 @@ class ASpecialistsStepRunAgain(unittest.TestCase):
         self.assertEqual(len(self.shop.runs("tester")), 2)
 
 
+class TwoSessionsInOneCheckout(unittest.TestCase):
+    def setUp(self):
+        self.shop = Shop()
+        self.addCleanup(self.shop.close)
+        self.shop.suite_is_loud("junit")
+        assert self.shop.starts_on_the_default_play() == 0, self.shop.output
+        self.shop.writes_a_test_for("cards")
+
+    # A second session is turned away.
+
+    def test_a_second_session_is_turned_away_whichever_step_it_takes(self):
+        self.shop.from_another_session()
+
+        self.assertNotEqual(self.shop.starts_on_the_default_play(), 0)
+        self.assertNotEqual(self.shop.sees_its_test_fail(), 0)
+        self.assertEqual(self.shop.steps_it_can_take(), set())
+        self.shop.from_the_first_session()
+        self.assertEqual(self.shop.sees_its_test_fail(), 0, self.shop.output)
+
+    def test_the_second_session_can_ask_where_the_cycle_is(self):
+        self.shop.from_another_session()
+
+        self.assertEqual(self.shop.where(), 0, self.shop.output)
+        self.assertEqual(self.shop.step_it_is_on(), "ready")
+
+
+class ACheckoutASessionHolds(unittest.TestCase):
+    def setUp(self):
+        self.shop = Shop()
+        self.addCleanup(self.shop.close)
+        self.shop.suite_is_loud("junit")
+        self.shop.from_another_session()
+        assert self.shop.starts_on_the_default_play() == 0, self.shop.output
+
+    def test_the_developer_can_give_the_story_up_from_either_session(self):
+        self.shop.from_the_first_session()
+
+        self.assertEqual(self.shop.gives_up(), 0, self.shop.output)
+        self.assertEqual(self.shop.starts_on_the_default_play(), 0, self.shop.output)
+
+    def test_a_session_whose_app_is_gone_holds_the_checkout_no_longer(self):
+        self.shop.its_session_dies()
+        self.shop.writes_a_test_for("cards")
+
+        self.assertEqual(self.shop.sees_its_test_fail(), 0, self.shop.output)
+
+    def test_the_session_that_took_the_checkout_over_holds_it_from_then_on(self):
+        self.shop.its_session_dies()
+        self.shop.writes_a_test_for("cards")
+        self.shop.sees_its_test_fail()
+        self.shop.from_another_session()
+
+        self.assertNotEqual(self.shop.sees_its_test_fail(), 0)
+
+
 if __name__ == "__main__":
     unittest.main()
