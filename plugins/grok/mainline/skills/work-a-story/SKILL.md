@@ -40,6 +40,8 @@ The script is `"${CLAUDE_PLUGIN_ROOT}/scripts/mainline-cycle"`. If that path sti
 3. **Green.** Make the smallest change that passes it, then run `mainline-cycle green`. If it refuses, change the code and run it again. If it stops at a migration, show the person the whole of it and run `mainline-cycle agree`, which your app asks them to confirm. If it stops because an older test broke, show the person that test and the scenario, and change nothing until they say which is wrong: then run `mainline-cycle wrong` with `build`, `scenario`, `test` or `gone`.
 4. **Commit.** Run `mainline-cycle commit --message "MESSAGE"`. It adds the story's ID.
 
+If a step is cut off, by a timeout or a session that ended, run the same step again: it finishes, and nothing it had done is done twice. Until then the cycle takes no other step. If you take up a story an earlier session began in this checkout, run `mainline-cycle start` with your job as usual: it tells you where the cycle is, and you carry on from there. If the cycle says the checkout is in use, another session is working a story there: stop and tell the person.
+
 Never edit what the cycle remembers, and never run git's own commit or rebase while it works. When trunk has moved, run `mainline-cycle rebase`. For the play's other steps on the whole story, such as a refactorer or a security check, follow part 3 of `work-with-specialists`. Once everything is committed and pushed, run `mainline-cycle stop`. It lists what is still owed if it refuses. Only the person gives a story up.
 
 If the new test already passes, follow the paragraph below on a test that already passes. Once they say an earlier scenario built it, run `mainline-cycle built`.

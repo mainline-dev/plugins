@@ -312,5 +312,38 @@ class ACheckoutASessionHolds(unittest.TestCase):
         self.assertNotEqual(self.shop.sees_its_test_fail(), 0)
 
 
+class TheSessionWorkingAStoryDied(unittest.TestCase):
+    def setUp(self):
+        self.shop = Shop()
+        self.addCleanup(self.shop.close)
+        self.shop.suite_is_loud("junit")
+        self.shop.from_another_session()
+        assert self.shop.starts_on_the_default_play() == 0, self.shop.output
+        self.shop.writes_a_test_for("cards")
+        assert self.shop.sees_its_test_fail() == 0, self.shop.output
+        self.shop.its_session_dies()
+
+    # A session that died frees the checkout.
+
+    def test_a_new_session_takes_up_the_story_and_carries_on_from_the_last_finished_step(self):
+        self.assertEqual(self.shop.starts_on_the_default_play(), 0, self.shop.output)
+        self.assertEqual(self.shop.step_it_is_on(), "red")
+        self.shop.agent_adds("cards")
+        self.assertEqual(self.shop.built(), 0, self.shop.output)
+        self.assertEqual(self.shop.commit(), 0, self.shop.output)
+
+    def test_the_session_that_began_a_story_is_told_where_it_is_when_it_starts_it_again(self):
+        self.shop.starts_on_the_default_play()
+
+        self.assertEqual(self.shop.starts_on_the_default_play(), 0, self.shop.output)
+        self.assertEqual(self.shop.step_it_is_on(), "red")
+        self.assertEqual(self.shop.changed(), ["checks/cards.sh"])
+
+    def test_another_story_is_not_begun_over_the_one_left_there(self):
+        self.assertNotEqual(self.shop.tries_the_default_play_with(self.shop.own_job(story="DEF67890")), 0)
+        self.shop.where()
+        self.assertEqual(self.shop.step_it_is_on(), "red")
+
+
 if __name__ == "__main__":
     unittest.main()

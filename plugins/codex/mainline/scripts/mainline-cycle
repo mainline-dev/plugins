@@ -108,6 +108,18 @@ ends. Some steps are the developer's to decide, and the app asks them first:
       holds exactly what that run left. The cycle commits the tester's test
       that way, before the code
 
+A step can be run again. One that was cut off part way, by a timeout or by a
+session that ended, finishes when it is run again: a commit git took is not
+made twice, and a specialist that finished is not run or paid for again. Until
+then no other step is taken, though the developer can still give the story up.
+A step that finished, asked for again with nothing changed since, says it is
+done and changes nothing.
+
+One session works a story in a checkout. Another is turned away while the
+first one's app still runs. Once that app is gone the checkout is free, and a
+session that starts the same story there is told where the cycle is and
+carries on from the last finished step.
+
 Run it from inside the checkout. Each job comes from Mainline and is passed on
 unchanged to mainline-specialist, beside this script. What the cycle knows is
 kept in the repository's .git folder, where no specialist can see it. Between
@@ -897,9 +909,19 @@ def play_of(job):
     return [each.get("kind") for each in (job.get("cycle") or {}).get("steps") or []]
 
 
+def carries_on(story, args):
+    """A story begun here already, by this session or by one that has ended,
+    is not begun again. The session starting it is told where the cycle is,
+    and carries on from the last finished step. A job for any other story is
+    refused."""
+    story.job(args.job)
+    print(f"{story.known['story']} was begun here already, and carries on from its last finished step.")
+    status(story, argparse.Namespace(job=None))
+
+
 def start(story, args):
     if story.known:
-        raise Stop(f"{story.known['story']} is already being worked here.")
+        return carries_on(story, args)
     agents_line()
     if in_codex():
         give_codex_its_rules()
