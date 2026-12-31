@@ -10,7 +10,7 @@
 set -u
 # The keys this shell may hold would reach the stand-in docker, which can't
 # tell them from keys the launcher gave it.
-unset ANTHROPIC_API_KEY OPENAI_API_KEY OPENROUTER_API_KEY
+unset ANTHROPIC_API_KEY DEEPSEEK_API_KEY OPENAI_API_KEY OPENROUTER_API_KEY
 
 launcher="$(cd "$(dirname "$0")/.." && pwd)/bin/mainline-specialist"
 failures=0
@@ -68,7 +68,7 @@ for word in "$@"; do
   case "$word" in verify|mounts|commits|check|tester|builder|reviewer|security|refactorer) step="$word"; break ;; esac
 done
 given=none
-for name in ANTHROPIC_API_KEY OPENAI_API_KEY OPENROUTER_API_KEY; do
+for name in ANTHROPIC_API_KEY DEEPSEEK_API_KEY OPENAI_API_KEY OPENROUTER_API_KEY; do
   value="$(printenv "$name")" && given="$name:$value"
 done
 echo "$step key=${given#ANTHROPIC_API_KEY:} $*" >> "$ROOM/docker.log"
@@ -437,7 +437,7 @@ on_provider() {
 JOB
 }
 
-for provider in openai:openai:OPENAI_API_KEY openrouter:openrouter:OPENROUTER_API_KEY; do
+for provider in deepseek:deepseek:DEEPSEEK_API_KEY openai:openai:OPENAI_API_KEY openrouter:openrouter:OPENROUTER_API_KEY; do
   name="${provider%%:*}" service="$(echo "$provider" | cut -d: -f2)" variable="${provider##*:}"
   setup "a job on $name gets its key from the keychain, and only it"
   on_provider "$name"

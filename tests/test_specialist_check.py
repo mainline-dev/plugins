@@ -108,6 +108,17 @@ class EachSpecialistIsChecked(unittest.TestCase):
         self.assertEqual("claude-opus-5-5", asked["body"]["model"])
         self.assertEqual(["read_file"], [tool["name"] for tool in asked["body"]["tools"]])
 
+    def test_asks_deepseek_in_anthropics_format_with_its_own_key(self):
+        machine = Machine(self, [tester("deepseek", "deepseek-flash")])
+        machine.keys["deepseek"] = KEY
+
+        self.assertEqual(0, machine.runs())
+        asked = machine.asked[0]
+        self.assertEqual("https://api.deepseek.com/anthropic/v1/messages", asked["url"])
+        self.assertEqual(KEY, asked["headers"]["x-api-key"])
+        self.assertEqual("deepseek-flash", asked["body"]["model"])
+        self.assertTrue(results(machine.found())["tools"])
+
     def test_asks_openrouter_in_openais_format_keeping_no_data(self):
         machine = Machine(self, [tester("openrouter", "acme/coder")])
         machine.keys["openrouter"] = KEY
@@ -251,7 +262,8 @@ class TheKeyStaysHere(unittest.TestCase):
     def test_the_key_is_read_from_the_keychain_service_the_launcher_uses(self):
         check = load()
 
-        self.assertEqual({"anthropic": "anthropic-console", "openai": "openai", "openrouter": "openrouter"},
+        self.assertEqual({"anthropic": "anthropic-console", "deepseek": "deepseek", "openai": "openai",
+                          "openrouter": "openrouter"},
                          {name: provider["service"] for name, provider in check.PROVIDERS.items()})
 
 

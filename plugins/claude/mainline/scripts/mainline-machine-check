@@ -37,6 +37,8 @@ WAIT = 120
 PROVIDERS = {
     "anthropic": {"name": "Anthropic", "url": "https://api.anthropic.com/v1/messages", "format": "messages",
                   "service": "anthropic-console"},
+    "deepseek": {"name": "DeepSeek", "url": "https://api.deepseek.com/anthropic/v1/messages", "format": "messages",
+                 "service": "deepseek"},
     "openai": {"name": "OpenAI", "url": "https://api.openai.com/v1/responses", "format": "responses",
                "service": "openai"},
     "openrouter": {"name": "OpenRouter", "url": "https://openrouter.ai/api/v1/responses", "format": "responses",

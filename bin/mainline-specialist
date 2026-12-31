@@ -27,10 +27,11 @@
 #      track, such as a .env. What you `git add` is tracked;
 #   2. reads the API key for the job's provider from the keychain and gives
 #      it to the specialist's container alone: Anthropic's is kept under the
-#      service anthropic-console, OpenAI's under openai and OpenRouter's
-#      under openrouter. A computer with no keychain keeps each in a file of
-#      that name in ~/.config/mainline/keys, and nothing runs if other users
-#      can read it. A key in an environment variable is never used;
+#      service anthropic-console, DeepSeek's under deepseek, OpenAI's under
+#      openai and OpenRouter's under openrouter. A computer with no keychain
+#      keeps each in a file of that name in ~/.config/mainline/keys, and
+#      nothing runs if other users can read it. A key in an environment
+#      variable is never used;
 #   3. starts that container itself, with those mounts and nothing more. The
 #      Docker socket is never mounted;
 #   4. runs the linter, if one was given, on the paths the job may change
@@ -120,6 +121,7 @@ printf '%s' "$image" | grep -Eq '@sha256:[0-9a-f]{64}$' ||
 provider="$(sed -n 's/.*"provider"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$job" | head -1)"
 case "${provider:-anthropic}" in
   anthropic) service=anthropic-console variable=ANTHROPIC_API_KEY ;;
+  deepseek) service=deepseek variable=DEEPSEEK_API_KEY ;;
   openai) service=openai variable=OPENAI_API_KEY ;;
   openrouter) service=openrouter variable=OPENROUTER_API_KEY ;;
   *) stop "$1 is for the provider '$provider', which this launcher doesn't know. Update the plugin." ;;
