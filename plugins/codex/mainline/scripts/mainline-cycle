@@ -740,14 +740,24 @@ class Story:
     def as_the_run_left_it(self, doing):
         """Puts the checkout back as a specialist's run left it, when it has
         changed since: a step that takes a run up again takes what the run
-        wrote, and nothing written after it."""
-        tree = doing.get("tree")
-        changed = self.checkout.between(tree, self.checkout.snapshot()) if tree else []
+        wrote, and nothing written after it. What the checkout held is set
+        aside first, so nothing written there is lost."""
+        tree, now = doing.get("tree"), self.checkout.snapshot()
+        changed = self.checkout.between(tree, now) if tree else []
         if changed:
+            kept = self.set_aside(now, "the checkout as it was when a run that was cut off was taken up")
             self.checkout.put_back(tree)
             self.checkout.stage(sorted({*changed, *doing["changed"]}))
-            print("These changed after the run ended, and are back as it left them:\n"
-                  + "\n".join(f"  {path}" for path in changed))
+            print("These changed after the run ended, and are back as it left them. What they held is set aside, "
+                  f"and nothing is lost: git show {kept}\n" + "\n".join(f"  {path}" for path in changed))
+
+    def set_aside(self, tree, why):
+        """Keeps a snapshot of the checkout under a ref of its own, before
+        the cycle goes back to an earlier one. Which ref."""
+        git = self.checkout.git
+        aside = git("commit-tree", tree, "-p", "HEAD", "-m", f"[{self.known['story']}] {why}").strip()
+        git("update-ref", f"refs/mainline-cycle/set-aside/{aside[:12]}", aside)
+        return f"refs/mainline-cycle/set-aside/{aside[:12]}"
 
     def same_as_cut_off(self, about):
         """Stops a step that was cut off part way from being run again for
@@ -1739,11 +1749,8 @@ def back_to_where_it_began(story, doing):
                     for left in ("rebase-merge", "rebase-apply"))
     left = story.checkout.snapshot()
     if left != git("rev-parse", "HEAD^{tree}").strip():
-        aside = git("commit-tree", left, "-p", "HEAD", "-m",
-                    f"[{story.known['story']}] the checkout as a rebase that was cut off left it").strip()
-        git("update-ref", f"refs/mainline-cycle/set-aside/{aside[:12]}", aside)
-        print(f"The checkout held work that isn't committed. It is set aside, and nothing is lost: git show "
-              f"refs/mainline-cycle/set-aside/{aside[:12]}")
+        kept = story.set_aside(left, "the checkout as a rebase that was cut off left it")
+        print(f"The checkout held work that isn't committed. It is set aside, and nothing is lost: git show {kept}")
     if half_made:
         git("rebase", "--abort")
     git("reset", "-q", "--hard", doing["head"])

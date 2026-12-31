@@ -209,6 +209,18 @@ class ASpecialistsRunThatWasNeverRecorded(unittest.TestCase):
         self.assertEqual(self.shop.commit(), 0, self.shop.output)
         self.assertEqual(self.shop.holds_at(self.shop.commits_made()[0], "checks/cards.sh"), written)
 
+    def test_what_was_written_after_a_testers_run_is_set_aside_and_not_lost(self):
+        self.shop.tester_will_test_for("cards")
+        self.shop.next_lint_cuts_the_cycle_off()
+        self.shop.red()
+        self.shop.write("checks/cards.sh", "exit 1\n")
+        self.shop.write("engine/notes.txt", "a note\n")
+
+        self.assertEqual(self.shop.red(), 0, self.shop.output)
+        self.assertEqual(self.shop.set_aside("checks/cards.sh"), ["exit 1\n"])
+        self.assertEqual(self.shop.set_aside("engine/notes.txt"), ["a note\n"])
+        self.assertIsNone(self.shop.holds("engine/notes.txt"))
+
     def test_a_testers_run_is_taken_up_only_for_the_scenario_it_was_run_on(self):
         self.shop.tester_will_test_for("cards")
         self.shop.next_lint_cuts_the_cycle_off()
