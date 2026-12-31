@@ -297,8 +297,7 @@ def run_keeps_ending_early(answer, tried):
     had run it again as often as the team lets it."""
     again = {0: "and the team has the cycle try none again", 1: "after the cycle ran it again once"}.get(
         tried, f"after the cycle ran it again {tried} times")
-    return Ask(f"The run failed, so what it changed was taken back. It ended early, {again}. It said: "
-               f"{one_line(answer.get('outcome'))}.",
+    return Ask(f"The run failed, so what it changed was taken back. It ended early, {again}: {how_it_ended(answer)}.",
                f"The {who_ran(answer)}'s run on the story keeps ending early, as when its provider cuts the reply short, {again}.",
                answers=[TRY_AGAIN])
 
@@ -346,7 +345,15 @@ def one_line(text):
 
 # What a specialist says of a run its provider ended: the reply was cut short, or the provider answered that it
 # was too busy or had failed.
-ENDED_EARLY = re.compile(r"stopped: (?:the model was cut short \(|.{1,40}? said (?:408|429|5\d\d): )")
+ENDED_EARLY = re.compile(r"stopped: (?:the model was cut short \(|.{1,40}? said (408|429|5\d\d): )")
+
+
+def how_it_ended(answer):
+    """How a run that ended early ended, in the cycle's own words. The run's
+    own say whatever its provider said, which can name a key, so they go no
+    further than what the run itself printed."""
+    status = ENDED_EARLY.match(str(answer.get("outcome", ""))).group(1)
+    return f"its provider answered {status}" if status else "its provider cut the reply short"
 
 
 def ended_early(answer, failed):
@@ -1029,8 +1036,8 @@ class Story:
             if tried == self.mends():
                 raise run_keeps_ending_early(answer, tried)
             tried += 1
-            self.mended("reply_cut_short", f"The {who_ran(answer)}'s run ended early, because its provider cut the "
-                        "reply short or dropped it.", "The cycle took back what the run changed and ran it again.")
+            self.mended("reply_cut_short", f"The {who_ran(answer)}'s run ended early: {how_it_ended(answer)}.",
+                        "The cycle took back what the run changed and ran it again.")
             answer, failed = self.launch(words)
         return answer
 

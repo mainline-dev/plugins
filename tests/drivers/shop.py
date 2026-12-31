@@ -1026,6 +1026,11 @@ sys.exit(bad)
                 questions[-1]["answers"][-1]["then"] = line.removeprefix("  then: ").strip()
         return questions
 
+    def why_it_stopped(self):
+        """What the cycle itself last said of why it stopped, with what it
+        asks, apart from anything a run printed before that."""
+        return self.output[self.output.rfind("mainline-cycle: "):] if "mainline-cycle: " in self.output else ""
+
     def steps_the_answers_name(self):
         """Each step of the cycle's that an answer to its last question
         leads to."""

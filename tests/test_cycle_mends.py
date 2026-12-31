@@ -723,6 +723,16 @@ class WhatCountsAsADroppedReply(unittest.TestCase):
         (asked,) = shop.asked()
         self.assertNotIn("Yes", [answer["answer"] for answer in asked["answers"]])
 
+    def test_what_the_run_said_of_itself_is_not_in_why_the_cycle_stopped(self):
+        shop = self.shop_started()
+        for _ in range(3):
+            shop.run_stops("tester", "stopped: openrouter said 502: the key sk-or-123 was refused")
+
+        self.assertNotEqual(shop.red(), 0)
+
+        self.assertEqual(len(shop.asked()), 1)
+        self.assertNotIn("sk-or-123", shop.why_it_stopped())
+
 
 class TheLimitIsMainlinesWord(unittest.TestCase):
     """A job says how many times the cycle may try, but it is a file the
