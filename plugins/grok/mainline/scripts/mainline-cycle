@@ -1655,17 +1655,24 @@ def commit(story, args):
         left_to_settle(story)
 
 
+def back_to_where_it_began(story, doing):
+    """Undoes a rebase that was cut off part way: one git left half made is
+    given up, and the commits are as they were when the step began."""
+    git = story.checkout.git
+    if any(pathlib.Path(story.checkout.root, git("rev-parse", "--git-path", left).rstrip("\n")).exists()
+           for left in ("rebase-merge", "rebase-apply")):
+        git("rebase", "--abort")
+    git("reset", "-q", "--hard", doing["head"])
+
+
 def rebase(story, args):
     """Rebases the story's commits onto the trunk the branch follows, once a
-    scenario is committed, and carries on from the rebased commits."""
+    scenario is committed, and carries on from the rebased commits. One cut
+    off part way begins again from the commits as they were."""
     git = story.checkout.git
     doing = story.cut_off()
     if doing:
-        # Cut off part way: back to the commits as they were, and again from there.
-        if any(pathlib.Path(story.checkout.root, git("rev-parse", "--git-path", left).rstrip("\n")).exists()
-               for left in ("rebase-merge", "rebase-apply")):
-            git("rebase", "--abort")
-        git("reset", "-q", "--hard", doing["head"])
+        back_to_where_it_began(story, doing)
     else:
         story.ready()
     trunk = git("rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}").strip()
