@@ -42,11 +42,14 @@ note = open(given[0]).read() if given and lint is None and failure is None else 
 with open(room / "runs.jsonl", "a") as runs:
     runs.write(json.dumps({"capability": job["capability"], "job": job, "note": note, "lint": lint, "failure": failure,
                            "linter": linter}) + "\\n")
-broke = False
+broke, outcome = False, "finished"
 waiting = sorted((room / "turns").glob(job["capability"] + "-*"))
 if waiting:
     turn = waiting[0].read_text()
     waiting[0].unlink()
+    if turn.startswith("is cut short\\n"):
+        outcome = "stopped: the model was cut short (max_output_tokens)"
+        turn = turn.partition("\\n")[2]
     if turn == "breaks its job":
         broke = True
         turn = "echo 'takes nothing' > engine/pay.txt"
@@ -54,11 +57,12 @@ if waiting:
 print("  working")
 answers = room / (job["capability"] + ".json")
 more = json.loads(answers.read_text()) if answers.exists() else {}
-print(json.dumps({"capability": job["capability"], "outcome": "finished", "model": "claude-opus-5-5",
+print(json.dumps({"capability": job["capability"], "outcome": outcome, "model": "claude-opus-5-5",
                   "cost_usd": 0.2, "seconds": 30, "specialist": "0.1.0", "sdk": "0.2.190",
                   "said": "Said by the " + job["capability"], **more}))
 if broke:
     sys.exit("The run changed something its job does not allow.")
+sys.exit(outcome != "finished")
 """
 
 SUITE = """#!/bin/sh
@@ -345,6 +349,11 @@ sys.exit(bad)
     def tester_will_test_for(self, word):
         self.tester_will_write(f"checks/{word}.sh",
                                f"grep -q {word} engine/pay.txt || {{ echo 'the till refused {word}'; exit 1; }}")
+
+    def reply_is_cut_short(self, capability, after="true"):
+        """That specialist's provider cuts its next reply short, once it has
+        done this much, so its run ends early with nothing handed in."""
+        self._will(capability, f"is cut short\n{after}")
 
     def tester_will_break_its_job(self):
         self._will("tester", "breaks its job")

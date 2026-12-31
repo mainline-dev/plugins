@@ -126,7 +126,9 @@ each still makes the same change and says the same, the linter and the whole
 suite run on them there and the cycle carries on from them. When a file
 appears in the checkout between two steps that git doesn't track, no step made
 and the main agent's own edit tools never wrote, the step runs and the file
-is left as it is: no step stages it, commits it or takes it away.
+is left as it is: no step stages it, commits it or takes it away. When a
+specialist's run ends early, as when its provider cuts the reply short, what
+it changed is taken back and it runs again on the same job.
 
 Run it from inside the checkout. Each job comes from Mainline and is passed on
 unchanged to mainline-specialist, beside this script. What the cycle knows is
@@ -174,6 +176,7 @@ BUILDING = ("red", "migration", "passed", *TIDYING, *FIXING)  # the steps in whi
 # The version of the steps this plugin follows. A job from Mainline names the
 # version its story's play needs, and a newer one is refused at the start.
 CYCLE_VERSION = 1
+MENDS = 2  # how many times the cycle tries to mend one fault before it asks
 # The steps that can be taken from each step the cycle can be on. A refusal
 # names them, so the main agent is told what it can do and need not guess.
 STEPS_FROM = {
@@ -272,6 +275,13 @@ def setup_page(job):
     url = (job.get("record") or {}).get("url") or ""
     found = re.match(r"(https?://[^/]+)/", url)
     return f"{found.group(1)}/settings/agent-repos" if found else None
+
+
+def ended_early(answer):
+    """Whether a specialist's run ended before it was done, by its own
+    account, as when its provider cut the reply short. A run the launcher
+    refused or failed gives no such account."""
+    return str(answer.get("outcome", "")).startswith("stopped")
 
 
 class Stop(Exception):
@@ -846,12 +856,32 @@ class Story:
             raise Stop(f"mainline-cycle {doing['step']} was cut off part way on {doing['about']}. Run it again for "
                        "that, and it finishes.")
 
+    def launch(self, words):
+        """Runs the launcher, and shows what it says as it says it. The
+        specialist's answer, which is the last line: a run the launcher
+        itself failed has not finished, whatever its answer says."""
+        last = ""
+        with subprocess.Popen(words, cwd=self.checkout.root, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                              text=True) as running:
+            for line in running.stdout:
+                print(line, end="", flush=True)
+                last = line
+        try:
+            answer = json.loads(last)
+        except ValueError:
+            answer = {}
+        answer = answer if isinstance(answer, dict) else {}
+        return {**answer, "outcome": "failed"} if running.returncode and answer.get("outcome") == "finished" else answer
+
     def specialist(self, job_file, note=None, lint=None, linter=None, failure=None, about=None):
         """Runs a specialist and stages what it changed. Its answer, and the
         paths. A run that fails is taken back. Given the repository's linter,
         the launcher runs it inside the run, so the files Mainline is told
         of are as the linter left them. A run that finished is written down
-        at once, with the checkout as it was before. If the cycle is cut off
+        at once, with the checkout as it was before. A run that ended early,
+        as when its provider cut the reply short, is a fault the cycle
+        mends: what it changed is taken back, and it runs again on the same
+        job. If the cycle is cut off
         before its step remembers what the run came to, the step run again
         takes it up from there, and the specialist isn't run twice."""
         doing = self.cut_off()
@@ -866,19 +896,15 @@ class Story:
             if text is not None:
                 (self.checkout.kept / "note.txt").write_text(text)
                 words += [*flag, str(self.checkout.kept / "note.txt")]
-        last = ""
-        with subprocess.Popen(words, cwd=self.checkout.root, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                              text=True) as running:
-            for line in running.stdout:
-                print(line, end="", flush=True)
-                last = line
-        try:
-            answer = json.loads(last)
-        except ValueError:
-            answer = {}
-        if running.returncode or answer.get("outcome") != "finished":
+        answer, tried = self.launch(words), 0
+        while answer.get("outcome") != "finished":
             self.checkout.put_back(before)
-            raise Stop("The run failed, so what it changed was taken back.")
+            if not ended_early(answer) or tried == MENDS:
+                raise Stop("The run failed, so what it changed was taken back.")
+            tried += 1
+            print("The specialist's reply was cut short, so its run ended early. What it changed was taken back, and "
+                  "it runs again.", flush=True)
+            answer = self.launch(words)
         changed = self.checkout.between(before, self.checkout.snapshot())
         self.checkout.stage(changed)
         self.begins(answer=answer, changed=changed, before=before, **({"about": about} if about else {}))

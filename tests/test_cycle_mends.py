@@ -241,3 +241,46 @@ class AFileTheStoryNeverTouched(unittest.TestCase):
         self.assertEqual(self.shop.commit("take coins"), 0, self.shop.output)
         self.assertEqual(self.shop.not_tracked(), [])
         self.assertIn("notes/seen.txt", self.shop.files_in("HEAD"))
+
+
+class ASpecialistsDroppedReply(unittest.TestCase):
+    """A specialist's provider cuts its reply short, so the run ends early
+    with nothing handed in."""
+
+    def setUp(self):
+        self.shop = Shop()
+        self.addCleanup(self.shop.close)
+        self.shop.suite_is_loud("junit")
+        self.shop.start(reports=True)
+
+    # A specialist's dropped reply is tried again.
+
+    def test_the_specialist_is_run_again_and_the_step_carries_on(self):
+        self.shop.reply_is_cut_short("tester", after="echo half > checks/half.sh")
+        self.shop.tester_will_test_for("cards")
+
+        self.assertEqual(self.shop.red(), 0, self.shop.output)
+        self.assertEqual(len(self.shop.runs("tester")), 2)
+        self.assertEqual(self.shop.changed(), ["checks/cards.sh"])
+
+    def test_the_run_tried_again_is_given_the_same_job(self):
+        self.shop.reply_is_cut_short("tester")
+        self.shop.tester_will_test_for("cards")
+
+        self.shop.red()
+
+        first, again = self.shop.runs("tester")
+        self.assertEqual(first["job"], again["job"])
+
+    def test_a_reviewer_whose_reply_was_dropped_is_run_again_too(self):
+        self.shop.scenario_is_committed("cards")
+        self.shop.reply_is_cut_short("reviewer")
+
+        self.assertEqual(self.shop.review(), 0, self.shop.output)
+        self.assertEqual(len(self.shop.runs("reviewer")), 2)
+
+    def test_a_run_refused_for_what_it_changed_is_not_run_again(self):
+        self.shop.tester_will_break_its_job()
+
+        self.assertNotEqual(self.shop.red(), 0)
+        self.assertEqual(len(self.shop.runs("tester")), 1)
