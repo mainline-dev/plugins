@@ -449,29 +449,36 @@ class Story:
     def __init__(self, checkout):
         self.checkout = checkout
         self.file = checkout.kept / "story.json"
-        self.doing = checkout.kept / "doing.json"
         self.known = json.loads(self.file.read_text()) if self.file.exists() else None
+        self.taking = None  # the step being taken
 
     def keep(self, **known):
         """Remembers what a step came to, and the checkout as it is now."""
         self.known = {**(self.known or {}), **known, "head": self.checkout.head(), "tree": self.checkout.snapshot()}
         put(self.file, json.dumps(self.known, indent=1))
 
-    def begins(self, step, **doing):
-        """Writes down a step that can't simply be run again, before it
-        changes anything: the commit it began from, and what it needs to
-        finish if it is cut off part way."""
-        doing = {"step": step, "head": self.known["head"], **doing}
-        put(self.doing, json.dumps(doing, indent=1))
+    def write_down(self, doing):
+        """Writes down the step in hand, or that none is, and nothing else
+        of the checkout as it is now."""
+        self.known = {**self.known, "doing": doing}
+        put(self.file, json.dumps(self.known, indent=1))
         return doing
+
+    def begins(self, **doing):
+        """Writes down a step that can't simply be run again: the commit it
+        began from, and what it needs to finish if it is cut off part way.
+        It is kept with the rest of what the story remembers, so the step
+        that remembers what it came to forgets this in the same write."""
+        return self.write_down({"step": self.taking, "head": self.known["head"], **doing})
 
     def cut_off(self):
         """The step that began here and never finished, as it wrote itself
         down, or None."""
-        return json.loads(self.doing.read_text()) if self.known and self.doing.exists() else None
+        return (self.known or {}).get("doing")
 
     def finished(self):
-        self.doing.unlink(missing_ok=True)
+        """Forgets the step written down, when it remembers nothing else."""
+        self.write_down(None)
 
     def committed(self):
         """Remembers the checkout as it is, for the next scenario."""
@@ -483,10 +490,9 @@ class Story:
         scenario, and remembers the new commit. All in one write, so a step
         cut off here has remembered the whole of it or none."""
         self.keep(run=None, runs=[], updated=[], removals=[], step="ready", agreed={}, base=self.checkout.snapshot(),
-                  commits=[*self.known["commits"], self.checkout.head()], **more)
+                  commits=[*self.known["commits"], self.checkout.head()], doing=None, **more)
 
     def forget(self):
-        self.finished()
         self.file.unlink()
 
     def changed_since_commit(self):
@@ -577,7 +583,7 @@ class Story:
         if self.known and isinstance(job.get("record"), dict) and \
                 job["record"].get("url") == newest_pass(self.known).get("url", job["record"].get("url")):
             self.known = {**self.known, "newest": job["record"]}
-            self.file.write_text(json.dumps(self.known, indent=1))
+            put(self.file, json.dumps(self.known, indent=1))
         return job
 
     def run(self, command, name):
@@ -653,7 +659,12 @@ class Story:
         """Runs a specialist and stages what it changed. Its answer, and the
         paths. A run that fails is taken back. Given the repository's linter,
         the launcher runs it inside the run, so the files Mainline is told
-        of are as the linter left them."""
+        of are as the linter left them. A run that finished is written down
+        at once, with the checkout as it was before. If the cycle is cut off
+        before its step remembers what the run came to, the step run again
+        takes it up from there, and the specialist isn't run twice."""
+        if self.cut_off():
+            return self.cut_off()["answer"], self.cut_off()["changed"]
         before = self.checkout.snapshot()
         words = [str(LAUNCHER), os.path.abspath(job_file)]
         if linter:
@@ -677,6 +688,7 @@ class Story:
             raise Stop("The run failed, so what it changed was taken back.")
         changed = self.checkout.between(before, self.checkout.snapshot())
         self.checkout.stage(changed)
+        self.begins(answer=answer, changed=changed, before=before)
         return answer, changed
 
 
@@ -973,7 +985,8 @@ def run_tester(story, job_path, broken=False):
     if story.known["step"] in TIDYING:
         raise Stop("A refactoring is started and isn't committed yet. Commit it first, or give it up: "
                    "mainline-cycle drop.")
-    story.ready()
+    if not story.cut_off():
+        story.ready()
     job = story.job(job_path, "tester")
     scenario = job["scenario"]["name"]
     if story.known["step"] == "passed":
@@ -997,10 +1010,11 @@ def run_tester(story, job_path, broken=False):
         earlier, since, said = [], story.known["base"], {}
     answer, changed = story.specialist(job_path, linter=story.known["lint"], **said)
     if not changed:
+        story.finished()
         raise Stop(f"The tester wrote nothing. It said: {answer.get('said', '')}")
     passed, said = story.lint()
     if not passed:
-        story.keep(step="unlinted", scenario=scenario, failure=said[-NOTED:], runs=earlier, since=since)
+        story.keep(step="unlinted", scenario=scenario, failure=said[-NOTED:], runs=earlier, since=since, doing=None)
         show(said[-SHOWN:])
         raise Stop("The linter refuses the new test. Run the tester again: it's given what the linter said.")
     passed, said = story.test(story.known["suite"], story.known["reports"])
@@ -1009,7 +1023,7 @@ def run_tester(story, job_path, broken=False):
     ran = failing or not story.known.get("reported")
     story.keep(step="passes" if passed else "red" if ran else "broken", scenario=scenario,
                scenario_text=job["scenario"].get("text", scenario), failure=said, run=None, runs=[*earlier, run],
-               corrected=len(earlier), updated=[], failing=failing, record=job.get("record"))
+               corrected=len(earlier), updated=[], failing=failing, record=job.get("record"), doing=None)
     print(f"Tester's run: {run}")
     if passed:
         raise Stop(ALREADY_PASSES)
@@ -1228,11 +1242,10 @@ def already_built(story, args):
         tests = passing_tests(story)
         scenario = story.known["scenario"]
         tell_mainline(story, "already-built", "keep", tests=tests, taken=("recorded", "used"))
-        doing = story.begins("built", message=scenario, trailer=agents_line(), staged=story.checkout.git("write-tree").strip(),
+        doing = story.begins(message=scenario, trailer=agents_line(), staged=story.checkout.git("write-tree").strip(),
                              last=f"test for {scenario}" if story.known.get("own_tests") else None)
-    if make_commits(story, doing):
-        story.remember_commit(last_scenario=story.checkout.head())
-    story.finished()
+    make_commits(story, doing)
+    story.remember_commit(last_scenario=story.checkout.head())
     print(f"Mainline has it: \"{doing['message']}\" was already built, and its test is committed. {next_test(story)}")
 
 
@@ -1390,7 +1403,9 @@ def update(story, args):
     """Runs the tester on one older test the developer said is out of date,
     then the linter and the suite once the last is in line. A run that
     changed more than that test is taken back."""
-    story.ready()
+    doing = story.cut_off()
+    if not doing:
+        story.ready()
     if story.known["step"] != "outdated":
         raise Stop("No older test is waiting to be updated. The developer says first which is wrong.")
     job = story.job(args.job, "tester")
@@ -1399,18 +1414,21 @@ def update(story, args):
     if job["scenario"]["name"] != story.known["scenario"] or wanted not in story.known["outdated"]:
         raise Stop(f"The job isn't for a test that is out of date. {next_update(story)}")
     path, own = wanted
-    before, was = story.checkout.snapshot(), story.text_of(path)
+    # A run cut off before it was remembered is held to the test as it was before that run.
+    before = doing["before"] if doing else story.checkout.snapshot()
+    was = story.checkout.git("show", f"{before}:{path}") if doing else story.text_of(path)
     if block(was.splitlines(), own) is None:
         raise Stop(f"\"{own}\" can't be found in {path}, so the tester can't be held to it. No run was started. "
                    "Ask the developer.")
     answer, changed = story.specialist(args.job, linter=story.known["lint"])
     if not changed:
+        story.finished()
         raise Stop(f"The tester changed nothing. It said: {answer.get('said', '')}")
     passed, said = story.lint()
     changed = story.checkout.between(before, story.checkout.snapshot())
     if not passed or changed != [path] or not only_changed(was, story.text_of(path), own):
         story.checkout.put_back(before)
-        story.keep()
+        story.keep(doing=None)
         if not passed:
             show(said[-SHOWN:])
             raise Stop("The linter refuses the updated test, so it was taken back. Run the tester again.")
@@ -1419,7 +1437,7 @@ def update(story, args):
     run = story.remember_run([path])
     name = next(name for name, *where in story.known["broken"] if where == wanted)
     story.keep(runs=[*story.tester_runs(), run], updated=[*(story.known.get("updated") or []), name],
-               outdated=[each for each in story.known["outdated"] if each != wanted])
+               outdated=[each for each in story.known["outdated"] if each != wanted], doing=None)
     print(f"Tester's run: {run}")
     if story.known["outdated"]:
         print(next_update(story))
@@ -1514,24 +1532,20 @@ def commit_runs(story, message, made=()):
 def make_commits(story, doing):
     """Makes each commit of a step's that isn't there yet: one to each of the
     tester's runs, then the step's own, when it has one. A step cut off part
-    way made some of them already, and each is made once. Whether the story
-    has yet to remember them."""
-    if story.known["head"] != doing["head"]:
-        story.worked()
-        return False
+    way made some of them already, and each is made once."""
     git = story.checkout.git
     last = f"[{story.known['story']}] {doing['last']}" if doing["last"] else None
     made = [git("log", "-1", "--format=%B", each) for each in git("rev-list", f"{doing['head']}..HEAD").split()]
     runs = {run for said in made for run in TESTERS_RUN.findall(said)}
     own = [said for said in made if not TESTERS_RUN.search(said)]
-    if not runs <= set(story.tester_runs()) or any(said.splitlines()[:1] != [last] for said in own) or len(own) > 1:
+    if (git("merge-base", doing["head"], "HEAD").strip() != doing["head"] or not runs <= set(story.tester_runs())
+            or any(said.splitlines()[:1] != [last] for said in own) or len(own) > 1):
         raise Stop("There is a commit here that the cycle didn't make. Ask the developer what to do.")
     if not own:
         git("read-tree", doing["staged"])
         commit_runs(story, doing["message"], runs)
         if last:
             git("commit", "-q", "-m", last, *(["-m", doing["trailer"]] if doing["trailer"] else []))
-    return True
 
 
 def commit(story, args):
@@ -1540,18 +1554,21 @@ def commit(story, args):
         story.ready()
         if story.known["step"] not in ("passed", "tidied", "fixed"):
             raise Stop("Nothing has passed the linter and the suite since the last commit.")
-        doing = story.begins("commit", message=args.message, last=args.message, trailer=story.known["trailer"],
+        doing = story.begins(message=args.message, last=args.message, trailer=story.known["trailer"],
                              was=story.known["step"], staged=story.checkout.git("write-tree").strip())
     was = doing["was"]
-    if make_commits(story, doing):
-        scenarios = was == "passed" and bool(story.tester_runs() or story.known.get("own_tests"))
-        story.remember_commit(**({"last_scenario": story.checkout.head()} if scenarios else {}),
-                              **({"suggested": with_made(story.known["suggested"], story.known["tidying"])}
-                                 if was == "tidied" else {}))
+    make_commits(story, doing)
+    more = {}
+    if was == "passed" and (story.tester_runs() or story.known.get("own_tests")):
+        more["last_scenario"] = story.checkout.head()
+    if was == "tidied":
+        more["suggested"] = with_made(story.known["suggested"], story.known["tidying"])
+    if was == "fixed":
+        more["problems"] = with_settled(story, story.known["fixing"], "fixed")
+    story.remember_commit(**more)
     print(f"Committed {story.known['head']}.")
     if was == "fixed":
-        settle(story, story.known["fixing"], "fixed")
-    story.finished()
+        left_to_settle(story)
 
 
 def rebase(story, args):
@@ -1569,7 +1586,7 @@ def rebase(story, args):
         story.ready()
     trunk = git("rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}").strip()
     git("fetch", "-q", trunk.split("/", 1)[0])
-    doing = doing or story.begins("rebase", commits=story.known["commits"])
+    doing = doing or story.begins(commits=story.known["commits"])
     was = doing["head"]
     if subprocess.run(["git", "-C", str(story.checkout.root), "rebase", "-q", trunk], check=False,
                       capture_output=True).returncode:
@@ -1584,8 +1601,8 @@ def rebase(story, args):
         story.finished()
         raise Stop(f"The {failing} fails on the story's commits rebased onto {trunk}, so they can't be pushed. The "
                    "checkout is as it was. Ask the developer what to do.")
-    story.keep(commits=rebased(git, doing["commits"], was, trunk), step="ready", agreed={}, base=story.checkout.snapshot())
-    story.finished()
+    story.keep(commits=rebased(git, doing["commits"], was, trunk), step="ready", agreed={}, base=story.checkout.snapshot(),
+               doing=None)
     print(f"Rebased onto {trunk}. {next_test(story)}")
 
 
@@ -1632,12 +1649,13 @@ def review(story, args):
     for each in answer.get("heads_ups", []):
         print(f"- {each['heads_up']}\n  {each['reason']}")
     print("Record these on the story, and show them to the developer with the refactorer's suggestions.")
+    story.finished()
 
 
 def suggest(story, args):
     whole_story(story, args.job, "refactorer")
     answer, _ = story.specialist(args.job)
-    story.keep(suggested=answer.get("refactorings", []), suggested_for=story.known.get("last_scenario"))
+    story.keep(suggested=answer.get("refactorings", []), suggested_for=story.known.get("last_scenario"), doing=None)
     for number, each in enumerate(story.known["suggested"], 1):
         print(f"{number}. {each['refactoring']}, {each['path']}:{each['line']}\n   {each['what']}\n   {each['reason']}")
     print(what_to_make(story.job(args.job, "refactorer"), story.known["suggested"]))
@@ -1672,7 +1690,11 @@ def with_made(suggested, number):
 
 
 def tidy(story, args):
-    story.ready()
+    doing = story.cut_off()
+    if doing and args.job is None:
+        raise Stop(cut_off_part_way(doing))
+    if not doing:
+        story.ready()
     if args.job is None:
         return starts_tidying(story, args.number)
     job = story.job(args.job, "refactorer")
@@ -1693,9 +1715,9 @@ def tidy(story, args):
             why = "The linter or the suite refuses the refactoring."
     if why:
         story.checkout.put_back(story.known["base"])
-        story.keep()
+        story.keep(doing=None)
         raise Stop(f"{why} It was taken back.")
-    story.keep(step="passed", trailer=None, suggested=with_made(story.known["suggested"], args.number))
+    story.keep(step="passed", trailer=None, suggested=with_made(story.known["suggested"], args.number), doing=None)
     print("The linter and the suite pass. Next: commit the refactoring.")
 
 
@@ -1749,7 +1771,7 @@ def secure(story, args):
         raise Stop("\n".join(["Settle what it found before, then check again:", *listed(story)]))
     answer, _ = story.specialist(args.job)
     story.keep(problems=[*problems(story), *answer.get("heads_ups", [])],
-               secured_for=(story.known["commits"] or [None])[-1])
+               secured_for=(story.known["commits"] or [None])[-1], doing=None)
     if not unsettled(story):
         print("The security specialist found nothing to settle.")
         return what_to_record(story)
@@ -1792,10 +1814,18 @@ def to_settle(story, number):
     return unsettled(story)[number]
 
 
+def with_settled(story, number, how):
+    """The problems found, with how the one of that number was settled."""
+    return [{**each, "settled": how} if at == number else each for at, each in enumerate(problems(story), 1)]
+
+
 def settle(story, number, how):
-    """Remembers how a problem was settled, and what is left to do."""
-    story.keep(problems=[{**each, "settled": how} if at == number else each
-                         for at, each in enumerate(problems(story), 1)])
+    """Remembers how a problem was settled, and says what is left to do."""
+    story.keep(problems=with_settled(story, number, how))
+    left_to_settle(story)
+
+
+def left_to_settle(story):
     if unsettled(story):
         print("\n".join(["Still to settle before the push:", *listed(story)]))
     else:
@@ -2486,6 +2516,7 @@ def take(story, args):
     doing = story.cut_off()
     if doing and args.step not in (doing["step"], "abandon", "status"):
         raise Stop(cut_off_part_way(doing))
+    story.taking = args.step
     args.do(story, args)
 
 

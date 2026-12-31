@@ -6,6 +6,18 @@ import unittest
 
 from drivers.shop import Shop
 
+# Two older tests and something they share, in one file, each test a block.
+OLDER = """takes() { grep -q "$1" engine/pay.txt; }
+cash() {
+  takes cash
+}
+till() {
+  takes t
+}
+cash && till
+"""
+UPDATED = OLDER.replace("  takes cash\n", "  takes cards\n")
+
 
 class ACycleThatWasCutOff(unittest.TestCase):
     def setUp(self):
@@ -98,6 +110,78 @@ class ARebaseThatWasCutOff(unittest.TestCase):
         self.assertEqual(self.shop.review(), 0, self.shop.output)
         self.shop.tester_will_test_for("coins")
         self.assertEqual(self.shop.red("Pay by coins"), 0, self.shop.output)
+
+
+class ASpecialistsRunThatWasNeverRecorded(unittest.TestCase):
+    def setUp(self):
+        self.shop = Shop()
+        self.addCleanup(self.shop.close)
+        self.shop.suite_is_loud("junit")
+        self.shop.start(reports=True, lint=self.shop.linter_wants(allowed=200))
+
+    # A specialist's run that was never recorded.
+
+    def test_a_testers_run_is_recorded_once_when_the_cycle_stopped_just_after_it(self):
+        self.shop.tester_will_test_for("cards")
+        self.shop.next_lint_cuts_the_cycle_off()
+        self.assertNotEqual(self.shop.red(), 0)
+
+        self.assertEqual(self.shop.red(), 0, self.shop.output)
+        self.assertEqual(len(self.shop.runs("tester")), 1)
+        self.shop.agent_adds("cards")
+        self.assertEqual(self.shop.built(), 0, self.shop.output)
+        self.assertEqual(self.shop.commit(), 0, self.shop.output)
+        tests, code = self.shop.commits_made()
+        self.assertEqual(self.shop.files_in(tests), ["checks/cards.sh"])
+        self.assertEqual(self.shop.files_in(code), ["engine/pay.txt"])
+
+    def test_until_the_step_is_run_again_the_run_is_kept_and_no_other_step_is_taken(self):
+        self.shop.tester_will_test_for("cards")
+        self.shop.next_lint_cuts_the_cycle_off()
+        self.shop.red()
+
+        self.assertNotEqual(self.shop.drop(), 0)
+        self.assertEqual(self.shop.steps_it_can_take(), {"red", "abandon"})
+        self.assertEqual(self.shop.changed(), ["checks/cards.sh"])
+
+    def test_a_refactoring_the_refactorer_made_is_made_once(self):
+        self.shop.scenario_is_committed("cards")
+        self.shop.refactorer_will_suggest("Extract Function")
+        assert self.shop.suggest() == 0, self.shop.output
+        self.shop.refactorer_will("printf 'takes cash, takes cards\\n' > engine/pay.txt")
+        self.shop.next_lint_cuts_the_cycle_off()
+        self.assertNotEqual(self.shop.tidy(1), 0)
+
+        self.assertEqual(self.shop.tidy(1), 0, self.shop.output)
+        self.assertEqual(len(self.shop.runs("refactorer")), 2)
+        self.assertEqual(self.shop.commit("extract function"), 0, self.shop.output)
+        self.assertEqual(self.shop.changed(), [])
+
+
+class AnUpdateOfAnOlderTestThatWasNeverRecorded(unittest.TestCase):
+    def setUp(self):
+        self.shop = Shop()
+        self.addCleanup(self.shop.close)
+        self.shop.write("checks/cash.sh", OLDER)
+        self.shop.git("commit", "-q", "-a", "-m", "older tests")
+        self.shop.suite_is_loud("junit")
+        self.shop.start(reports=True, lint=self.shop.linter_wants(allowed=200))
+        self.shop.scenario_is_red("cards")
+        self.shop.write("engine/pay.txt", "takes cards\n")
+        self.shop.built()
+        self.shop.mainline_will_answer(201, said="recorded", work="update")
+        assert self.shop.says_wrong("test") == 0, self.shop.output
+
+    def test_the_older_test_is_updated_once(self):
+        self.shop.tester_will_write("checks/cash.sh", UPDATED)
+        self.shop.next_lint_cuts_the_cycle_off()
+        self.assertNotEqual(self.shop.update(), 0)
+
+        self.assertEqual(self.shop.update(), 0, self.shop.output)
+        self.assertEqual(len(self.shop.runs("tester")), 2)
+        self.assertEqual(self.shop.commit(), 0, self.shop.output)
+        self.assertEqual([["checks/cards.sh"], ["checks/cash.sh"], ["engine/pay.txt"]],
+                         [self.shop.files_in(commit) for commit in self.shop.commits_made()])
 
 
 if __name__ == "__main__":

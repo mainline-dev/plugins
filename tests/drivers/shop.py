@@ -235,7 +235,11 @@ class Shop:
         """The shop's own lint command, which finds its files itself. It
         corrects tabs, and refuses any line longer than that."""
         self._script(self.room / "lint", f"""#!/usr/bin/env python3
-import pathlib, sys
+import os, pathlib, sys
+cut_off = pathlib.Path({str(self.room / "cut off")!r})
+if cut_off.exists():
+    cut_off.unlink()
+    os.killpg(os.getpgrp(), 9)
 open({str(self.room / "order")!r}, "a").write("lint\\n")
 bad = len(sys.argv) > 1
 for file in sorted([*pathlib.Path("checks").glob("*.sh"), *pathlib.Path("engine").glob("*.txt")]):
@@ -273,6 +277,11 @@ sys.exit(bad)
         """The cycle is killed, with git, just after git has rebased the
         story's commits and before the cycle can check them. Once only."""
         self._cut_off_at("post-rewrite")
+
+    def next_lint_cuts_the_cycle_off(self):
+        """The cycle is killed as it next runs the shop's linter, which it
+        does once a specialist has finished its run. Once only."""
+        (self.room / "cut off").touch()
 
     def _cut_off_at(self, hook):
         self._script(self.checkout / ".git" / "hooks" / hook, '#!/bin/sh\nrm "$0"\nkill -9 0\n')
