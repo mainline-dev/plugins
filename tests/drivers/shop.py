@@ -889,6 +889,11 @@ sys.exit(bad)
 
     # What a person, or the main agent, does with git itself.
 
+    def rebases_by_hand(self):
+        """Puts the shop's commits onto trunk as it is now with git itself,
+        so the cycle isn't the one that rebased them."""
+        self.git("pull", "-q", "--rebase")
+
     def commits_by_hand(self, message, files, trailer=None):
         """Writes the files, stages only them and commits, with the repo's
         hooks. Whether git took the commit."""

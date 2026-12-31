@@ -120,6 +120,11 @@ first one's app still runs. Once that app is gone the checkout is free, and a
 session that starts the same story there is told where the cycle is and
 carries on from the last finished step.
 
+The cycle mends the faults it knows, and nobody is asked. When the story's
+commits were put onto a newer trunk with git itself between scenarios, and
+each still makes the same change and says the same, the linter and the whole
+suite run on them there and the cycle carries on from them.
+
 Run it from inside the checkout. Each job comes from Mainline and is passed on
 unchanged to mainline-specialist, beside this script. What the cycle knows is
 kept in the repository's .git folder, where no specialist can see it. Between
@@ -423,6 +428,30 @@ class Checkout:
             return found.stdout.strip() or None
         return self.git("hash-object", "--", path).strip() if (self.root / path).is_file() else None
 
+    def has(self, *arguments):
+        """Whether git says yes to this, by how it exits."""
+        return subprocess.run(["git", "-C", str(self.root), *arguments], check=False, capture_output=True).returncode == 0
+
+    def change_in(self, commit):
+        """What a commit changes and what it says, the same for two commits
+        only when one is the other put somewhere else: every line it adds,
+        takes out or shows around them, whatever line each is now on. None
+        for a commit with more parents than one, or none."""
+        parents, said = self.git("log", "-1", "--format=%P%x00%B", commit).split("\0", 1)
+        if len(parents.split()) != 1:
+            return None
+        patch = self.git("diff-tree", "-p", "--binary", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames",
+                         commit)
+        return ["@@" if line.startswith("@@ ") else line for line in patch.splitlines()[1:]
+                if not line.startswith("index ")], said
+
+    def trunk(self):
+        """The trunk the branch follows, as git names it here, or None when
+        it follows none."""
+        found = subprocess.run(["git", "-C", str(self.root), "rev-parse", "--abbrev-ref", "--symbolic-full-name",
+                                "@{upstream}"], check=False, capture_output=True, text=True)
+        return found.stdout.strip() or None if found.returncode == 0 else None
+
     def hooks_path(self):
         found = subprocess.run(["git", "-C", str(self.root), "config", "--local", "--get", "core.hooksPath"],
                                check=False, capture_output=True, text=True)
@@ -622,10 +651,10 @@ class Story:
 
     def worked(self):
         """Stops unless a story is being worked, from the commit the last
-        step left."""
+        step left, or from the same commits put onto a newer trunk."""
         if self.known is None:
             raise Stop("No story is being worked here. Begin one with mainline-cycle start.")
-        if self.checkout.head() != self.known["head"]:
+        if self.checkout.head() != self.known["head"] and not on_a_newer_trunk(self):
             raise Stop("There is a commit here that the cycle didn't make. Ask the developer what to do.")
 
     def ready(self):
@@ -1581,6 +1610,8 @@ def stop(story, args):
     the developer gives the story up."""
     if story.known is None:
         raise Stop("No story is being worked here.")
+    if story.checkout.head() != story.known["head"]:
+        on_a_newer_trunk(story)
     owes = owed(story)
     if owes:
         raise Stop("\n".join(["The story isn't finished, so its cycle goes on. Only the developer gives a story up: "
@@ -1787,6 +1818,50 @@ def rebase(story, args):
                    "checkout is as it was. Ask the developer what to do.")
     story.committed(commits=rebased(git, doing["commits"], was, trunk), doing=None)
     print(f"Rebased onto {trunk}. {next_test(story)}")
+
+
+def put_onto_trunk(story):
+    """The story's commits by their hashes as they are now, when somebody put
+    them onto a newer trunk with git itself between scenarios and nothing
+    else changed: each commit the cycle left that isn't under the branch any
+    more, a tester's run's among them, has one in its place that makes the
+    same change and says the same, in the same order, and under them is
+    nothing but what trunk has. None when that is not what happened."""
+    known, checkout = story.known, story.checkout
+    trunk, commits = checkout.trunk(), known["commits"]
+    if not trunk or story.cut_off() or known["step"] != "ready":
+        return None
+    moved = checkout.git("rev-list", "--reverse", f"HEAD..{known['head']}").split()
+    now = checkout.git("rev-list", "--reverse", "--first-parent", f"--max-count={len(moved)}", "HEAD").split() if moved else []
+    under, onto = (f"{moved[0]}^", f"{now[0]}^") if now else (known["head"], "HEAD")
+    same = len(now) == len(moved) and all(checkout.change_in(new) is not None
+                                          and checkout.change_in(new) == checkout.change_in(old)
+                                          for old, new in zip(moved, now))
+    if not same or not checkout.has("merge-base", "--is-ancestor", under, onto) \
+            or not checkout.has("merge-base", "--is-ancestor", onto, trunk):
+        return None
+    if checkout.git("status", "--porcelain", "--untracked-files=no").strip():
+        return None
+    return [dict(zip(moved, now)).get(commit, commit) for commit in commits]
+
+
+def on_a_newer_trunk(story):
+    """Mends a fault the cycle knows: somebody put the story's commits onto a
+    newer trunk with git itself, and they hold the same changes. The linter
+    and the whole suite run on them there, as after the cycle's own rebase,
+    and the cycle carries on from them. Whether that was the fault. Commits
+    either fails on are left as they are, and stop the cycle."""
+    commits = put_onto_trunk(story)
+    if commits is None:
+        return False
+    failing = rebased_fails(story)
+    if failing:
+        raise Stop(f"The story's commits were put onto a newer trunk with git itself, and the {failing} fails on them "
+                   "there, so they can't be pushed. Ask the developer what to do.")
+    story.committed(commits=commits)
+    print("The story's commits were put onto a newer trunk with git itself, and hold the same changes. The linter and "
+          "the suite pass on them, so the cycle carries on from them.")
+    return True
 
 
 def rebased_fails(story):
