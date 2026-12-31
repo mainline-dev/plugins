@@ -221,6 +221,9 @@ class Shop:
         (self.checkout / path).parent.mkdir(parents=True, exist_ok=True)
         (self.checkout / path).write_text(text)
 
+    def takes_away(self, path):
+        (self.checkout / path).unlink()
+
     def holds(self, path):
         file = self.checkout / path
         return file.read_text() if file.exists() else None
@@ -962,6 +965,11 @@ sys.exit(bad)
         log = self.room / "runs.jsonl"
         runs = [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
         return [run for run in runs if run["capability"] == capability]
+
+    def not_tracked(self):
+        """The files in the checkout that git neither tracks nor ignores:
+        those nobody staged or committed."""
+        return self.git("ls-files", "--others", "--exclude-standard").split()
 
     def changed(self):
         """The paths that differ from the last commit."""

@@ -123,7 +123,10 @@ carries on from the last finished step.
 The cycle mends the faults it knows, and nobody is asked. When the story's
 commits were put onto a newer trunk with git itself between scenarios, and
 each still makes the same change and says the same, the linter and the whole
-suite run on them there and the cycle carries on from them.
+suite run on them there and the cycle carries on from them. When a file
+appears in the checkout between two steps that git doesn't track, no step made
+and the main agent's own edit tools never wrote, the step runs and the file
+is left as it is: no step stages it, commits it or takes it away.
 
 Run it from inside the checkout. Each job comes from Mainline and is passed on
 unchanged to mainline-specialist, beside this script. What the cycle knows is
@@ -203,6 +206,7 @@ GIT_HOOKS = ("applypatch-msg", "pre-applypatch", "post-applypatch", "pre-commit"
              "post-index-change")
 MOST_KEPT = 500  # characters of a shell command, in what is written down of the main agent's calls
 EDITS = ("Edit", "Write", "MultiEdit", "NotebookEdit")
+WRITES = (*EDITS, "edit_file", "write_file")  # the tools a call is written down under when it writes one file
 MOST_SHOWN = 4000  # characters of a migration in the question to the developer
 # Where Mainline takes a run, as a job's pass names it. The pass goes nowhere else.
 MAINLINE_RUNS = ("https://mainline.dev/api/runs", "https://dev.mainline.dev/api/runs")
@@ -389,6 +393,7 @@ class Checkout:
             raise Stop("Run this from inside the repository's checkout.")
         self.root = pathlib.Path(found.stdout.rstrip("\n"))
         self.kept = self.root / self.git("rev-parse", "--git-path", "mainline-cycle").rstrip("\n")
+        self.apart = []  # the paths that are not the story's, which no snapshot holds
 
     def git(self, *arguments, index=None):
         env = {**os.environ, "GIT_LITERAL_PATHSPECS": "1", **({"GIT_INDEX_FILE": str(index)} if index else {})}
@@ -403,12 +408,20 @@ class Checkout:
 
     def snapshot(self):
         """Everything in the checkout that git doesn't ignore, as one tree,
-        made without touching the developer's own index."""
+        made without touching the developer's own index. What is not the
+        story's is left out, so no step sees it change, stages it or puts it
+        back."""
         self.kept.mkdir(parents=True, exist_ok=True)
         index = self.kept / "index"
         self.git("read-tree", "HEAD", index=index)
         self.git("add", "-A", index=index)
+        if self.apart:
+            self.git("update-index", "--force-remove", "--", *self.apart, index=index)
         return self.git("write-tree", index=index).strip()
+
+    def holds(self, tree, path):
+        """Whether a snapshot has a file at that path."""
+        return bool(self.git("ls-tree", "--name-only", tree, "--", path).strip())
 
     def between(self, before, after):
         """The paths that differ between two snapshots."""
@@ -548,6 +561,8 @@ class Story:
         self.file = checkout.kept / "story.json"
         self.known = json.loads(self.file.read_text()) if self.file.exists() else None
         self.taking = None  # the step being taken
+        left = (self.known or {}).get("apart")
+        checkout.apart = sorted(set(left) - self.written_by_the_agent()) if left else []
 
     def keep(self, **known):
         """Remembers what a step came to, and the checkout as it is now."""
@@ -657,11 +672,46 @@ class Story:
         if self.checkout.head() != self.known["head"] and not on_a_newer_trunk(self):
             raise Stop("There is a commit here that the cycle didn't make. Ask the developer what to do.")
 
+    def written_by_the_agent(self):
+        """The paths the main agent wrote with its own edit tools while the
+        story was worked, as the plugin's hook wrote its calls down."""
+        log = self.checkout.kept / f"calls-{self.known['story']}.jsonl"
+        wrote = set()
+        for line in log.read_text(errors="replace").splitlines() if log.exists() else ():
+            try:
+                call = json.loads(line)
+                tool, on = call.get("tool"), call.get("on") or ""
+            except (ValueError, AttributeError):
+                continue
+            if call.get("at", "") >= self.known.get("began", "") and isinstance(on, str):
+                wrote.update([on] if tool in WRITES else PATCHED.findall(on) if tool == "apply_patch" else [])
+        return wrote
+
+    def not_the_storys(self, changed):
+        """Mends a fault the cycle knows: of the paths that changed since the
+        last step, those that appeared in the checkout and are no part of the
+        story. Git doesn't track such a file, no step of the story made it,
+        and the main agent's own edit tools never wrote it. Each is left as
+        it is from here on: no step stages it, commits it or takes it away."""
+        wrote = self.written_by_the_agent()
+        appeared = [path for path in changed if path not in wrote and os.path.lexists(self.checkout.root / path)
+                    and not self.checkout.holds(self.known["tree"], path) and not self.checkout.blob(path, staged=True)]
+        if appeared:
+            self.checkout.apart = sorted({*self.checkout.apart, *appeared})
+            self.note(apart=sorted({*(self.known.get("apart") or []), *appeared}))
+            print("These appeared in the checkout, and no step of the story made them. They are left as they are: no "
+                  "step stages, commits or removes them. If one is the story's work, write it with your own edit "
+                  "tool, and it is taken with your next change:\n" + "\n".join(f"  {path}" for path in appeared))
+        return appeared
+
     def ready(self):
-        """Stops unless a story is being worked and nothing has changed since
-        the last step."""
+        """Stops unless a story is being worked and nothing of it has changed
+        since the last step. A file that appeared and is no part of the
+        story is left as it is."""
         self.worked()
         changed = self.checkout.between(self.known["tree"], self.checkout.snapshot())
+        apart = self.not_the_storys(changed)
+        changed = [path for path in changed if path not in apart]
         if changed:
             raise Stop("These changed since the last step, and no specialist changed them. Ask the developer what to "
                        "do:\n" + "\n".join(f"  {path}" for path in changed))

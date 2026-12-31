@@ -156,3 +156,88 @@ class ARebaseWithGitItselfWhileAScenarioIsInHand(unittest.TestCase):
         self.shop.agent_adds("coins")
 
         self.assertNotEqual(self.shop.built(), 0)
+
+
+class AFileTheStoryNeverTouched(unittest.TestCase):
+    """Something that is no step of the story writes a file into the checkout
+    between two steps, as an editor, a tool or the computer itself does."""
+
+    LEFT = "left by something else\n"
+
+    def setUp(self):
+        self.shop = Shop()
+        self.addCleanup(self.shop.close)
+        self.shop.suite_is_loud("junit")
+        self.shop.start(reports=True)
+        self.shop.scenario_is_red("cards")
+        self.shop.agent_adds("cards")
+        assert self.shop.built() == 0, self.shop.output
+        self.shop.write("notes/seen.txt", self.LEFT)
+
+    # A file the story never touched.
+
+    def test_the_step_runs_and_the_file_is_left_as_it_is(self):
+        self.assertEqual(self.shop.commit(), 0, self.shop.output)
+
+        self.assertEqual(self.LEFT, self.shop.holds("notes/seen.txt"))
+        self.assertEqual(self.shop.not_tracked(), ["notes/seen.txt"])
+        self.assertEqual(len(self.shop.commits()), 2)
+
+    def test_no_later_step_takes_it_either(self):
+        self.shop.commit()
+
+        self.shop.scenario_is_committed("coins")
+
+        self.assertEqual(self.LEFT, self.shop.holds("notes/seen.txt"))
+        self.assertEqual(self.shop.not_tracked(), ["notes/seen.txt"])
+
+    def test_it_is_still_left_alone_when_what_it_holds_changes(self):
+        self.shop.commit()
+        self.shop.write("notes/seen.txt", "and more\n")
+
+        self.shop.scenario_is_committed("coins")
+
+        self.assertEqual(self.shop.not_tracked(), ["notes/seen.txt"])
+
+    def test_it_stops_nothing_once_it_has_gone_again(self):
+        self.shop.commit()
+        self.shop.takes_away("notes/seen.txt")
+
+        self.shop.scenario_is_committed("coins")
+
+        self.assertEqual(self.shop.changed(), [])
+
+    def test_work_thrown_away_leaves_the_file_where_it_is(self):
+        self.assertEqual(self.shop.drop(), 0, self.shop.output)
+
+        self.assertEqual(self.LEFT, self.shop.holds("notes/seen.txt"))
+        self.assertEqual(self.shop.changed(), ["notes/seen.txt"])
+
+    def test_a_file_the_main_agent_wrote_with_its_own_tools_still_stops_the_cycle(self):
+        self.shop.edits("notes/seen.txt")
+
+        self.assertNotEqual(self.shop.commit(), 0)
+        self.assertEqual(self.shop.commits(), [])
+
+    def test_a_file_that_was_there_and_changed_still_stops_the_cycle(self):
+        self.shop.write("checks/cash.sh", "true\n")
+
+        self.assertNotEqual(self.shop.commit(), 0)
+        self.assertEqual(self.shop.commits(), [])
+
+    def test_a_file_somebody_staged_still_stops_the_cycle(self):
+        self.shop.git("add", "notes/seen.txt")
+
+        self.assertNotEqual(self.shop.commit(), 0)
+        self.assertEqual(self.shop.commits(), [])
+
+    def test_a_file_left_alone_is_the_storys_once_the_main_agent_writes_it(self):
+        self.shop.commit()
+        self.shop.scenario_is_red("coins", "Pay by coins")
+        self.shop.edits("notes/seen.txt")
+        self.shop.agent_adds("coins")
+        assert self.shop.built() == 0, self.shop.output
+
+        self.assertEqual(self.shop.commit("take coins"), 0, self.shop.output)
+        self.assertEqual(self.shop.not_tracked(), [])
+        self.assertIn("notes/seen.txt", self.shop.files_in("HEAD"))
