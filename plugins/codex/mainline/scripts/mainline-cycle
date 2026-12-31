@@ -2052,6 +2052,14 @@ def rebase(story, args):
     print(f"Rebased onto {trunk}. {next_test(story)}")
 
 
+def same_changes(checkout, was, now):
+    """Whether each of these commits has one in its place now that makes the
+    same change and says the same, in the same order: there are as many, and
+    none has more parents than one, or none."""
+    return len(was) == len(now) and all(change is not None and change == checkout.change_in(old)
+                                        for old, change in zip(was, map(checkout.change_in, now)))
+
+
 def put_onto_trunk(story):
     """The story's commits by their hashes as they are now, when somebody put
     them onto a newer trunk with git itself between scenarios and nothing
@@ -2066,10 +2074,7 @@ def put_onto_trunk(story):
     moved = checkout.git("rev-list", "--reverse", f"HEAD..{known['head']}").split()
     now = checkout.git("rev-list", "--reverse", "--first-parent", f"--max-count={len(moved)}", "HEAD").split() if moved else []
     under, onto = (f"{moved[0]}^", f"{now[0]}^") if now else (known["head"], "HEAD")
-    same = len(now) == len(moved) and all(checkout.change_in(new) is not None
-                                          and checkout.change_in(new) == checkout.change_in(old)
-                                          for old, new in zip(moved, now))
-    if not same or not checkout.has("merge-base", "--is-ancestor", under, onto) \
+    if not same_changes(checkout, moved, now) or not checkout.has("merge-base", "--is-ancestor", under, onto) \
             or not checkout.has("merge-base", "--is-ancestor", onto, trunk):
         return None
     if checkout.git("status", "--porcelain", "--untracked-files=no").strip():
