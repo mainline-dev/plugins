@@ -722,3 +722,63 @@ class WhatCountsAsADroppedReply(unittest.TestCase):
 
         (asked,) = shop.asked()
         self.assertNotIn("Yes", [answer["answer"] for answer in asked["answers"]])
+
+
+class TheLimitIsMainlinesWord(unittest.TestCase):
+    """A job says how many times the cycle may try, but it is a file the
+    main agent hands over. Mainline's own answer, asked with the job's pass,
+    is the team's limit."""
+
+    def setUp(self):
+        self.shop = Shop()
+        self.addCleanup(self.shop.close)
+        self.shop.suite_is_loud("junit")
+
+    def runs_when_the_reply_is_cut_short(self, times):
+        self.shop.start(reports=True)
+        for _ in range(times):
+            self.shop.reply_is_cut_short("tester")
+        self.shop.tester_will_test_for("cards")
+        code = self.shop.red()
+        return code, len(self.shop.runs("tester"))
+
+    def test_a_job_that_says_more_than_the_team_set_is_not_believed(self):
+        self.shop.team_lets_the_cycle_try(1)
+        self.shop.job_says_the_cycle_may_try(9)
+
+        code, runs = self.runs_when_the_reply_is_cut_short(times=2)
+
+        self.assertNotEqual(code, 0)
+        self.assertEqual(runs, 2)
+
+    def test_a_job_that_says_fewer_than_the_team_set_is_not_believed_either(self):
+        self.shop.team_lets_the_cycle_try(3)
+        self.shop.job_says_the_cycle_may_try(0)
+
+        code, runs = self.runs_when_the_reply_is_cut_short(times=3)
+
+        self.assertEqual(code, 0, self.shop.output)
+        self.assertEqual(runs, 4)
+
+    def test_without_mainlines_word_a_job_cannot_have_it_try_more_than_twice(self):
+        self.shop.job_says_the_cycle_may_try(9)
+
+        code, runs = self.runs_when_the_reply_is_cut_short(times=3)
+
+        self.assertNotEqual(code, 0)
+        self.assertEqual(runs, 3)
+
+    def test_without_mainlines_word_a_job_can_have_it_try_fewer(self):
+        self.shop.job_says_the_cycle_may_try(0)
+
+        code, runs = self.runs_when_the_reply_is_cut_short(times=1)
+
+        self.assertNotEqual(code, 0)
+        self.assertEqual(runs, 1)
+
+    def test_mainline_is_asked_with_the_jobs_pass_which_is_on_no_command_line(self):
+        self.shop.team_lets_the_cycle_try(1)
+
+        self.shop.start(reports=True)
+
+        self.assertEqual(self.shop.mends_were_asked_with(), {"pass": "pass-for-one-run.signed", "on_command_line": False})

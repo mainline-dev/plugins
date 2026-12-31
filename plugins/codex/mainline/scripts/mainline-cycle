@@ -132,8 +132,9 @@ the reply short or dropped it, what it changed is taken back and it runs
 again on the same job. Mainline is told
 of each fault mended, with what went wrong and what the cycle did about it,
 for the story's history. The team sets in Mainline how many times the cycle
-tries to mend one fault, and each job says how many: twice when it doesn't
-say, and never when the team set none. After that, and at any fault it has
+tries to mend one fault. The cycle asks Mainline how many, with the pass from
+each job: without Mainline's word it is what the job says and never more than
+twice, and it is never when the team set none. After that, and at any fault it has
 no way to mend, the cycle stops and gives one question for the developer,
 with the answers they pick from and what to do after each: pass it on to
 them as it is.
@@ -864,14 +865,12 @@ class Story:
             raise Stop(f"The job is for {story}, and {self.known['story']} is being worked.")
         if self.known and isinstance(job.get("record"), dict) and \
                 job["record"].get("url") == newest_pass(self.known).get("url", job["record"].get("url")):
-            self.note(newest=job["record"])
-        if self.known and mends_of(job) is not None:
-            self.note(mends=mends_of(job))
+            self.note(newest=job["record"], mends=mends_allowed(job))
         return job
 
     def mends(self):
         """How many times the cycle tries to mend one fault before it asks:
-        as many as the team set, by the newest job that said."""
+        as many as the team lets it, as last settled with a job."""
         said = (self.known or {}).get("mends")
         return MENDS if said is None else said
 
@@ -1194,6 +1193,29 @@ def mends_of(job):
     return min(said, MOST_MENDS) if type(said) is int and said >= 0 else None
 
 
+def mends_mainline_says(record):
+    """How many times the team lets the cycle try to mend a fault, as
+    Mainline itself says when asked with the pass from a job, or None when
+    it gives no such answer. Mainline is not waited for long."""
+    status, said = post_to_mainline(record, "cycle-mends", {}, wait=5) or (None, {})
+    mends = said.get("mends")
+    return min(mends, MOST_MENDS) if status == "200" and type(mends) is int and mends >= 0 else None
+
+
+def mends_allowed(job):
+    """How many times the cycle may try to mend a fault for the team:
+    what Mainline says, asked with the job's pass, which only Mainline can
+    make. The job says so too, but it is a file the main agent could have
+    changed. So without Mainline's word, a job can have the cycle try fewer
+    times than it would by itself, and never more."""
+    record = job.get("record")
+    told = mends_mainline_says(record if isinstance(record, dict) else {})
+    if told is not None:
+        return told
+    said = mends_of(job)
+    return MENDS if said is None else min(said, MENDS)
+
+
 def play_of(job):
     """The kinds of step the story's play has, in order, as a job from
     Mainline gives them. A job from a Mainline that doesn't say has none."""
@@ -1239,7 +1261,7 @@ def start(story, args):
     if not passed:
         raise Stop("The suite fails before any work, so a new test's failure would mean nothing. Repair it first.")
     story.keep(story=name, suite=args.suite, reports=args.reports, reported=bool(story.reported), setup=setup_page(job), lint=args.lint,
-               migrations=args.migrations, commits=[], suggested=[], play=play_of(job), mends=mends_of(job),
+               migrations=args.migrations, commits=[], suggested=[], play=play_of(job), mends=mends_allowed(job),
                had_remote=bool(story.checkout.git("remote").strip()),
                testers=[job.get("tests", []), job.get("test_drivers", [])] if own else
                [job.get("may_edit", []), job.get("may_not_read", [])],

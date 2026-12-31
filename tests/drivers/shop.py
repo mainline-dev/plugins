@@ -118,7 +118,20 @@ sys.exit(bool(failed))
 
 # Where the stand-ins for curl note what the cycle sent: the steps it tells
 # Mainline it has moved to, and how many commands were left, apart from what it sends for an answer.
-NOTES = """case "$*" in *"/api/cycle-steps") notes="$ROOM/steps" ;; *"/api/left-to-app") notes="$ROOM/left" ;; *"/api/mended") notes="$ROOM/mended" ;; *) notes="$ROOM/curl" ;; esac
+NOTES = """case "$*" in *"/api/cycle-mends")
+  echo "$*" >> "$ROOM/asked-mends.log"
+  out=""; last=""
+  for each in "$@"; do
+    [ "$last" = "-o" ] && out="$each"
+    [ "$last" = "-H" ] && case "$each" in @*) cat "${each#@}" >> "$ROOM/asked-mends.headers" ;; esac
+    last="$each"
+  done
+  [ -f "$ROOM/team-mends" ] || exit 7
+  cat "$ROOM/team-mends" > "$out"
+  printf 200
+  exit 0 ;;
+esac
+case "$*" in *"/api/cycle-steps") notes="$ROOM/steps" ;; *"/api/left-to-app") notes="$ROOM/left" ;; *"/api/mended") notes="$ROOM/mended" ;; *) notes="$ROOM/curl" ;; esac
 echo "$*" >> "$notes.log"
 """
 # Notes what the cycle sent, and answers as Mainline would.
@@ -448,8 +461,24 @@ sys.exit(bad)
 
     def team_lets_the_cycle_try(self, times):
         """The team sets in Mainline how many times the cycle may try to mend
-        a fault, so each job from now on says so."""
+        a fault, so Mainline says so when the cycle asks, and each job from
+        now on says so too."""
         self.mends = times
+        (self.room / "team-mends").write_text(json.dumps({"mends": times}))
+
+    def job_says_the_cycle_may_try(self, times):
+        """Each job handed to the cycle from now on says the cycle may try
+        this many times, whatever the team set in Mainline."""
+        self.mends = times
+
+    def mends_were_asked_with(self):
+        """The pass the cycle last asked Mainline with how many times it may
+        try, and whether it was on a command line."""
+        def read(name):
+            return (self.room / name).read_text() if (self.room / name).exists() else ""
+
+        sent = re.findall(r"^Authorization: Bearer (\S+)$", read("asked-mends.headers"), re.MULTILINE)
+        return {"pass": sent[-1] if sent else None, "on_command_line": "pass-for-one-run" in read("asked-mends.log")}
 
     def play_has(self, *kinds):
         """The story's play has these steps, in this order, and each job
