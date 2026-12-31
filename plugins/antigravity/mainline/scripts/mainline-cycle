@@ -548,17 +548,17 @@ class Story:
         """Forgets the step written down, when it remembers nothing else."""
         self.write_down(None)
 
-    def committed(self):
-        """Remembers the checkout as it is, for the next scenario."""
-        self.keep(step="ready", agreed={})
-        self.keep(base=self.known["tree"])
+    def committed(self, **more):
+        """Remembers the checkout as it is, for the next scenario, and
+        anything more the step came to. All in one write, so a step cut off
+        here has remembered the whole of it or none."""
+        self.keep(step="ready", agreed={}, base=self.checkout.snapshot(), **more)
 
     def remember_commit(self, **more):
         """Clears the scenario's runs, resets the checkout for the next
-        scenario, and remembers the new commit. All in one write, so a step
-        cut off here has remembered the whole of it or none."""
-        self.keep(run=None, runs=[], updated=[], removals=[], step="ready", agreed={}, base=self.checkout.snapshot(),
-                  commits=[*self.known["commits"], self.checkout.head()], doing=None, **more)
+        scenario, and remembers the new commit, in that one write."""
+        self.committed(run=None, runs=[], updated=[], removals=[], commits=[*self.known["commits"], self.checkout.head()],
+                       doing=None, **more)
 
     def forget(self):
         self.file.unlink()
@@ -1680,8 +1680,7 @@ def rebase(story, args):
         story.finished()
         raise Stop(f"The {failing} fails on the story's commits rebased onto {trunk}, so they can't be pushed. The "
                    "checkout is as it was. Ask the developer what to do.")
-    story.keep(commits=rebased(git, doing["commits"], was, trunk), step="ready", agreed={}, base=story.checkout.snapshot(),
-               doing=None)
+    story.committed(commits=rebased(git, doing["commits"], was, trunk), doing=None)
     print(f"Rebased onto {trunk}. {next_test(story)}")
 
 
