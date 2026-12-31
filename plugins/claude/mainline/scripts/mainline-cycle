@@ -132,8 +132,10 @@ it changed is taken back and it runs again on the same job. Mainline is told
 of each fault mended, with what went wrong and what the cycle did about it,
 for the story's history. The team sets in Mainline how many times the cycle
 tries to mend one fault, and each job says how many: twice when it doesn't
-say, and never when the team set none. After that the cycle stops and gives
-one question for the developer, with the answers they pick from.
+say, and never when the team set none. After that, and at any fault it has
+no way to mend, the cycle stops and gives one question for the developer,
+with the answers they pick from and what to do after each: pass it on to
+them as it is.
 
 Run it from inside the checkout. Each job comes from Mainline and is passed on
 unchanged to mainline-specialist, beside this script. What the cycle knows is
@@ -297,6 +299,20 @@ def run_keeps_ending_early(answer, tried):
                f"{answer.get('outcome')}.",
                f"The {who}'s run on the story keeps ending early, as when its provider cuts the reply short, {again}.",
                answers=[TRY_AGAIN])
+
+
+TAKE_THEM = ("They belong to the story", "Run mainline-cycle green: it takes them with what you built, and runs the "
+                                         "linter and the suite on them.")
+WHICH_IS_WRONG = (("The older test is out of date", "Run mainline-cycle wrong test, then do what it says."),
+                  ("The older test should go", "Run mainline-cycle wrong gone."),
+                  ("The scenario is wrong", "Run mainline-cycle wrong scenario."),
+                  ("Both are right: fix the build", "Run mainline-cycle wrong build, then build again."))
+
+
+def not_the_cycles_commit():
+    """The stop for a commit in the checkout that the cycle didn't make."""
+    return Ask("There is a commit here that the cycle didn't make. Ask the developer what to do.",
+               "There is a commit in the checkout that the cycle didn't make, so I can't carry on from it.")
 
 
 TRY_AGAIN = ("Try it again", "Get that specialist's job from Mainline again, save it, and run the same step with it.")
@@ -747,7 +763,7 @@ class Story:
         if self.known is None:
             raise Stop("No story is being worked here. Begin one with mainline-cycle start.")
         if self.checkout.head() != self.known["head"] and not on_a_newer_trunk(self):
-            raise Stop("There is a commit here that the cycle didn't make. Ask the developer what to do.")
+            raise not_the_cycles_commit()
 
     def written_by_the_agent(self):
         """The paths the main agent wrote with its own edit tools while the
@@ -793,8 +809,12 @@ class Story:
         apart = self.not_the_storys(changed)
         changed = [path for path in changed if path not in apart]
         if changed:
-            raise Stop("These changed since the last step, and no specialist changed them. Ask the developer what to "
-                       "do:\n" + "\n".join(f"  {path}" for path in changed))
+            raise Ask("These changed since the last step, and no specialist changed them. Ask the developer what to "
+                      "do:\n" + "\n".join(f"  {path}" for path in changed),
+                      f"These changed in the checkout since my last step, and no step of the story changed them: "
+                      f"{few(changed)}.",
+                      answers=[TAKE_THEM] if self.known["step"] in BUILDING and "green" in steps_from(self.known)
+                      else [])
 
     def ready_or_cut_off(self):
         """The step cut off part way here, for the step to finish, once no
@@ -978,7 +998,9 @@ class Story:
         while answer.get("outcome") != "finished":
             self.checkout.put_back(before)
             if not ended_early(answer):
-                raise Stop("The run failed, so what it changed was taken back.")
+                raise Ask("The run failed, so what it changed was taken back.",
+                          f"The {answer.get('capability') or 'specialist'}'s run on the story failed, and what it "
+                          "changed was taken back.", answers=[TRY_AGAIN])
             if tried == self.mends():
                 raise run_keeps_ending_early(answer, tried)
             tried += 1
@@ -1377,7 +1399,7 @@ def green(story, args):
     failed. The tests are still only the tester's."""
     story.worked()
     if story.known["step"] == "conflict":
-        raise Stop(asked(story))
+        raise asked(story)
     if story.known["step"] in MAKING:
         return made(story)
     if story.known["step"] not in BUILDING:
@@ -1398,8 +1420,12 @@ def green(story, args):
     elif migrations:
         story.keep(step="migration")
         print(shown(story, migrations))
-        raise Stop("There is a migration, and nothing has run it yet. Show it to the developer. If they agree: "
-                   "mainline-cycle agree. If not, change it, then run mainline-cycle green again.")
+        raise Ask("There is a migration, and nothing has run it yet. Show it to the developer. If they agree: "
+                  "mainline-cycle agree. If not, change it, then run mainline-cycle green again.",
+                  f"The scenario needs a migration, and nothing has run it yet: {few(sorted(migrations))}. It is shown "
+                  "in my session.", "May I run it?", theirs=False,
+                  answers=[("Yes", "Run mainline-cycle agree."),
+                           ("No", "Change the migration as they say, then run mainline-cycle green again.")])
     suite_decides(story)
 
 
@@ -1438,19 +1464,22 @@ def conflict(story):
     if not broken:
         return
     story.keep(step="conflict", broken=broken)
-    raise Stop(asked(story))
+    raise asked(story)
 
 
 def asked(story):
     """The older tests the change broke, beside the scenario, and the
     question for the developer."""
     scenario = story.known.get("scenario_text") or story.known["scenario"]
-    return "\n".join(["The change breaks an older acceptance test:",
-                       *(f"  {name} [{path}]" for name, path, _ in story.known["broken"]), "",
-                       "It was built for this scenario:", "", *(f"  {line}" for line in scenario.splitlines()), "",
-                       ("Show the developer both, and ask which is wrong: the older test is out of date, or should go "
-                        "because what it checks was dropped on purpose, the scenario is wrong, or the build is. "
-                        "Change nothing until they say.")])
+    return Ask("\n".join(["The change breaks an older acceptance test:",
+                          *(f"  {name} [{path}]" for name, path, _ in story.known["broken"]), "",
+                          "It was built for this scenario:", "", *(f"  {line}" for line in scenario.splitlines()), "",
+                          ("Show the developer both, and ask which is wrong: the older test is out of date, or should "
+                           "go because what it checks was dropped on purpose, the scenario is wrong, or the build is. "
+                           "Change nothing until they say.")]),
+               f"What I built for \"{few([story.known['scenario']], 1)}\" breaks an older acceptance test: "
+               f"{few([name for name, *_ in story.known['broken']])}. Both are shown in my session.",
+               "Which is wrong?", answers=WHICH_IS_WRONG, theirs=False)
 
 
 def shown(story, migrations):
@@ -1640,9 +1669,11 @@ def wrong_gone(story):
         passed, said = story.lint()
         if not passed:
             show(said[-SHOWN:])
-            raise Stop("The linter refuses the file without that test, so the test was put back. Ask the developer.")
+            raise Ask("The linter refuses the file without that test, so the test was put back. Ask the developer.",
+                      "The linter refuses a file once the older test is taken out of it, so the test was put back.")
         if story.checkout.between(before, story.checkout.snapshot()) != paths:
-            raise Stop("The linter changed more than that, so the test was put back. Ask the developer.")
+            raise Ask("The linter changed more than that, so the test was put back. Ask the developer.",
+                      "With the older test taken out, the linter changed more than its file, so the test was put back.")
         tell_mainline(story, "removed-tests", "keep", [f"{path}: {own}" for path, own in waiting],
                       {path: story.checkout.blob(path) for path in paths})
     except Stop:
@@ -1664,13 +1695,16 @@ def without_test(text, path, own):
     lines = text.splitlines(keepends=True)
     found = block([line.rstrip("\r\n") for line in lines], own)
     if found is None:
-        raise Stop(f"\"{own}\" can't be found in {path}, so nothing was taken out. Ask the developer.")
+        raise Ask(f"\"{own}\" can't be found in {path}, so nothing was taken out. Ask the developer.",
+                  f"The older test \"{few([own], 1)}\" can't be found in {few([path], 1)}, so nothing was taken out.")
     start, end = found
     rest = [line.rstrip("\r\n") for line in [*lines[:start], *lines[end:]]]
     name = re.escape(own)
     if re.search(rf"[\"'`]{name}[\"'`]", lines[start]) and any(re.search(rf"[\"'`]{name}[\"'`]", line) for line in rest):
-        raise Stop(f"{path} says \"{own}\" more than once, so it isn't clear which test should go, and nothing was "
-                   "taken out. Ask the developer.")
+        raise Ask(f"{path} says \"{own}\" more than once, so it isn't clear which test should go, and nothing was "
+                  "taken out. Ask the developer.",
+                  f"{few([path], 1)} says \"{few([own], 1)}\" more than once, so it isn't clear which test should go, "
+                  "and nothing was taken out.")
     depth = len(lines[start]) - len(lines[start].lstrip())
     while start and ABOVE_A_TEST.match(lines[start - 1].lstrip()) and \
             len(lines[start - 1]) - len(lines[start - 1].lstrip()) == depth:
@@ -1754,8 +1788,10 @@ def update(story, args):
     before = doing["before"] if doing else story.checkout.snapshot()
     was = story.checkout.git("show", f"{before}:{path}") if doing else story.text_of(path)
     if block(was.splitlines(), own) is None:
-        raise Stop(f"\"{own}\" can't be found in {path}, so the tester can't be held to it. No run was started. "
-                   "Ask the developer.")
+        raise Ask(f"\"{own}\" can't be found in {path}, so the tester can't be held to it. No run was started. "
+                  "Ask the developer.",
+                  f"The older test \"{few([own], 1)}\" can't be found in {few([path], 1)}, so the tester can't be held "
+                  "to changing that test alone, and no run was started.")
     answer, changed = story.specialist(args.job, linter=story.known["lint"])
     if not changed:
         story.finished()
@@ -1889,7 +1925,7 @@ def made_already(story, doing, last):
     the step's own, holding what was staged as the step began. Any other
     commit stops the cycle."""
     git, index = story.checkout.git, story.checkout.kept / "index"
-    other = Stop("There is a commit here that the cycle didn't make. Ask the developer what to do.")
+    other = not_the_cycles_commit()
     if git("merge-base", doing["head"], "HEAD").strip() != doing["head"]:
         raise other
     owed = [run for run in story.tester_runs() if story.run_left(run)]
@@ -1992,14 +2028,18 @@ def rebase(story, args):
         stuck = git("log", "-1", "--format=%H %s", "REBASE_HEAD").strip()
         git("rebase", "--abort")
         story.finished()
-        raise Stop(f"Rebasing onto {trunk} conflicts at this commit, and fixing it would change what the commit "
-                   f"does:\n  {stuck[:12]}{stuck[40:]}\nThe checkout is as it was. Ask the developer what to do.")
+        raise Ask(f"Rebasing onto {trunk} conflicts at this commit, and fixing it would change what the commit "
+                  f"does:\n  {stuck[:12]}{stuck[40:]}\nThe checkout is as it was. Ask the developer what to do.",
+                  f"Rebasing the story onto {trunk} conflicts at the commit \"{few([stuck[41:]], 1)}\", and fixing "
+                  "it would change what that commit does. The checkout is as it was.")
     failing = rebased_fails(story)
     if failing:
         git("reset", "-q", "--hard", was)
         story.finished()
-        raise Stop(f"The {failing} fails on the story's commits rebased onto {trunk}, so they can't be pushed. The "
-                   "checkout is as it was. Ask the developer what to do.")
+        raise Ask(f"The {failing} fails on the story's commits rebased onto {trunk}, so they can't be pushed. The "
+                  "checkout is as it was. Ask the developer what to do.",
+                  f"The {failing} fails on the story's commits once they are rebased onto {trunk}, so they can't be "
+                  "pushed. The checkout is as it was.")
     story.committed(commits=rebased(git, doing["commits"], was, trunk), doing=None)
     print(f"Rebased onto {trunk}. {next_test(story)}")
 
@@ -2040,8 +2080,10 @@ def on_a_newer_trunk(story):
         return False
     failing = rebased_fails(story)
     if failing:
-        raise Stop(f"The story's commits were put onto a newer trunk with git itself, and the {failing} fails on them "
-                   "there, so they can't be pushed. Ask the developer what to do.")
+        raise Ask(f"The story's commits were put onto a newer trunk with git itself, and the {failing} fails on them "
+                  "there, so they can't be pushed. Ask the developer what to do.",
+                  f"The story's commits were put onto a newer trunk with git itself, and the {failing} fails on them "
+                  "there, so they can't be pushed.")
     story.committed(commits=commits)
     story.mended("commits_moved", "The story's commits were put onto a newer trunk with git itself, and hold the same "
                  "changes.", "The linter and the suite passed on them there, so the cycle carried on from them.")

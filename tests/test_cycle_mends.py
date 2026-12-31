@@ -485,3 +485,159 @@ class ATeamThatLetsTheCycleMendNothing(unittest.TestCase):
         self.shop.rebases_by_hand()
 
         self.assertNotEqual(self.shop.review(), 0)
+
+
+class AFaultItCantMend(unittest.TestCase):
+    """The cycle stops at a fault it has no way to mend, and leaves the main
+    agent one question to pass on, with the answers to pick from."""
+
+    def setUp(self):
+        self.shop = Shop()
+        self.addCleanup(self.shop.close)
+        self.shop.suite_is_loud("junit")
+        self.shop.follows_a_trunk()
+
+    def committed(self, migrations=()):
+        self.shop.start(reports=True, migrations=migrations)
+        self.shop.scenario_is_committed("cards")
+
+    def a_commit_by_hand(self):
+        self.committed()
+        self.shop.commits_by_hand("note it", {"engine/notes.txt": "by hand\n"})
+        return self.shop.review()
+
+    def a_file_of_the_storys_changed(self):
+        self.committed()
+        self.shop.write("engine/pay.txt", "takes cards, and cheques\n")
+        return self.shop.review()
+
+    def a_change_after_the_build(self):
+        self.shop.start(reports=True)
+        self.shop.scenario_is_red("cards")
+        self.shop.agent_adds("cards")
+        assert self.shop.built() == 0, self.shop.output
+        self.shop.write("engine/pay.txt", self.shop.holds("engine/pay.txt") + "and cheques\n")
+        return self.shop.commit()
+
+    def a_rebase_that_conflicts(self):
+        self.committed()
+        self.shop.trunk_moves("engine/pay.txt", "takes cash only\n")
+        return self.shop.rebase()
+
+    def a_trunk_the_commits_fail_on(self):
+        self.committed()
+        self.shop.trunk_moves("checks/refunds.sh", "grep -q refunds engine/pay.txt\n")
+        return self.shop.rebase()
+
+    def commits_moved_onto_a_trunk_they_fail_on(self):
+        self.committed()
+        self.shop.trunk_moves("checks/refunds.sh", "grep -q refunds engine/pay.txt\n")
+        self.shop.rebases_by_hand()
+        return self.shop.review()
+
+    def a_run_the_launcher_failed(self):
+        self.shop.start(reports=True)
+        self.shop.tester_will_break_its_job()
+        return self.shop.red()
+
+    def an_older_test_broken(self):
+        self.shop.start(reports=True)
+        self.shop.scenario_is_red("cards")
+        self.shop.write("engine/pay.txt", "takes cards\n")
+        return self.shop.built()
+
+    def a_migration(self):
+        self.shop.start(reports=True, migrations=["engine/migrations"])
+        self.shop.scenario_is_red("cards")
+        self.shop.write("engine/pay.txt", "takes cash and cards\n")
+        self.shop.write("engine/migrations/001_cards.txt", "add cards\n")
+        return self.shop.built()
+
+    FAULTS = ("a_commit_by_hand", "a_file_of_the_storys_changed", "a_change_after_the_build", "a_rebase_that_conflicts",
+              "a_trunk_the_commits_fail_on", "commits_moved_onto_a_trunk_they_fail_on", "a_run_the_launcher_failed",
+              "an_older_test_broken", "a_migration")
+
+    def each_fault(self):
+        for fault in self.FAULTS:
+            with self.subTest(fault):
+                self.shop = Shop()
+                self.addCleanup(self.shop.close)
+                self.shop.suite_is_loud("junit")
+                self.shop.follows_a_trunk()
+                self.assertNotEqual(getattr(self, fault)(), 0, self.shop.output)
+                yield fault
+
+    # A fault it can't mend.
+
+    def test_the_developer_is_asked_one_question_with_the_answers_to_pick_from(self):
+        self.assertNotEqual(self.a_commit_by_hand(), 0)
+
+        (asked,) = self.shop.asked()
+        self.assertTrue(asked["question"])
+        picks = [answer["answer"] for answer in asked["answers"]]
+        self.assertIn(len(picks), (2, 3, 4))
+        self.assertEqual(len(set(picks)), len(picks))
+        self.assertTrue(all(picks) and all(answer["then"] for answer in asked["answers"]), asked)
+
+    def test_every_such_fault_asks_one_question_that_mainline_can_show(self):
+        for _ in self.each_fault():
+            (asked,) = self.shop.asked()
+            self.assertTrue(asked["question"].endswith("?"), asked)
+            self.assertLessEqual(len(asked["question"]), 300, asked)
+            self.assertIn(len(asked["answers"]), (2, 3, 4))
+            self.assertTrue(all(answer["answer"] and len(answer["answer"]) <= 40 and answer["then"]
+                                for answer in asked["answers"]), asked)
+
+    def test_a_step_an_answer_leads_to_is_one_the_cycle_can_take(self):
+        for _ in self.each_fault():
+            self.assertLessEqual(self.shop.steps_the_answers_name(), self.shop.steps_it_can_take(), self.shop.output)
+
+    def test_the_story_can_always_be_given_up_or_left_with_the_developer(self):
+        for fault in self.each_fault():
+            if fault not in ("an_older_test_broken", "a_migration"):
+                self.assertIn("abandon", self.shop.steps_the_answers_name(), self.shop.output)
+
+    def test_a_change_after_the_build_can_be_taken_as_the_storys(self):
+        self.a_change_after_the_build()
+
+        self.assertIn("green", self.shop.steps_the_answers_name())
+
+    def test_an_older_test_broken_is_answered_with_which_is_wrong(self):
+        self.an_older_test_broken()
+
+        (asked,) = self.shop.asked()
+        self.assertEqual(len(asked["answers"]), 4)
+        self.assertEqual(self.shop.steps_the_answers_name(), {"wrong"})
+
+    def test_a_migration_is_a_yes_or_a_no(self):
+        self.a_migration()
+
+        (asked,) = self.shop.asked()
+        self.assertEqual(len(asked["answers"]), 2)
+        self.assertLessEqual(self.shop.steps_the_answers_name(), {"agree", "green"})
+
+    def test_the_same_question_is_asked_when_the_step_is_tried_again(self):
+        self.a_commit_by_hand()
+        first = self.shop.asked()
+        self.assertEqual(len(first), 1)
+
+        self.shop.review()
+
+        self.assertEqual(self.shop.asked(), first)
+
+    def test_a_step_refused_for_its_order_asks_the_developer_nothing(self):
+        self.shop.start(reports=True)
+
+        self.assertNotEqual(self.shop.commit(), 0)
+        self.assertEqual(self.shop.asked(), [])
+
+    def test_a_long_list_of_files_still_makes_a_question_mainline_can_show(self):
+        self.committed()
+        for number in range(40):
+            self.shop.write(f"engine/a-rather-long-name-for-a-part-of-the-till/part-{number}.txt", "by hand\n")
+        self.shop.git("add", "-A")
+
+        self.assertNotEqual(self.shop.review(), 0)
+
+        (asked,) = self.shop.asked()
+        self.assertLessEqual(len(asked["question"]), 300)
