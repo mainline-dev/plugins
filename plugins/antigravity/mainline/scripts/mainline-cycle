@@ -130,7 +130,10 @@ is left as it is: no step stages it, commits it or takes it away. When a
 specialist's run ends early, as when its provider cuts the reply short, what
 it changed is taken back and it runs again on the same job. Mainline is told
 of each fault mended, with what went wrong and what the cycle did about it,
-for the story's history.
+for the story's history. The team sets in Mainline how many times the cycle
+tries to mend one fault, and each job says how many: twice when it doesn't
+say, and never when the team set none. After that the cycle stops and gives
+one question for the developer, with the answers they pick from.
 
 Run it from inside the checkout. Each job comes from Mainline and is passed on
 unchanged to mainline-specialist, beside this script. What the cycle knows is
@@ -178,7 +181,10 @@ BUILDING = ("red", "migration", "passed", *TIDYING, *FIXING)  # the steps in whi
 # The version of the steps this plugin follows. A job from Mainline names the
 # version its story's play needs, and a newer one is refused at the start.
 CYCLE_VERSION = 1
-MENDS = 2  # how many times the cycle tries to mend one fault before it asks
+MENDS = 2  # how many times the cycle tries to mend one fault before it asks, when the team hasn't said
+MOST_MENDS = 10  # and the most it tries, whatever a job says
+MOST_ANSWERS = 4  # answers to one question, which is as many as Mainline shows
+MOST_ASKED = 300  # characters of one question, which is about what Mainline shows
 MOST_SAID = 300  # characters of what went wrong, or of what the cycle did, in what Mainline is told of a mend
 MOST_NAMED = 5  # files named in it
 # The steps that can be taken from each step the cycle can be on. A refusal
@@ -281,6 +287,21 @@ def setup_page(job):
     return f"{found.group(1)}/settings/agent-repos" if found else None
 
 
+def run_keeps_ending_early(answer, tried):
+    """The stop for a specialist's run that ended early again once the cycle
+    had run it again as often as the team lets it."""
+    who = answer.get("capability") or "specialist"
+    again = {0: "and the team has the cycle try none again", 1: "after the cycle ran it again once"}.get(
+        tried, f"after the cycle ran it again {tried} times")
+    return Ask(f"The run failed, so what it changed was taken back. It ended early, {again}. It said: "
+               f"{answer.get('outcome')}.",
+               f"The {who}'s run on the story keeps ending early, as when its provider cuts the reply short, {again}.",
+               answers=[TRY_AGAIN])
+
+
+TRY_AGAIN = ("Try it again", "Get that specialist's job from Mainline again, save it, and run the same step with it.")
+
+
 def ended_early(answer):
     """Whether a specialist's run ended before it was done, by its own
     account, as when its provider cut the reply short. A run the launcher
@@ -290,6 +311,38 @@ def ended_early(answer):
 
 class Stop(Exception):
     """Why the cycle can't go on."""
+
+
+class Ask(Stop):
+    """Why the cycle can't go on, with the one question it leaves the main
+    agent to pass on to the developer, and the answers they pick from: each
+    a few words, with what the main agent does once it is picked. The
+    question is what the matter is, cut to what Mainline shows, and then
+    what is asked. Unless the answers given are all there are, the last two
+    are theirs whatever the fault."""
+
+    THEIRS = (("I'll put it right myself", "Do nothing more on the story until they tell you it is put right. Then "
+                                           "run the same step again."),
+              ("Give the story up", "Run mainline-cycle abandon, which they are asked to confirm."))
+
+    def __init__(self, why, about, ask="What should I do?", answers=(), theirs=True):
+        super().__init__(why)
+        room = MOST_ASKED - len(ask) - 1
+        self.question = f"{about if len(about) <= room else about[:room - 3].rstrip() + '...'} {ask}"
+        self.answers = [*answers[:MOST_ANSWERS - 2], *self.THEIRS] if theirs else list(answers[:MOST_ANSWERS])
+
+    def said(self):
+        """The question and its answers, a line each, for the main agent to
+        pass on as they are."""
+        return "\n".join([f"Question: {self.question}",
+                          *(f"Answer: {answer}\n  then: {then}" for answer, then in self.answers)])
+
+
+def few(names, most=2):
+    """A few of these names, the long ones by their ends, and how many more
+    there are."""
+    shown = ", ".join(name if len(name) <= 60 else "..." + name[-57:] for name in names[:most])
+    return shown + (f" and {len(names) - most} more" if len(names) > most else "")
 
 
 class InUse(Stop):
@@ -718,7 +771,8 @@ class Story:
         and the main agent's own edit tools never wrote it. Each is left as
         it is from here on: no step stages it, commits it or takes it away."""
         wrote = self.written_by_the_agent()
-        appeared = [path for path in changed if path not in wrote and os.path.lexists(self.checkout.root / path)
+        appeared = [path for path in changed if self.mends() and path not in wrote
+                    and os.path.lexists(self.checkout.root / path)
                     and not self.checkout.holds(self.known["tree"], path) and not self.checkout.blob(path, staged=True)]
         if appeared:
             self.checkout.apart = sorted({*self.checkout.apart, *appeared})
@@ -771,7 +825,15 @@ class Story:
         if self.known and isinstance(job.get("record"), dict) and \
                 job["record"].get("url") == newest_pass(self.known).get("url", job["record"].get("url")):
             self.note(newest=job["record"])
+        if self.known and mends_of(job) is not None:
+            self.note(mends=mends_of(job))
         return job
+
+    def mends(self):
+        """How many times the cycle tries to mend one fault before it asks:
+        as many as the team set, by the newest job that said."""
+        said = (self.known or {}).get("mends")
+        return MENDS if said is None else said
 
     def run(self, command, name):
         """Runs one of the repository's own commands. Whether it passed, and
@@ -915,8 +977,10 @@ class Story:
         answer, tried = self.launch(words), 0
         while answer.get("outcome") != "finished":
             self.checkout.put_back(before)
-            if not ended_early(answer) or tried == MENDS:
+            if not ended_early(answer):
                 raise Stop("The run failed, so what it changed was taken back.")
+            if tried == self.mends():
+                raise run_keeps_ending_early(answer, tried)
             tried += 1
             self.mended("reply_cut_short", f"The {answer.get('capability') or 'specialist'}'s run ended early, as when "
                         f"its provider cuts the reply short. It said: {answer.get('outcome')}.",
@@ -1071,6 +1135,15 @@ def follows(job):
                    f"then start again.\nSteps here: version {CYCLE_VERSION}. The play needs: version {needs}.")
 
 
+def mends_of(job):
+    """How many times the team lets the cycle try to mend a fault, as a job
+    from Mainline gives it: a whole number, none included. None when the job
+    doesn't say, or says something that is no number of times."""
+    cycle = job.get("cycle")
+    said = cycle.get("mends") if isinstance(cycle, dict) else None
+    return min(said, MOST_MENDS) if type(said) is int and said >= 0 else None
+
+
 def play_of(job):
     """The kinds of step the story's play has, in order, as a job from
     Mainline gives them. A job from a Mainline that doesn't say has none."""
@@ -1116,7 +1189,7 @@ def start(story, args):
     if not passed:
         raise Stop("The suite fails before any work, so a new test's failure would mean nothing. Repair it first.")
     story.keep(story=name, suite=args.suite, reports=args.reports, reported=bool(story.reported), setup=setup_page(job), lint=args.lint,
-               migrations=args.migrations, commits=[], suggested=[], play=play_of(job),
+               migrations=args.migrations, commits=[], suggested=[], play=play_of(job), mends=mends_of(job),
                had_remote=bool(story.checkout.git("remote").strip()),
                testers=[job.get("tests", []), job.get("test_drivers", [])] if own else
                [job.get("may_edit", []), job.get("may_not_read", [])],
@@ -1962,7 +2035,7 @@ def on_a_newer_trunk(story):
     and the whole suite run on them there, as after the cycle's own rebase,
     and the cycle carries on from them. Whether that was the fault. Commits
     either fails on are left as they are, and stop the cycle."""
-    commits = put_onto_trunk(story)
+    commits = put_onto_trunk(story) if story.mends() else None
     if commits is None:
         return False
     failing = rebased_fails(story)
@@ -3022,6 +3095,8 @@ def main():
         take(Story(Checkout()), args)
     except Stop as why:
         print(f"mainline-cycle: {why}", file=sys.stderr)
+        if isinstance(why, Ask):
+            print(why.said(), file=sys.stderr)
         steps = () if isinstance(why, InUse) else can_take_now()
         if steps:
             print(said_steps(steps), file=sys.stderr)

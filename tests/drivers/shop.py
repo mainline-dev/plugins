@@ -177,6 +177,7 @@ class Shop:
         self.elsewhere = False
         self.play = ()
         self.cycle_needed = 1
+        self.mends = None
         self.job_pass = "pass-for-one-run.signed"
         self.mainline = "https://mainline.dev"
         self.code, self.output = None, ""
@@ -411,8 +412,9 @@ sys.exit(bad)
         path = self.room / f"{capability}-job.json"
         where = "https://elsewhere.example" if self.elsewhere else self.mainline
         record = {"url": f"{where}/api/runs", "token": self.job_pass}
-        cycle = {"cycle": {"version": self.cycle_needed, "steps": [{"kind": kind} for kind in self.play]}} \
-            if self.play or self.cycle_needed != 1 else {}
+        cycle = {"cycle": {"version": self.cycle_needed, "steps": [{"kind": kind} for kind in self.play],
+                           **({} if self.mends is None else {"mends": self.mends})}} \
+            if self.play or self.cycle_needed != 1 or self.mends is not None else {}
         # Mainline makes a job for one run, so no two are the same.
         self.jobs += 1
         path.write_text(json.dumps({"capability": capability, "image": "mainline/specialist:0.3.1", "made": self.jobs,
@@ -435,6 +437,11 @@ sys.exit(bad)
         headers = self.room / "curl.headers"
         sent = re.findall(r"^Authorization: Bearer (\S+)$", headers.read_text(), re.MULTILINE) if headers.exists() else []
         return sent[-1] if sent else None
+
+    def team_lets_the_cycle_try(self, times):
+        """The team sets in Mainline how many times the cycle may try to mend
+        a fault, so each job from now on says so."""
+        self.mends = times
 
     def play_has(self, *kinds):
         """The story's play has these steps, in this order, and each job
@@ -968,6 +975,25 @@ sys.exit(bad)
 
     def said(self, words):
         return words in self.output
+
+    def asked(self):
+        """Each question the cycle last gave the main agent for the
+        developer, with the answers they pick from and what follows each."""
+        questions = []
+        for line in self.output.splitlines():
+            if line.startswith("Question: "):
+                questions.append({"question": line.removeprefix("Question: ").strip(), "answers": []})
+            elif line.startswith("Answer: ") and questions:
+                questions[-1]["answers"].append({"answer": line.removeprefix("Answer: ").strip(), "then": ""})
+            elif line.startswith("  then: ") and questions and questions[-1]["answers"]:
+                questions[-1]["answers"][-1]["then"] = line.removeprefix("  then: ").strip()
+        return questions
+
+    def steps_the_answers_name(self):
+        """Each step of the cycle's that an answer to its last question
+        leads to."""
+        return {step for asked in self.asked() for answer in asked["answers"]
+                for step in re.findall(r"mainline-cycle (\w+)", answer["then"])}
 
     def step_it_is_on(self):
         """The step the cycle last said the story is on."""

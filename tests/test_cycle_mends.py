@@ -371,3 +371,117 @@ class TheHistorySaysWhatWasMended(unittest.TestCase):
         self.shop.where()
 
         self.assertEqual(len(self.shop.mends_mainline_was_told()), 1)
+
+
+class TheLimitIsReached(unittest.TestCase):
+    """The team sets in Mainline how many times the cycle may try to mend a
+    fault, and each job says how many."""
+
+    def setUp(self):
+        self.shop = Shop()
+        self.addCleanup(self.shop.close)
+        self.shop.suite_is_loud("junit")
+
+    def reply_is_cut_short(self, times):
+        for _ in range(times):
+            self.shop.reply_is_cut_short("tester")
+        self.shop.tester_will_test_for("cards")
+
+    # The limit is reached.
+
+    def test_the_cycle_stops_trying_and_the_developer_is_asked_what_to_do(self):
+        self.shop.team_lets_the_cycle_try(1)
+        self.shop.start(reports=True)
+        self.reply_is_cut_short(times=2)
+
+        self.assertNotEqual(self.shop.red(), 0)
+
+        self.assertEqual(len(self.shop.runs("tester")), 2)
+        self.assertEqual(self.shop.changed(), [])
+        (asked,) = self.shop.asked()
+        self.assertTrue(asked["question"])
+        self.assertIn(len(asked["answers"]), (2, 3, 4))
+
+    def test_it_tries_as_many_times_as_the_team_set(self):
+        self.shop.team_lets_the_cycle_try(3)
+        self.shop.start(reports=True)
+        self.reply_is_cut_short(times=3)
+
+        self.assertEqual(self.shop.red(), 0, self.shop.output)
+        self.assertEqual(len(self.shop.runs("tester")), 4)
+
+    def test_a_team_that_set_nothing_has_it_try_twice(self):
+        self.shop.start(reports=True)
+        self.reply_is_cut_short(times=3)
+
+        self.assertNotEqual(self.shop.red(), 0)
+        self.assertEqual(len(self.shop.runs("tester")), 3)
+
+    def test_the_tries_begin_again_with_each_run(self):
+        self.shop.team_lets_the_cycle_try(1)
+        self.shop.start(reports=True)
+        self.reply_is_cut_short(times=1)
+        assert self.shop.red() == 0, self.shop.output
+        self.shop.agent_adds("cards")
+        assert self.shop.built() == 0 and self.shop.commit() == 0, self.shop.output
+        self.shop.reply_is_cut_short("tester")
+        self.shop.tester_will_test_for("coins")
+
+        self.assertEqual(self.shop.red("Pay by coins"), 0, self.shop.output)
+
+    def test_the_limit_is_the_one_the_newest_job_gives(self):
+        self.shop.team_lets_the_cycle_try(1)
+        self.shop.start(reports=True)
+        self.shop.team_lets_the_cycle_try(2)
+        self.reply_is_cut_short(times=2)
+
+        self.assertEqual(self.shop.red(), 0, self.shop.output)
+
+    def test_a_limit_that_is_no_number_of_times_is_not_taken(self):
+        for said in (-1, "many", True, 2.5):
+            with self.subTest(said):
+                shop = Shop()
+                self.addCleanup(shop.close)
+                shop.suite_is_loud("junit")
+                shop.team_lets_the_cycle_try(said)
+                shop.start(reports=True)
+                for _ in range(3):
+                    shop.reply_is_cut_short("tester")
+
+                self.assertNotEqual(shop.red(), 0)
+                self.assertEqual(len(shop.runs("tester")), 3)
+
+
+class ATeamThatLetsTheCycleMendNothing(unittest.TestCase):
+    """The team set the number of tries to none, so every fault is theirs to
+    decide."""
+
+    def setUp(self):
+        self.shop = Shop()
+        self.addCleanup(self.shop.close)
+        self.shop.suite_is_loud("junit")
+        self.shop.follows_a_trunk()
+        self.shop.team_lets_the_cycle_try(0)
+        self.shop.start(reports=True)
+
+    def test_a_dropped_reply_is_not_tried_again(self):
+        self.shop.reply_is_cut_short("tester")
+
+        self.assertNotEqual(self.shop.red(), 0)
+        self.assertEqual(len(self.shop.runs("tester")), 1)
+        self.assertEqual(len(self.shop.asked()), 1)
+
+    def test_a_file_that_appears_stops_the_cycle(self):
+        self.shop.scenario_is_red("cards")
+        self.shop.agent_adds("cards")
+        assert self.shop.built() == 0, self.shop.output
+        self.shop.write("notes/seen.txt", "left by something else\n")
+
+        self.assertNotEqual(self.shop.commit(), 0)
+
+    def test_commits_put_onto_a_newer_trunk_stop_the_cycle(self):
+        self.shop.scenario_is_committed("cards")
+        self.shop.trunk_moves("engine/refunds.txt", "refunds cash\n")
+        self.shop.rebases_by_hand()
+
+        self.assertNotEqual(self.shop.review(), 0)
