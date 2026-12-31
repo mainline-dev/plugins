@@ -42,14 +42,16 @@ note = open(given[0]).read() if given and lint is None and failure is None else 
 with open(room / "runs.jsonl", "a") as runs:
     runs.write(json.dumps({"capability": job["capability"], "job": job, "note": note, "lint": lint, "failure": failure,
                            "linter": linter}) + "\\n")
-broke, outcome = False, "finished"
+broke, outcome, status = False, "finished", 1
 waiting = sorted((room / "turns").glob(job["capability"] + "-*"))
 if waiting:
     turn = waiting[0].read_text()
     waiting[0].unlink()
-    if turn.startswith("is cut short\\n"):
-        outcome = "stopped: the model was cut short (max_output_tokens)"
-        turn = turn.partition("\\n")[2]
+    if turn.startswith("is cut short"):
+        first, _, turn = turn.partition("\\n")
+        how = json.loads(first.removeprefix("is cut short") or "{}")
+        outcome = how.get("saying", "stopped: the model was cut short (max_output_tokens)")
+        status = how.get("exit", 1)
     if turn == "breaks its job":
         broke = True
         turn = "echo 'takes nothing' > engine/pay.txt"
@@ -62,7 +64,7 @@ print(json.dumps({"capability": job["capability"], "outcome": outcome, "model": 
                   "said": "Said by the " + job["capability"], **more}))
 if broke:
     sys.exit("The run changed something its job does not allow.")
-sys.exit(outcome != "finished")
+sys.exit(status if outcome != "finished" else 0)
 """
 
 SUITE = """#!/bin/sh
@@ -355,6 +357,12 @@ sys.exit(bad)
         """That specialist's provider cuts its next reply short, once it has
         done this much, so its run ends early with nothing handed in."""
         self._will(capability, f"is cut short\n{after}")
+
+    def run_stops(self, capability, saying, exit_status=1):
+        """That specialist's next run ends without finishing, and its own
+        answer says this of why. The launcher says the run failed, unless
+        another exit status is given."""
+        self._will(capability, "is cut short " + json.dumps({"saying": saying, "exit": exit_status}) + "\ntrue")
 
     def tester_will_break_its_job(self):
         self._will("tester", "breaks its job")

@@ -126,9 +126,10 @@ each still makes the same change and says the same, the linter and the whole
 suite run on them there and the cycle carries on from them. When a file
 appears in the checkout between two steps that git doesn't track, no step made
 and the main agent's own edit tools never wrote, the step runs and the file
-is left as it is: no step stages it, commits it or takes it away. When a
-specialist's run ends early, as when its provider cuts the reply short, what
-it changed is taken back and it runs again on the same job. Mainline is told
+is left as it is: no step stages it, commits it or takes it away. When the
+launcher says a specialist's run failed, and the run says its provider cut
+the reply short or dropped it, what it changed is taken back and it runs
+again on the same job. Mainline is told
 of each fault mended, with what went wrong and what the cycle did about it,
 for the story's history. The team sets in Mainline how many times the cycle
 tries to mend one fault, and each job says how many: twice when it doesn't
@@ -295,7 +296,7 @@ def run_keeps_ending_early(answer, tried):
     again = {0: "and the team has the cycle try none again", 1: "after the cycle ran it again once"}.get(
         tried, f"after the cycle ran it again {tried} times")
     return Ask(f"The run failed, so what it changed was taken back. It ended early, {again}. It said: "
-               f"{answer.get('outcome')}.",
+               f"{one_line(answer.get('outcome'))}.",
                f"The {who_ran(answer)}'s run on the story keeps ending early, as when its provider cuts the reply short, {again}.",
                answers=[TRY_AGAIN])
 
@@ -320,14 +321,28 @@ TRY_AGAIN = ("Try it again", "Get that specialist's job from Mainline again, sav
 def who_ran(answer):
     """The specialist a run's answer is from, by its job, or a word for any
     of them when the answer doesn't say."""
-    return answer.get("capability") or "specialist"
+    return one_line(answer.get("capability") or "") or "specialist"
 
 
-def ended_early(answer):
-    """Whether a specialist's run ended before it was done, by its own
-    account, as when its provider cut the reply short. A run the launcher
-    refused or failed gives no such account."""
-    return str(answer.get("outcome", "")).startswith("stopped")
+def one_line(text):
+    """Words from outside the cycle, such as what a run said of itself, as
+    one line of what can be seen, so none of it passes for a line of the
+    cycle's own."""
+    return " ".join("".join(each if each.isprintable() else " " for each in str(text)).split())
+
+
+# What a specialist says of a run its provider ended: the reply was cut short, or the provider answered that it
+# was too busy or had failed.
+ENDED_EARLY = re.compile(r"stopped: (?:the model was cut short \(|.{1,40}? said (?:408|429|5\d\d): )")
+
+
+def ended_early(answer, failed):
+    """Whether a specialist's run ended before it was done because its
+    provider cut the reply short or dropped it. Only the launcher's word
+    says a run failed, and why is in the run's own account: one that stopped
+    for any other reason, or only says it stopped, is not a fault the cycle
+    mends."""
+    return failed and bool(ENDED_EARLY.match(str(answer.get("outcome", ""))))
 
 
 class Stop(Exception):
@@ -348,7 +363,7 @@ class Ask(Stop):
 
     def __init__(self, why, about, ask="What should I do?", answers=(), theirs=True):
         super().__init__(why)
-        room = MOST_ASKED - len(ask) - 1
+        about, room = one_line(about), MOST_ASKED - len(ask) - 1
         self.question = f"{about if len(about) <= room else about[:room - 3].rstrip() + '...'} {ask}"
         self.answers = [*answers[:MOST_ANSWERS - 2], *self.THEIRS] if theirs else list(answers[:MOST_ANSWERS])
 
@@ -961,8 +976,9 @@ class Story:
 
     def launch(self, words):
         """Runs the launcher, and shows what it says as it says it. The
-        specialist's answer, which is the last line: a run the launcher
-        itself failed has not finished, whatever its answer says."""
+        specialist's answer, which is the last line, and whether the
+        launcher says the run failed: one it failed has not finished,
+        whatever its answer says."""
         last = ""
         with subprocess.Popen(words, cwd=self.checkout.root, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                               text=True) as running:
@@ -973,31 +989,30 @@ class Story:
             answer = json.loads(last)
         except ValueError:
             answer = {}
-        answer = answer if isinstance(answer, dict) else {}
-        return {**answer, "outcome": "failed"} if running.returncode and answer.get("outcome") == "finished" else answer
+        answer, failed = answer if isinstance(answer, dict) else {}, bool(running.returncode)
+        return ({**answer, "outcome": "failed"} if failed and answer.get("outcome") == "finished" else answer), failed
 
     def run_to_its_end(self, words, before):
         """Launches a specialist's run with these words, and gives the answer
-        of one that finished. A run that ended early, as when its provider
-        cut the reply short, is a fault the cycle mends: what it changed is
-        taken back, to the checkout as it was before, and it runs again on
-        the same job, as often as the team lets the cycle try. After that,
-        or when a run fails any other way, what it changed is taken back and
-        the cycle stops."""
-        answer, tried = self.launch(words), 0
+        of one that finished. A run that ended early, because its provider
+        cut the reply short or dropped it, is a fault the cycle mends: what
+        it changed is taken back, to the checkout as it was before, and it
+        runs again on the same job, as often as the team lets the cycle try.
+        After that, or when a run fails any other way, what it changed is
+        taken back and the cycle stops."""
+        (answer, failed), tried = self.launch(words), 0
         while answer.get("outcome") != "finished":
             self.checkout.put_back(before)
-            if not ended_early(answer):
+            if not ended_early(answer, failed):
                 raise Ask("The run failed, so what it changed was taken back.",
                           f"The {who_ran(answer)}'s run on the story failed, and what it changed was taken back.",
                           answers=[TRY_AGAIN])
             if tried == self.mends():
                 raise run_keeps_ending_early(answer, tried)
             tried += 1
-            self.mended("reply_cut_short", f"The {who_ran(answer)}'s run ended early, as when its provider cuts the "
-                        f"reply short. It said: {answer.get('outcome')}.",
-                        "The cycle took back what the run changed and ran it again.")
-            answer = self.launch(words)
+            self.mended("reply_cut_short", f"The {who_ran(answer)}'s run ended early, because its provider cut the "
+                        "reply short or dropped it.", "The cycle took back what the run changed and ran it again.")
+            answer, failed = self.launch(words)
         return answer
 
     def specialist(self, job_file, note=None, lint=None, linter=None, failure=None, about=None):
