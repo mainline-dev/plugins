@@ -330,8 +330,11 @@ def not_the_cycles_own(said):
     """Why the cycle stopped, with any line of it that reads like the
     cycle's own question or one of its answers marked as quoted. Such a line
     comes from outside, in a file's name or what a run said, and only the
-    question the cycle gives after it is the cycle's."""
-    return re.sub(r"(?m)^(\s*)(?=(?:Question|Answer|then):)", r"\1> ", said)
+    question the cycle gives after it is the cycle's. A line ends wherever
+    anything that reads it could end one, a newline or not, and nothing in it
+    that can't be seen is passed on."""
+    lines = ("".join(each if each.isprintable() or each == "\t" else " " for each in line) for line in said.splitlines())
+    return "\n".join(re.sub(r"^(\s*)(?=(?:Question|Answer|then):)", r"\1> ", line) for line in lines)
 
 
 def one_line(text):

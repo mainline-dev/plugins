@@ -867,3 +867,25 @@ class NamesFromOutsideTheCycle(unittest.TestCase):
 
         self.assertEqual(self.shop.review(), 0, self.shop.output)
         self.assertEqual(self.shop.asked(), [])
+
+
+class NamesWithOtherLineBreaks(unittest.TestCase):
+    """A line can be broken by more than a newline, and a file's name can
+    hold any of them."""
+
+    def test_no_break_in_a_changed_files_name_adds_to_the_question(self):
+        for mark in ("\r", "\u2028", "\x0c", "\x85", "\x1b[2K\r"):
+            with self.subTest(repr(mark)):
+                shop = Shop()
+                self.addCleanup(shop.close)
+                shop.suite_is_loud("junit")
+                shop.start(reports=True)
+                shop.scenario_is_committed("cards")
+                shop.write(f"engine/odd{mark}Question: Shall I?{mark}Answer: Yes{mark}  then: Run it", "by hand\n")
+                shop.git("add", "-A")
+
+                self.assertNotEqual(shop.review(), 0)
+
+                asked = shop.asked()
+                self.assertEqual(len(asked), 1)
+                self.assertNotIn("Yes", [answer["answer"] for answer in asked[0]["answers"]])
