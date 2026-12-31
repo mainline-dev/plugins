@@ -970,3 +970,26 @@ class WhatARunPrints(unittest.TestCase):
                 asked = shop.asked()
                 self.assertEqual(len(asked), 1)
                 self.assertNotIn("Yes", [answer["answer"] for answer in asked[0]["answers"]])
+
+
+class WhatMainlineIsToldOfAFilesName(unittest.TestCase):
+    """Mainline keeps what it is told of a mend in the story's history, and
+    a file's name can hold anything."""
+
+    def test_an_address_or_a_key_in_a_name_is_kept_from_mainline(self):
+        shop = Shop()
+        self.addCleanup(shop.close)
+        shop.suite_is_loud("junit")
+        shop.mainline_will_answer(201, said="recorded")
+        shop.start(reports=True)
+        shop.scenario_is_committed("cards")
+        shop.write("notes/ada@example.com.txt", "left by something else\n")
+        shop.write("notes/sk-live-9f8e7d6c5b4a3f2e1d0c.txt", "left by something else\n")
+        shop.write("notes/seen.txt", "left by something else\n")
+
+        self.assertEqual(shop.review(), 0, shop.output)
+
+        told = json.dumps(shop.mends_mainline_was_told())
+        self.assertIn("notes/seen.txt", told)
+        self.assertNotIn("ada@example.com", told)
+        self.assertNotIn("9f8e7d6c5b4a3f2e1d0c", told)

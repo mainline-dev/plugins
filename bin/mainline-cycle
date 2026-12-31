@@ -133,7 +133,8 @@ launcher says a specialist's run failed, and the run says its provider cut
 the reply short or dropped it, what it changed is taken back and it runs
 again on the same job. Mainline is told
 of each fault mended, with what went wrong and what the cycle did about it,
-for the story's history. The team sets in Mainline how many times the cycle
+for the story's history, less anything in a file's name that reads like an
+email address or a key. The team sets in Mainline how many times the cycle
 tries to mend one fault. The cycle asks Mainline how many, with the pass from
 each job: without Mainline's word it is what the job says and never more than
 twice, and it is never when the team set none. After that, and at any fault it has
@@ -1686,12 +1687,25 @@ def tell_mainline_what_was_mended(story):
     waiting = [mend for mend in mends if not mend.get("told")]
     for mend in waiting:
         answer = post_to_mainline(newest_pass(story.known), "mended",
-                                  {name: mend[name] for name in ("fault", "what", "did", "step", "at")}, wait=5)
+                                  {**{name: mend[name] for name in ("fault", "step", "at")},
+                                   **{name: for_mainlines_history(mend[name]) for name in ("what", "did")}}, wait=5)
         if answer and (answer[0] is None or answer[0].startswith("5")):
             break
         mend["told"] = True
     if any(mend.get("told") for mend in waiting):
         story.note(mended=mends)
+
+
+# What reads like an email address, and what reads like a key: a long run of letters and digits together.
+ADDRESS = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+KEY = re.compile(r"(?=[\w-]*\d)(?=[\w-]*[^\W\d_])[\w-]{20,}")
+
+
+def for_mainlines_history(said):
+    """What the cycle says of a mend, as Mainline is told it. Mainline keeps
+    it in the story's history, and it names files, whose names can hold
+    anything. So what reads like an email address or a key is left out."""
+    return KEY.sub("...", ADDRESS.sub("...", said))
 
 
 def newest_pass(known):
