@@ -966,6 +966,38 @@ sys.exit(bad)
         so the cycle isn't the one that rebased them."""
         self.git("pull", "-q", "--rebase")
 
+    def _commit_made_here_under_the_shops(self, path, text):
+        """Makes a commit with git itself that writes that file, on what the
+        shop's commits stand on, and goes back to the shop's branch. The
+        commit: no remote has it."""
+        quiet = ("-c", "core.hooksPath=/dev/null")
+        self.git(*quiet, "checkout", "-q", "--detach", self.git("merge-base", "HEAD", "@{upstream}").strip())
+        self.write(path, text)
+        self.git("add", "--", path)
+        self.git(*quiet, "commit", "-q", "-m", f"slip in {path}")
+        made = self.git("rev-parse", "HEAD").strip()
+        self.git(*quiet, "checkout", "-q", "master")
+        return made
+
+    def rebases_onto_a_branch_made_here(self, path, text):
+        """Somebody makes a branch here holding a commit of their own, has
+        the shop's branch follow it as its trunk, and puts the shop's commits
+        onto it with git itself."""
+        self.git("branch", "-q", "invented", self._commit_made_here_under_the_shops(path, text))
+        self.git("branch", "-q", "--set-upstream-to=invented")
+        self.git("rebase", "-q", "invented")
+
+    def rebases_onto_a_trunk_moved_here(self, path, text):
+        """Somebody moves what git keeps here of the remote's trunk to a
+        commit of their own, which the remote hasn't got, and puts the shop's
+        commits onto it with git itself."""
+        self.git("update-ref", "refs/remotes/origin/master", self._commit_made_here_under_the_shops(path, text))
+        self.git("rebase", "-q", "origin/master")
+
+    def remote_is_out_of_reach(self):
+        """The remote the shop's branch follows stops answering."""
+        (self.room / "trunk.git").rename(self.room / "trunk-out-of-reach.git")
+
     def commits_by_hand(self, message, files, trailer=None):
         """Writes the files, stages only them and commits, with the repo's
         hooks. Whether git took the commit."""

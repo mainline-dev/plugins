@@ -121,9 +121,10 @@ session that starts the same story there is told where the cycle is and
 carries on from the last finished step.
 
 The cycle mends the faults it knows, and nobody is asked. When the story's
-commits were put onto a newer trunk with git itself between scenarios, and
-each still makes the same change and says the same, the linter and the whole
-suite run on them there and the cycle carries on from them. When a file
+commits were put onto a newer trunk with git itself between scenarios, each
+still makes the same change and says the same, and the remote says trunk has
+everything under them, the linter and the whole suite run on them there and
+the cycle carries on from them. When a file
 appears in the checkout between two steps that git doesn't track, no step made,
 the main agent's own edit tools never wrote and is not among the tester's
 tests, the step runs and the file is left as it is: no step stages it, commits
@@ -588,6 +589,33 @@ class Checkout:
         found = subprocess.run(["git", "-C", str(self.root), "rev-parse", "--abbrev-ref", "--symbolic-full-name",
                                 "@{upstream}"], check=False, capture_output=True, text=True)
         return found.stdout.strip() or None if found.returncode == 0 else None
+
+    def trunk_on_its_remote(self):
+        """The commit that the trunk the branch follows is at on its remote,
+        as the remote itself says now, or None when the branch follows no
+        branch of a remote's or the remote doesn't say. What git keeps here
+        of a remote's branch is a ref anything in the checkout can move, so
+        it is no word on what trunk has."""
+        try:
+            branch = self.git("symbolic-ref", "-q", "HEAD").strip()
+            remote, _, ref = self.git("for-each-ref", "--format=%(upstream:remotename) %(upstream:remoteref)",
+                                      branch).strip().partition(" ")
+        except Stop:
+            return None
+        if not ref or remote in ("", "."):
+            return None
+        asked = {"check": False, "capture_output": True, "text": True, "stdin": subprocess.DEVNULL,
+                 "env": {**os.environ, "GIT_TERMINAL_PROMPT": "0"}}
+        try:
+            said = subprocess.run(["git", "-C", str(self.root), "ls-remote", remote, ref], timeout=60, **asked)
+            tips = [line.split()[0] for line in said.stdout.splitlines() if line.split()[1:] == [ref]]
+            if said.returncode or len(tips) != 1:
+                return None
+            if not self.has("cat-file", "-e", f"{tips[0]}^{{commit}}"):
+                subprocess.run(["git", "-C", str(self.root), "fetch", "-q", remote, ref], timeout=300, **asked)
+        except (subprocess.TimeoutExpired, OSError):
+            return None
+        return tips[0]
 
     def hooks_path(self):
         found = subprocess.run(["git", "-C", str(self.root), "config", "--local", "--get", "core.hooksPath"],
@@ -2135,7 +2163,8 @@ def put_onto_trunk(story):
     else changed: each commit the cycle left that isn't under the branch any
     more, a tester's run's among them, has one in its place that makes the
     same change and says the same, in the same order, and under them is
-    nothing but what trunk has. None when that is not what happened."""
+    nothing but what trunk has, as its remote itself says when asked. None
+    when that is not what happened."""
     known, checkout = story.known, story.checkout
     trunk, commits = checkout.trunk(), known["commits"]
     if not trunk or story.cut_off() or known["step"] != "ready":
@@ -2147,6 +2176,9 @@ def put_onto_trunk(story):
             or not checkout.has("merge-base", "--is-ancestor", onto, trunk):
         return None
     if checkout.git("status", "--porcelain", "--untracked-files=no").strip():
+        return None
+    tip = checkout.trunk_on_its_remote()
+    if not tip or not checkout.has("merge-base", "--is-ancestor", onto, tip):
         return None
     return [dict(zip(moved, now)).get(commit, commit) for commit in commits]
 

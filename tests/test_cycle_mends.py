@@ -899,3 +899,37 @@ class NamesWithOtherLineBreaks(unittest.TestCase):
                 asked = shop.asked()
                 self.assertEqual(len(asked), 1)
                 self.assertNotIn("Yes", [answer["answer"] for answer in asked[0]["answers"]])
+
+
+class CommitsPutOntoATrunkOnlyThisCheckoutHas(unittest.TestCase):
+    """A branch can be told to follow anything, and what git keeps here of
+    the remote's trunk can be moved by hand. Only the remote says what trunk
+    has."""
+
+    def setUp(self):
+        self.shop = Shop()
+        self.addCleanup(self.shop.close)
+        self.shop.suite_is_loud("junit")
+        self.shop.follows_a_trunk()
+        self.shop.start(reports=True)
+        self.shop.scenario_is_committed("cards")
+
+    def test_commits_put_onto_a_branch_made_here_are_not_taken(self):
+        self.shop.rebases_onto_a_branch_made_here("engine/extra.txt", "slipped in\n")
+
+        self.assertNotEqual(self.shop.review(), 0)
+        self.assertEqual(len(self.shop.asked()), 1)
+
+    def test_commits_put_onto_a_trunk_moved_here_are_not_taken(self):
+        self.shop.rebases_onto_a_trunk_moved_here("engine/extra.txt", "slipped in\n")
+
+        self.assertNotEqual(self.shop.review(), 0)
+        self.assertEqual(len(self.shop.asked()), 1)
+
+    def test_nothing_is_taken_while_the_remote_cannot_be_asked(self):
+        self.shop.trunk_moves("engine/refunds.txt", "refunds cash\n")
+        self.shop.rebases_by_hand()
+        self.shop.remote_is_out_of_reach()
+
+        self.assertNotEqual(self.shop.review(), 0)
+        self.assertEqual(len(self.shop.asked()), 1)
