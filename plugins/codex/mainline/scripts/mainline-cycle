@@ -658,8 +658,7 @@ class Story:
             raise Stop(f"The job is for {story}, and {self.known['story']} is being worked.")
         if self.known and isinstance(job.get("record"), dict) and \
                 job["record"].get("url") == newest_pass(self.known).get("url", job["record"].get("url")):
-            self.known = {**self.known, "newest": job["record"]}
-            put(self.file, json.dumps(self.known, indent=1))
+            self.note(newest=job["record"])
         return job
 
     def run(self, command, name):
