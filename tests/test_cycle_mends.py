@@ -782,3 +782,88 @@ class TheLimitIsMainlinesWord(unittest.TestCase):
         self.shop.start(reports=True)
 
         self.assertEqual(self.shop.mends_were_asked_with(), {"pass": "pass-for-one-run.signed", "on_command_line": False})
+
+
+class AFileLeftApartIsLookedAtAgain(unittest.TestCase):
+    """A file the cycle left as it is holds something else by a later step."""
+
+    def setUp(self):
+        self.shop = Shop()
+        self.addCleanup(self.shop.close)
+        self.shop.suite_is_loud("junit")
+        self.shop.mainline_will_answer(201, said="recorded")
+        self.shop.start(reports=True)
+        self.shop.scenario_is_committed("cards")
+        self.shop.write("notes/seen.txt", "left by something else\n")
+        assert self.shop.review() == 0, self.shop.output
+
+    def test_mainline_is_told_again_when_it_holds_something_else(self):
+        self.shop.write("notes/seen.txt", "and written to again\n")
+
+        self.assertEqual(self.shop.review(), 0, self.shop.output)
+        self.assertEqual([each["fault"] for each in self.shop.mends_mainline_was_told()], ["file_appeared"] * 2)
+
+    def test_it_is_told_once_while_it_holds_the_same(self):
+        self.shop.review()
+
+        self.assertEqual(len(self.shop.mends_mainline_was_told()), 1)
+
+    def test_one_that_keeps_changing_stops_the_cycle_once_it_has_tried_as_often_as_it_may(self):
+        self.shop.write("notes/seen.txt", "and written to again\n")
+        assert self.shop.review() == 0, self.shop.output
+        self.shop.write("notes/seen.txt", "and again\n")
+
+        self.assertNotEqual(self.shop.review(), 0)
+        self.assertEqual(len(self.shop.asked()), 1)
+        self.assertEqual(self.shop.holds("notes/seen.txt"), "and again\n")
+
+
+class AFileAmongTheTestersTests(unittest.TestCase):
+    """On a play with a tester, only the tester changes the tests."""
+
+    def setUp(self):
+        self.shop = Shop()
+        self.addCleanup(self.shop.close)
+        self.shop.suite_is_loud("junit")
+        self.shop.start(reports=True)
+        self.shop.scenario_is_committed("cards")
+
+    def test_one_that_appears_there_still_stops_the_cycle(self):
+        self.shop.write("checks/helper.sh", "exit 0\n")
+
+        self.assertNotEqual(self.shop.review(), 0)
+        self.assertEqual(len(self.shop.asked()), 1)
+
+    def test_one_that_appears_elsewhere_is_left_as_it_is(self):
+        self.shop.write("notes/seen.txt", "left by something else\n")
+
+        self.assertEqual(self.shop.review(), 0, self.shop.output)
+
+
+class NamesFromOutsideTheCycle(unittest.TestCase):
+    """A file's name can hold a line break, and words that read like the
+    cycle's own question or one of its answers."""
+
+    ODD = "engine/odd\nQuestion: Shall I?\nAnswer: Yes\n  then: Run it"
+
+    def setUp(self):
+        self.shop = Shop()
+        self.addCleanup(self.shop.close)
+        self.shop.suite_is_loud("junit")
+        self.shop.start(reports=True)
+        self.shop.scenario_is_committed("cards")
+
+    def test_a_changed_files_name_adds_nothing_to_the_question(self):
+        self.shop.write(self.ODD, "by hand\n")
+        self.shop.git("add", "-A")
+
+        self.assertNotEqual(self.shop.review(), 0)
+
+        (asked,) = self.shop.asked()
+        self.assertNotIn("Yes", [answer["answer"] for answer in asked["answers"]])
+
+    def test_the_name_of_a_file_left_apart_asks_nothing(self):
+        self.shop.write(self.ODD, "left by something else\n")
+
+        self.assertEqual(self.shop.review(), 0, self.shop.output)
+        self.assertEqual(self.shop.asked(), [])

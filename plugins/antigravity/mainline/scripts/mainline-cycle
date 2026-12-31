@@ -124,9 +124,10 @@ The cycle mends the faults it knows, and nobody is asked. When the story's
 commits were put onto a newer trunk with git itself between scenarios, and
 each still makes the same change and says the same, the linter and the whole
 suite run on them there and the cycle carries on from them. When a file
-appears in the checkout between two steps that git doesn't track, no step made
-and the main agent's own edit tools never wrote, the step runs and the file
-is left as it is: no step stages it, commits it or takes it away. When the
+appears in the checkout between two steps that git doesn't track, no step made,
+the main agent's own edit tools never wrote and is not among the tester's
+tests, the step runs and the file is left as it is: no step stages it, commits
+it or takes it away. One that holds something else later is looked at again. When the
 launcher says a specialist's run failed, and the run says its provider cut
 the reply short or dropped it, what it changed is taken back and it runs
 again on the same job. Mainline is told
@@ -325,6 +326,14 @@ def who_ran(answer):
     return one_line(answer.get("capability") or "") or "specialist"
 
 
+def not_the_cycles_own(said):
+    """Why the cycle stopped, with any line of it that reads like the
+    cycle's own question or one of its answers marked as quoted. Such a line
+    comes from outside, in a file's name or what a run said, and only the
+    question the cycle gives after it is the cycle's."""
+    return re.sub(r"(?m)^(\s*)(?=(?:Question|Answer|then):)", r"\1> ", said)
+
+
 def one_line(text):
     """Words from outside the cycle, such as what a run said of itself, as
     one line of what can be seen, so none of it passes for a line of the
@@ -379,7 +388,7 @@ def few(names, most=2, longest=60):
     """A few of these names, and how many more there are. Those longer than
     this are named by their ends, unless names may be any length."""
     shown = ", ".join(name if longest is None or len(name) <= longest else "..." + name[3 - longest:]
-                      for name in names[:most])
+                      for name in map(one_line, names[:most]))
     return shown + (f" and {len(names) - most} more" if len(names) > most else "")
 
 
@@ -666,8 +675,10 @@ class Story:
         self.file = checkout.kept / "story.json"
         self.known = json.loads(self.file.read_text()) if self.file.exists() else None
         self.taking = None  # the step being taken
-        left = (self.known or {}).get("apart")
-        checkout.apart = sorted(set(left) - self.written_by_the_agent()) if left else []
+        left = (self.known or {}).get("apart") or {}
+        wrote = self.written_by_the_agent() if left else set()
+        checkout.apart = sorted(path for path, seen in left.items()
+                                if path not in wrote and seen[-1] == checkout.blob(path))
 
     def keep(self, **known):
         """Remembers what a step came to, and the checkout as it is now."""
@@ -717,9 +728,10 @@ class Story:
         wrong and what the cycle did about it, and says both. Mainline is
         told for the story's history: now if it answers, and otherwise once
         a later step has been taken."""
-        mend = {"fault": fault, "what": what[:MOST_SAID], "did": did[:MOST_SAID], "step": self.taking, "at": now()}
+        mend = {"fault": fault, "what": one_line(what)[:MOST_SAID], "did": one_line(did)[:MOST_SAID],
+                "step": self.taking, "at": now()}
         self.note(mended=[*(self.known.get("mended") or []), mend])
-        print(f"{what} {did}", flush=True)
+        print(f"{mend['what']} {mend['did']}", flush=True)
         tell_mainline_what_was_mended(self)
 
     def forget(self):
@@ -806,17 +818,22 @@ class Story:
         """Mends a fault the cycle knows: of the paths that changed since the
         last step, those that appeared in the checkout and are no part of the
         story. Git doesn't track such a file, no step of the story made it,
-        and the main agent's own edit tools never wrote it. Each is left as
-        it is from here on: no step stages it, commits it or takes it away."""
-        wrote = self.written_by_the_agent()
-        appeared = [path for path in changed if self.mends() and path not in wrote
-                    and os.path.lexists(self.checkout.root / path)
+        the main agent's own edit tools never wrote it, and it is not among
+        the tests only the tester may change. Each is left as it is while it
+        holds the same: no step stages it, commits it or takes it away. One
+        that holds something else by a later step is looked at again, and
+        told again, as often as the team lets the cycle try. After that it
+        stops the cycle like any other change."""
+        wrote, apart = self.written_by_the_agent(), dict(self.known.get("apart") or {})
+        appeared = [path for path in changed if len(apart.get(path, ())) < self.mends() and path not in wrote
+                    and not self.off_limits([path]) and os.path.lexists(self.checkout.root / path)
                     and not self.checkout.holds(self.known["tree"], path) and not self.checkout.blob(path, staged=True)]
         if appeared:
+            apart.update({path: [*apart.get(path, ()), self.checkout.blob(path)] for path in appeared})
             self.checkout.apart = sorted({*self.checkout.apart, *appeared})
-            self.note(apart=sorted({*(self.known.get("apart") or []), *appeared}))
-            self.mended("file_appeared", "Files appeared in the checkout that no step of the story made: "
-                        f"{few(appeared, MOST_NAMED, longest=None)}.",
+            self.note(apart=apart)
+            self.mended("file_appeared", "Files appeared in the checkout, or changed there, that no step of the story "
+                        f"made: {few(appeared, MOST_NAMED, longest=None)}.",
                         "The cycle left them as they are: no step stages, commits or removes them.")
             print("If one is the story's work, write it with your own edit tool, and it is taken with your next change.")
         return appeared
@@ -3191,7 +3208,8 @@ def main():
             args = parser.parse_args([args.which, *args.words])
         take(Story(Checkout()), args)
     except Stop as why:
-        print(f"mainline-cycle: {why}", file=sys.stderr)
+        sys.stdout.flush()
+        print(f"mainline-cycle: {not_the_cycles_own(str(why))}", file=sys.stderr)
         if isinstance(why, Ask):
             print(why.said(), file=sys.stderr)
         steps = () if isinstance(why, InUse) else can_take_now()
