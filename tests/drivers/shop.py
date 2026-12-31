@@ -157,6 +157,7 @@ class Shop:
         self.git("commit", "-q", "-m", "start")
         self.first = self.head()
         self.turns = 0
+        self.jobs = 0
         self.elsewhere = False
         self.play = ()
         self.cycle_needed = 1
@@ -358,7 +359,9 @@ sys.exit(bad)
         record = {"url": f"{where}/api/runs", "token": self.job_pass}
         cycle = {"cycle": {"version": self.cycle_needed, "steps": [{"kind": kind} for kind in self.play]}} \
             if self.play or self.cycle_needed != 1 else {}
-        path.write_text(json.dumps({"capability": capability, "image": "mainline/specialist:0.3.1",
+        # Mainline makes a job for one run, so no two are the same.
+        self.jobs += 1
+        path.write_text(json.dumps({"capability": capability, "image": "mainline/specialist:0.3.1", "made": self.jobs,
                                     "story": {"id": "1", "short_id": short_id, "title": "Checkout"}, "record": record,
                                     **cycle, **parts}))
         return str(path)
@@ -486,6 +489,11 @@ sys.exit(bad)
 
     def red(self, scenario="Pay by card", story="ABC12345", inside=".", job_for="tester"):
         return self._run("red", self._scenario_job(job_for, scenario, story), inside=inside)
+
+    def red_with_the_same_job(self):
+        """The main agent runs the tester again on the very job it just ran,
+        as an agent does that never saw its step finish."""
+        return self._run("red", str(self.room / "tester-job.json"))
 
     def sends_the_test_back(self, scenario="Pay by card"):
         """The main agent says the tester's test fails for the wrong reason."""

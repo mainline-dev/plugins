@@ -554,6 +554,7 @@ class TheOlderTestShouldGo(unittest.TestCase):
 
     def test_nothing_goes_while_no_older_test_is_broken(self):
         self.shop.says_wrong("gone")
+        self.shop.commit()
 
         self.assertNotEqual(self.shop.says_wrong("gone"), 0)
         self.assertEqual(KEPT, self.shop.holds("checks/cash.sh"))

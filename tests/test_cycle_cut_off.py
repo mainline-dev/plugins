@@ -184,5 +184,78 @@ class AnUpdateOfAnOlderTestThatWasNeverRecorded(unittest.TestCase):
                          [self.shop.files_in(commit) for commit in self.shop.commits_made()])
 
 
+class AFinishedStepRunAgain(unittest.TestCase):
+    def setUp(self):
+        self.shop = Shop()
+        self.addCleanup(self.shop.close)
+        self.shop.suite_is_loud("junit")
+        self.shop.starts_on_the_default_play()
+        self.shop.writes_a_test_for("cards")
+        assert self.shop.sees_its_test_fail() == 0, self.shop.output
+        self.shop.agent_adds("cards")
+        assert self.shop.built() == 0, self.shop.output
+
+    # A finished step run again changes nothing.
+
+    def test_a_commit_run_again_changes_nothing_and_is_told_it_is_done(self):
+        assert self.shop.commit() == 0, self.shop.output
+        made, ran = self.shop.commits_made(), self.shop.suite_runs()
+
+        self.assertEqual(self.shop.commit(), 0, self.shop.output)
+        self.assertEqual(self.shop.commits_made(), made)
+        self.assertEqual(self.shop.suite_runs(), ran)
+        self.assertIn("red", self.shop.steps_it_can_take())
+
+    def test_asking_where_the_cycle_is_in_between_makes_no_difference(self):
+        assert self.shop.commit() == 0, self.shop.output
+        made = self.shop.commits_made()
+        self.shop.where()
+
+        self.assertEqual(self.shop.commit(), 0, self.shop.output)
+        self.assertEqual(self.shop.commits_made(), made)
+
+    def test_a_build_already_checked_is_not_checked_again(self):
+        ran = self.shop.suite_runs()
+
+        self.assertEqual(self.shop.built(), 0, self.shop.output)
+        self.assertEqual(self.shop.suite_runs(), ran)
+        self.assertIn("commit", self.shop.steps_it_can_take())
+
+    def test_a_build_changed_since_it_was_checked_is_checked_again(self):
+        ran = self.shop.suite_runs()
+        self.shop.agent_adds("coins")
+
+        self.assertEqual(self.shop.built(), 0, self.shop.output)
+        self.assertEqual(self.shop.suite_runs(), ran + 1)
+
+    def test_a_step_that_was_refused_is_not_done(self):
+        self.shop.refuse_commits("no commits today")
+        assert self.shop.commit() != 0
+        self.shop.allow_commits()
+
+        self.assertEqual(self.shop.commit(), 0, self.shop.output)
+        self.assertEqual(len(self.shop.commits_made()), 1)
+
+
+class ASpecialistsStepRunAgain(unittest.TestCase):
+    def setUp(self):
+        self.shop = Shop()
+        self.addCleanup(self.shop.close)
+        self.shop.suite_is_loud("junit")
+        self.shop.start(reports=True)
+        self.shop.scenario_is_red("cards")
+
+    def test_the_same_job_gets_no_second_run(self):
+        self.assertEqual(self.shop.red_with_the_same_job(), 0, self.shop.output)
+        self.assertEqual(len(self.shop.runs("tester")), 1)
+        self.assertEqual(self.shop.changed(), ["checks/cards.sh"])
+
+    def test_a_new_job_for_the_scenario_has_another_test_written(self):
+        self.shop.tester_will_test_for("cards")
+
+        self.assertEqual(self.shop.red(), 0, self.shop.output)
+        self.assertEqual(len(self.shop.runs("tester")), 2)
+
+
 if __name__ == "__main__":
     unittest.main()

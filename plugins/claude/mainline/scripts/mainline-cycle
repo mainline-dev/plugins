@@ -119,6 +119,7 @@ It needs git and Python 3.9 or later, and nothing else."""
 import argparse
 import base64
 import glob
+import hashlib
 import json
 import os
 import pathlib
@@ -457,11 +458,14 @@ class Story:
         self.known = {**(self.known or {}), **known, "head": self.checkout.head(), "tree": self.checkout.snapshot()}
         put(self.file, json.dumps(self.known, indent=1))
 
-    def write_down(self, doing):
-        """Writes down the step in hand, or that none is, and nothing else
-        of the checkout as it is now."""
-        self.known = {**self.known, "doing": doing}
+    def note(self, **known):
+        """Remembers these, and nothing of the checkout as it is now."""
+        self.known = {**self.known, **known}
         put(self.file, json.dumps(self.known, indent=1))
+
+    def write_down(self, doing):
+        """Writes down the step in hand, or that none is."""
+        self.note(doing=doing)
         return doing
 
     def begins(self, **doing):
@@ -2506,18 +2510,51 @@ def steps_now(story):
     return (doing["step"], "abandon") if doing else steps_from(story.known)
 
 
+# Taken whenever asked: status changes nothing, and trunk may have moved since the last rebase.
+TAKEN_EVERY_TIME = ("status", "rebase")
+
+
 def cut_off_part_way(doing):
     return f"mainline-cycle {doing['step']} was cut off part way. Run it again, and it finishes."
 
 
+def given_to(args):
+    """What a step was given, as one word. A job counts by what it holds:
+    Mainline makes a new one for every run, so the same job is the same
+    run asked for again."""
+    given = {name: value for name, value in vars(args).items() if name not in ("do", "step")}
+    if given.get("job") and os.path.isfile(given["job"]):
+        given["job"] = hashlib.sha256(pathlib.Path(given["job"]).read_bytes()).hexdigest()
+    return hashlib.sha256(json.dumps(given, sort_keys=True, default=str).encode()).hexdigest()
+
+
+def done_already(story, step, given):
+    """Whether this step, given the same, was the last to finish here, and
+    nothing has changed since: not the checkout, and not the step the story
+    is on."""
+    known = story.known or {}
+    done = known.get("done")
+    return bool(done and step not in TAKEN_EVERY_TIME and not story.cut_off()
+                and [done["step"], done["given"], done["on"]] == [step, given, known["step"]]
+                and done["head"] == known["head"] == story.checkout.head()
+                and done["tree"] == known["tree"] == story.checkout.snapshot())
+
+
 def take(story, args):
     """Takes the step. One cut off part way is finished before any other is
-    taken, though the developer can always give the story up."""
+    taken, though the developer can always give the story up. One that
+    finished, asked for again with nothing changed, is not taken twice."""
     doing = story.cut_off()
     if doing and args.step not in (doing["step"], "abandon", "status"):
         raise Stop(cut_off_part_way(doing))
-    story.taking = args.step
+    story.taking, given = args.step, given_to(args)
+    if done_already(story, args.step, given):
+        print(f"mainline-cycle {args.step} is done already, and nothing has changed since.\n{said_steps(steps_now(story))}")
+        return
     args.do(story, args)
+    if story.file.exists() and args.step != "status":
+        story.note(done={"step": args.step, "given": given, "on": story.known["step"], "head": story.known["head"],
+                         "tree": story.known["tree"]})
 
 
 def steps_from(known):
