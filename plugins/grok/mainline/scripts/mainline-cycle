@@ -359,10 +359,11 @@ class Ask(Stop):
                           *(f"Answer: {answer}\n  then: {then}" for answer, then in self.answers)])
 
 
-def few(names, most=2):
-    """A few of these names, the long ones by their ends, and how many more
-    there are."""
-    shown = ", ".join(name if len(name) <= 60 else "..." + name[-57:] for name in names[:most])
+def few(names, most=2, longest=60):
+    """A few of these names, and how many more there are. Those longer than
+    this are named by their ends, unless names may be any length."""
+    shown = ", ".join(name if longest is None or len(name) <= longest else "..." + name[3 - longest:]
+                      for name in names[:most])
     return shown + (f" and {len(names) - most} more" if len(names) > most else "")
 
 
@@ -798,9 +799,8 @@ class Story:
         if appeared:
             self.checkout.apart = sorted({*self.checkout.apart, *appeared})
             self.note(apart=sorted({*(self.known.get("apart") or []), *appeared}))
-            named = ", ".join(appeared[:MOST_NAMED]) + (f" and {len(appeared) - MOST_NAMED} more"
-                                                        if len(appeared) > MOST_NAMED else "")
-            self.mended("file_appeared", f"Files appeared in the checkout that no step of the story made: {named}.",
+            self.mended("file_appeared", "Files appeared in the checkout that no step of the story made: "
+                        f"{few(appeared, MOST_NAMED, longest=None)}.",
                         "The cycle left them as they are: no step stages, commits or removes them.")
             print("If one is the story's work, write it with your own edit tool, and it is taken with your next change.")
         return appeared

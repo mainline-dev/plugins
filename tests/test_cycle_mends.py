@@ -2,6 +2,7 @@
 asks me one thing about the rest": a fault with one safe way on is mended
 without anybody being asked, and the cycle carries on."""
 
+import re
 import unittest
 
 from drivers.shop import Shop
@@ -342,6 +343,22 @@ class TheHistorySaysWhatWasMended(unittest.TestCase):
         self.assertEqual(self.shop.review(), 0, self.shop.output)
 
         self.assertEqual([each["fault"] for each in self.shop.mends_mainline_was_told()], ["reply_cut_short"])
+
+    def test_many_files_that_appear_are_told_by_a_few_names_and_how_many_more(self):
+        self.shop.mainline_will_answer(201, said="recorded")
+        names = [f"notes/seen-{number}.txt" for number in range(1, 8)]
+        for name in names:
+            self.shop.write(name, "left by something else\n")
+
+        self.assertEqual(self.shop.commit(), 0, self.shop.output)
+
+        (told,) = self.shop.mends_mainline_was_told()
+        named = [name for name in names if name in told["what"]]
+        rest = told["what"]
+        for name in named:
+            rest = rest.replace(name, "")
+        self.assertEqual(len(named), 5)
+        self.assertIn("2", re.findall(r"\d+", rest))
 
     def test_a_mend_is_told_once(self):
         self.shop.mainline_will_answer(201, said="recorded")
