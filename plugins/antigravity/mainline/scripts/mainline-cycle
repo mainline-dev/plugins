@@ -3161,8 +3161,11 @@ def only_reads(words):
     if words[:1] == ["sed"]:
         return words[1:2] == ["-n"] and bool(re.fullmatch(r"[\d,$]+p", " ".join(words[2:3]))) and \
             not any(word.startswith("-") for word in words[3:])
-    reads = words[0] in READERS if words[:1] != ["git"] else words[1:2] and words[1] in GIT_READERS
-    return bool(reads) and not any(map(RUNS_MORE.fullmatch, words))
+    if any(map(RUNS_MORE.fullmatch, words)):
+        return False
+    if words[:1] == ["git"]:
+        return len(words) > 1 and words[1] in GIT_READERS
+    return words[0] in READERS
 
 
 def without_text_given(command):
