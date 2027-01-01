@@ -3174,13 +3174,22 @@ def without_text_given(command):
     return f"{command[:given.start()]}text{command[given.end():]}"
 
 
+def may_hide_a_command(command):
+    """Whether the shell may run something in this that its parts don't show:
+    a command worked out inside double quotes, or one on the line after a
+    comment, where a quote in the comment is no quote."""
+    if "#" in QUOTED.sub("", command):
+        return True
+    in_double_quotes = [each for each in QUOTED.findall(command) if each[0] == '"']
+    return any(WORKED_OUT.search(re.sub(r"\\.", "", each, flags=re.DOTALL)) for each in in_double_quotes)
+
+
 def only_mentions(command):
     """Whether a shell command can't run a step of the cycle it names, as
     every program in it only reads what it is given. Anything this can't be
     sure of counts as running it, so the developer is asked."""
     command = ERRORS_ELSEWHERE.sub(" ", without_text_given(command))
-    if "#" in QUOTED.sub("", command) or any(each[0] == '"' and WORKED_OUT.search(re.sub(r"\\.", "", each, flags=re.DOTALL))
-                                             for each in QUOTED.findall(command)):
+    if may_hide_a_command(command):
         return False
     return all(words and only_reads(words) for words in (words_of(part) for part in segments(command)[0] if part.strip()))
 
