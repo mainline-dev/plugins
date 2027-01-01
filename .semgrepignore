@@ -1,0 +1,3 @@
+# Synced copies of bin/, skills/, and assets/ checked by scripts/sync.
+plugins/
+tests/

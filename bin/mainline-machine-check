@@ -25,6 +25,7 @@ import stat
 import subprocess
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 
 ADDRESSES = ("https://mainline.dev/api/machine-checks", "https://dev.mainline.dev/api/machine-checks")
@@ -87,13 +88,20 @@ def read_key(service):
         return None
 
 
+def http_only(url):
+    """Refuses schemes such as file:// before urlopen sees the address."""
+    if urllib.parse.urlparse(url).scheme not in ("http", "https"):
+        raise ValueError(f"unsupported URL scheme: {url}")
+    return url
+
+
 def ask(url, headers, body):
     """The provider's status and its answer, read as JSON. No answer at all
     raises OSError."""
-    request = urllib.request.Request(url, data=json.dumps(body).encode(), method="POST",
+    request = urllib.request.Request(http_only(url), data=json.dumps(body).encode(), method="POST",
                                      headers={"content-type": "application/json", **headers})
     try:
-        with urllib.request.urlopen(request, timeout=WAIT) as answer:
+        with urllib.request.urlopen(request, timeout=WAIT) as answer:  # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected
             return answer.status, read(answer)
     except urllib.error.HTTPError as refused:
         return refused.code, read(refused)
@@ -182,12 +190,12 @@ def send(url, token, body):
     """Mainline's answer to what was sent: its status and what it said. The
     script gives its own name, since Cloudflare, in front of Mainline,
     refuses the one Python gives."""
-    request = urllib.request.Request(url, data=body.encode(), method="POST",
+    request = urllib.request.Request(http_only(url), data=body.encode(), method="POST",
                                      headers={"Content-Type": "application/json",
                                               "User-Agent": "mainline-machine-check",
                                               "Authorization": "Bearer " + token})
     try:
-        with urllib.request.urlopen(request, timeout=30) as answer:
+        with urllib.request.urlopen(request, timeout=30) as answer:  # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected
             return answer.status, read(answer)
     except urllib.error.HTTPError as refused:
         return refused.code, read(refused)

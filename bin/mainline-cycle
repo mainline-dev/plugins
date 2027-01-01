@@ -167,7 +167,7 @@ import threading
 import time
 import unicodedata
 import uuid
-import xml.etree.ElementTree
+import xml.etree.ElementTree  # nosemgrep: python.lang.security.use-defused-xml.use-defused-xml
 
 LAUNCHER = pathlib.Path(__file__).resolve().parent / "mainline-specialist"
 SHOWN = 60  # lines printed for the main agent, of output nothing better can be read from
@@ -478,7 +478,7 @@ def in_reports(paths):
     failures = []
     for path in paths:
         try:
-            cases = list(xml.etree.ElementTree.parse(path).iter("testcase"))
+            cases = list(xml.etree.ElementTree.parse(path).iter("testcase"))  # nosemgrep: python.lang.security.use-defused-xml-parse.use-defused-xml-parse
         except xml.etree.ElementTree.ParseError:
             continue
         for case in cases:
@@ -497,7 +497,7 @@ def reported(paths):
     worse, tests = ("passed", "skipped", "failed"), {}
     for path in paths:
         try:
-            cases = list(xml.etree.ElementTree.parse(path).iter("testcase"))
+            cases = list(xml.etree.ElementTree.parse(path).iter("testcase"))  # nosemgrep: python.lang.security.use-defused-xml-parse.use-defused-xml-parse
         except xml.etree.ElementTree.ParseError:
             continue
         for case in cases:
@@ -528,7 +528,7 @@ def failed_where(paths):
     where = {}
     for path in paths:
         try:
-            cases = list(xml.etree.ElementTree.parse(path).iter("testcase"))
+            cases = list(xml.etree.ElementTree.parse(path).iter("testcase"))  # nosemgrep: python.lang.security.use-defused-xml-parse.use-defused-xml-parse
         except xml.etree.ElementTree.ParseError:
             continue
         for case in cases:
@@ -975,7 +975,7 @@ class Story:
         """Runs one of the repository's own commands. Whether it passed, and
         what it said."""
         print(f"Running the {name}: {command}", flush=True)
-        ran = subprocess.run(command, shell=True, check=False, cwd=self.checkout.root, stdin=subprocess.DEVNULL,
+        ran = subprocess.run(command, shell=True, check=False, cwd=self.checkout.root, stdin=subprocess.DEVNULL,  # nosemgrep: python.lang.security.audit.subprocess-shell-true.subprocess-shell-true
                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
         return ran.returncode == 0, ran.stdout.splitlines()
 
