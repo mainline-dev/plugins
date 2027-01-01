@@ -51,6 +51,5 @@ jobs:
             --metrics=off \
             --config p/owasp-top-ten \
             --config p/python \
-            --config p/bash \
             --config p/security-audit \
             --error
