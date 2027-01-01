@@ -24,6 +24,8 @@ import xml.etree.ElementTree as ET
 TESTS = pathlib.Path(__file__).resolve().parent
 TOP = TESTS.parent
 REPORTS = TOP / "tmp" / "junit"
+# A Windows drive, where WSL puts it.
+WINDOWS = re.compile(r"/mnt/[a-z](/|$)")
 # What XML can't hold, such as a terminal's colours.
 NOT_XML = re.compile("[^\t\n\r\x20-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]")
 
@@ -130,6 +132,13 @@ def in_its_own_process(path):
     return ran.returncode == 0, ran.stdout.rstrip()
 
 
+def without_windows_folders(path):
+    """The PATH without the folders of Windows that WSL adds to it. No test
+    needs a program from there, and WSL takes so long over each file in them
+    that looking for programs more than doubled the suite's time."""
+    return os.pathsep.join(folder for folder in path.split(os.pathsep) if not WINDOWS.match(folder))
+
+
 def run_all():
     shutil.rmtree(REPORTS, ignore_errors=True)
     files = sorted(path.relative_to(TOP).as_posix() for path in TESTS.rglob("test_*.py"))
@@ -143,4 +152,6 @@ def run_all():
 
 
 if __name__ == "__main__":
+    if "WSL_DISTRO_NAME" in os.environ:
+        os.environ["PATH"] = without_windows_folders(os.environ["PATH"])
     sys.exit(not (run_file(sys.argv[1]) if sys.argv[1:] else run_all()))

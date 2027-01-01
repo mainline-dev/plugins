@@ -1,12 +1,14 @@
 """The suite's own command: it runs every test in the repo, and leaves a JUnit
 report that names each test that ran, its file and how it ended."""
 
+import os
 import pathlib
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 import xml.etree.ElementTree
 
 SUITE = pathlib.Path(__file__).resolve().parent / "suite.py"
@@ -35,6 +37,15 @@ class Till(unittest.TestCase):
     def tester_is_no_test(self):
         self.fail("ran")
 """
+NOTES_ITS_PATH = """import os
+import unittest
+
+
+class Path(unittest.TestCase):
+    def test_is_noted(self):
+        with open("path-of-a-test", "w") as noted:
+            noted.write(os.environ["PATH"])
+"""
 PASSES = "import unittest\n\n\nclass Door(unittest.TestCase):\n    def test_opens(self):\n        pass\n"
 
 
@@ -49,14 +60,42 @@ class TheSuite(unittest.TestCase):
         (self.repo / path).parent.mkdir(parents=True, exist_ok=True)
         (self.repo / path).write_text(text)
 
-    def run_suite(self):
-        ran = subprocess.run([sys.executable, "tests/suite.py"], cwd=self.repo, capture_output=True, text=True, check=False)
+    def run_suite(self, **env):
+        ran = subprocess.run([sys.executable, "tests/suite.py"], cwd=self.repo, capture_output=True, text=True, check=False,
+                             env={**os.environ, **env})
         self.output = ran.stdout + ran.stderr
         self.cases = {}
         for report in (self.repo / "tmp" / "junit").glob("*.xml"):
             for case in xml.etree.ElementTree.parse(report).iter("testcase"):
                 self.cases[case.get("name")] = (next((each.tag for each in case), "passed"), case.get("file"))
         return ran.returncode
+
+    def paths_given_to_tests(self, **env):
+        """The PATH a test file's tests have, and the one the launcher's have."""
+        self.write("tests/test_path.py", NOTES_ITS_PATH)
+        self.write("tests/launcher", 'echo "TEST the path is noted"\nprintf %s "$PATH" > path-of-the-launcher\n')
+        self.assertEqual(self.run_suite(**env), 0, self.output)
+        return {(self.repo / name).read_text() for name in ("path-of-a-test", "path-of-the-launcher")}
+
+    def test_windows_folders_in_the_path_dont_slow_the_suite(self):
+        """Looking in them is what is slow: each file there takes WSL far longer than one of its own."""
+        given = self.paths_given_to_tests(WSL_DISTRO_NAME="Ubuntu",
+                                          PATH="/mnt/c/Windows:/usr/bin:/mnt/c/Program Files/Git/cmd:/bin:/mnt/d/tools/")
+
+        self.assertEqual(given, {"/usr/bin:/bin"})
+
+    def test_folders_that_arent_windows_ones_stay_in_the_path(self):
+        path = "/usr/bin:/bin:/mnt/data/bin:/mnt/wsl/bin:/home/me/mnt/c/bin"
+
+        self.assertEqual(self.paths_given_to_tests(WSL_DISTRO_NAME="Ubuntu", PATH=path), {path})
+
+    def test_a_machine_that_isnt_running_wsl_keeps_its_whole_path(self):
+        path = "/usr/bin:/bin:/mnt/c/tools"
+        with unittest.mock.patch.dict(os.environ):
+            os.environ.pop("WSL_DISTRO_NAME", None)
+            given = self.paths_given_to_tests(PATH=path)
+
+        self.assertEqual(given, {path})
 
     def test_every_test_is_named_with_its_file_and_how_it_ended(self):
         self.write("tests/test_till.py", MIXED)
