@@ -3605,17 +3605,22 @@ CARRY_ON = ("Mainline: your person has settled the question you asked on story {
             "they said is under answer_to_you. Then carry on with the story from there. An answer that says they will decide in "
             "your own app decides nothing: wait for them there.")
 ASKS_EVERY = 5  # seconds between asking Mainline whether a question still waits
+WAITS_FOR = 3600  # seconds a wait lasts, where the app's hook doesn't say
 
 
 def wait(args):
     """Run by an app as its agent's turn ends: waits until the question the
-    agent has open is answered, then has the app's agent carry on. What to
-    exit with."""
+    agent has open is answered, then has the app's agent carry on. Once it
+    has waited as long as it may, the turn ends, and the answer goes with the
+    story's next job. What to exit with."""
     question = Question(json.load(sys.stdin)["session_id"])
     if not question.known:
         return 0
+    until = time.monotonic() + args.seconds
     stands, which = question.stands()
     while stands != "answered":
+        if time.monotonic() >= until:
+            return 0
         time.sleep(args.every)
         stands, which = question.stands()
     if which == question.known.get("passed_on"):
@@ -4008,6 +4013,7 @@ def main():
         step.set_defaults(do=do)
     steps.add_parser("hook").add_argument("agent", nargs="?", choices=["codex", "antigravity", "grok"])
     step = steps.add_parser("wait", help="the plugin's hook: waits for the answer to the question the agent has open")
+    step.add_argument("--for", type=float, default=WAITS_FOR, dest="seconds", metavar="SECONDS", help="how long to wait")
     step.add_argument("--every", type=float, default=ASKS_EVERY, metavar="SECONDS", help="how often to ask Mainline")
     for name, do in (("fix", fix), ("unfixed", unfixed)):
         step = steps.add_parser(name)

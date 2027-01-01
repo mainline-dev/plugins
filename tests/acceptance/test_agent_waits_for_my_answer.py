@@ -30,3 +30,15 @@ class MyAgentWaitsForMyAnswerAndCarriesOnByItself(WaitingDSL, Scenario):
         self.agents_turn_ends()
 
         self.assertTrue(self.agent_stops())
+
+    def test_a_wait_that_runs_out_ends_cleanly(self):
+        self.agent_asks()
+        self.agents_turn_ends(waits_at_most=1)
+
+        self.assertTrue(self.agent_is_waiting())
+        self.assertTrue(self.agent_stops())
+
+        self.pick_an_answer()
+        self.agents_turn_ends()
+
+        self.assertTrue(self.agent_carries_on())

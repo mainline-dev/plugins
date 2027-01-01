@@ -129,9 +129,9 @@ class WaitingDriver:
     def pick_an_answer(self, name):
         self._now(name, "answered")
 
-    def agents_turn_ends(self, name):
+    def agents_turn_ends(self, name, waits_at_most):
         app = self._app(name)
-        ran = self._run_hook(app, "Stop", app.turn_over())
+        ran = self._run_hook(app, "Stop", app.turn_over(), waits_at_most or LONGEST)
         if ran:
             self._ended[name] = ran
 

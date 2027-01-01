@@ -11,9 +11,11 @@ class WaitingDSL:
         story, and Mainline takes it."""
         self.driver.agent_asks(app)
 
-    def agents_turn_ends(self, app=CLAUDE_CODE):
-        """The coding agent in the app finishes its turn."""
-        self.driver.agents_turn_ends(app)
+    def agents_turn_ends(self, app=CLAUDE_CODE, waits_at_most=None):
+        """The coding agent in the app finishes its turn. waits_at_most is how
+        many seconds the plugin waits there before its wait runs out. Left
+        out, the wait outlasts the test."""
+        self.driver.agents_turn_ends(app, waits_at_most)
 
     def pick_an_answer(self, app=CLAUDE_CODE):
         """The person picks an answer in Mainline to the question the agent
