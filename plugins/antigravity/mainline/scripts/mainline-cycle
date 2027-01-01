@@ -2706,8 +2706,9 @@ def unfixed(story, args):
 
 def push_check():
     """The cycle's pre-push hook. While a story is worked, refuses a push
-    until the whole suite has passed on its refactorings and each security
-    problem found in it is settled. Whether to push."""
+    until the whole suite has passed on its refactorings, one committed with
+    git itself among them, and each security problem found in it is settled.
+    Whether to push."""
     try:
         story = Story(Checkout())
     except Stop:
@@ -2719,7 +2720,12 @@ def push_check():
     if unsettled(story):
         print("\n".join(["mainline-cycle: these security problems aren't settled, so nothing was pushed:", *listed(story),
                          HOW_TO_SETTLE]), file=sys.stderr)
-    return not unchecked(story) and not unsettled(story)
+    slipped = story.known["step"] in TIDYING and story.checkout.head() != story.known["head"]
+    if slipped:
+        print("mainline-cycle: nothing was pushed. The refactoring being made was committed with git itself, so the cycle "
+              "can't have the suite run on it. Take that commit back with git and keep what it changed, then run "
+              "mainline-cycle commit.", file=sys.stderr)
+    return not (unchecked(story) or unsettled(story) or slipped)
 
 
 def segments(command):

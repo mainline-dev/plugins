@@ -197,6 +197,24 @@ class RefactoringsMadeTogether(unittest.TestCase):
 
         self.assertFalse(self.shop.pushes_to_trunk())
 
+    def test_one_committed_with_git_itself_is_not_pushed_either(self):
+        self.shop.has_a_remote()
+        self.assertEqual(self.shop.tidies(1), 0, self.shop.output)
+        self.assertTrue(self.shop.pushes_to_trunk(), self.shop.output)
+        self.shop.write("engine/1.txt", "tidy\n")
+        self.assertEqual(self.shop.built(), 0, self.shop.output)
+        self.shop.git("add", "-A")
+        self.shop.git("commit", "-q", "-m", "[ABC12345] extract function")
+
+        self.assertFalse(self.shop.pushes_to_trunk())
+        self.assertTrue(self.shop.said("mainline-cycle commit"))
+
+        self.shop.git("reset", "-q", "--soft", "HEAD^")
+        self.assertEqual(self.shop.commit("extract function"), 0, self.shop.output)
+        self.assertFalse(self.shop.pushes_to_trunk())
+        self.assertEqual(self.shop.built(), 0, self.shop.output)
+        self.assertTrue(self.shop.pushes_to_trunk(), self.shop.output)
+
     def test_no_other_step_is_taken_before_the_suite_passes(self):
         self.shop.follows_a_trunk()
         self.makes(1)
