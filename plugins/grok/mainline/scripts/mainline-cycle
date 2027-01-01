@@ -2295,6 +2295,7 @@ def lines_to_keep(marked, size, keep):
 
 
 TRUNKS_KEPT, BOTH_KEPT = "trunk's version of", "both sides' lines in"  # how a conflict settled itself, in a file
+DEVELOPERS = ""  # or that it didn't, as what to keep there is the developer's to decide
 
 
 def settle_conflict(story, path, sides, keep):
@@ -2303,14 +2304,14 @@ def settle_conflict(story, path, sides, keep):
     the same lines, a helper of the tests keeps trunk's, and any other file
     those of the side to keep. So does the whole file where there is no
     telling line by line, such as one both made. How it settled itself, or
-    nothing when what to keep is the developer's to decide, or None when the
-    cycle can't settle it at all: it is a test only the tester may change,
-    or no plain file."""
+    DEVELOPERS when what to keep is the developer's to decide, or None when
+    the cycle can't settle it at all: it is a test only the tester may
+    change, or no plain file."""
     checkout = story.checkout
     if story.off_limits([path]) or any(mode not in ("100644", "100755") for mode, _ in sides.values()):
         return None
-    itself = TRUNKS_KEPT if inside(path, story.known["testers"][1]) else ""
-    keep = TRUNKS if itself else keep
+    itself = TRUNKS_KEPT if inside(path, story.known["testers"][1]) else DEVELOPERS
+    keep = TRUNKS if itself == TRUNKS_KEPT else keep
     mode, blob = sides.get(keep, (None, None))
     lines = merged(checkout, sides, keep) if len(sides) == 3 else None
     if lines:
@@ -2353,14 +2354,14 @@ def put_onto(story, trunk, keep):
             raise Stop(f"git rebase failed: {ran.stderr.strip()}")
         at = checkout.git("log", "-1", "--format=%H %s", "REBASE_HEAD").strip()
         how = {path: settle_conflict(story, path, sides, keep) for path, sides in checkout.conflicts().items()}
-        if not how or None in how.values() or (any(how.values()) and not story.mends()):
+        settled = {path: itself for path, itself in how.items() if itself != DEVELOPERS}
+        if not how or None in how.values() or (settled and not story.mends()):
             checkout.git("rebase", "--abort")
             found.stuck = at
             return found
-        found.settled.update({path: itself for path, itself in how.items()
-                              if itself and found.settled.get(path) != TRUNKS_KEPT})
-        found.files += [path for path, itself in how.items() if not itself and path not in found.files]
-        if "" in how.values():
+        found.settled.update({path: itself for path, itself in settled.items() if found.settled.get(path) != TRUNKS_KEPT})
+        found.files += [path for path, itself in how.items() if itself == DEVELOPERS and path not in found.files]
+        if DEVELOPERS in how.values():
             found.theirs.append(at)
         ran = subprocess.run([*words, "--continue"], check=False, capture_output=True, text=True)
     return found
