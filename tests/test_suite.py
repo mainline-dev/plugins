@@ -84,6 +84,20 @@ class TheSuite(unittest.TestCase):
 
         self.assertEqual(given, {"/usr/bin:/bin"})
 
+    def test_every_test_still_runs(self):
+        """With the Windows folders in the PATH, and without them."""
+        self.write("tests/test_door.py", PASSES)
+        self.write("tests/acceptance/test_till.py", PASSES.replace("test_opens", "test_rings"))
+        ended = []
+        for path in ("/usr/bin:/bin", "/mnt/c/Windows:/usr/bin:/mnt/d/tools:/bin"):
+            self.assertEqual(self.run_suite(WSL_DISTRO_NAME="Ubuntu", PATH=path), 0, self.output)
+            ended.append(self.cases)
+
+        self.assertEqual(ended[0], ended[1])
+        self.assertEqual(ended[1], {"test_opens": ("passed", "tests/test_door.py"),
+                                    "test_rings": ("passed", "tests/acceptance/test_till.py"),
+                                    "the image is checked": ("passed", "tests/launcher")})
+
     def test_folders_that_arent_windows_ones_stay_in_the_path(self):
         path = "/usr/bin:/bin:/mnt/data/bin:/mnt/wsl/bin:/home/me/mnt/c/bin"
 
