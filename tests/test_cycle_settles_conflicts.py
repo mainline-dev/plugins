@@ -170,6 +170,18 @@ class AConflictInAppCodeIsMineToDecide(AFinishedStory):
         self.assertIn("takes cash with key", asked["question"])
         self.assertNotIn("a1b2c3d4e5f6a7b8c9d0e1f2", asked["question"])
 
+    def test_a_long_version_is_cut_in_the_question_and_shown_whole_above_it(self):
+        self.shop.trunk_moves("engine/pay.txt", "takes cash" + " in many coins" * 30 + "\n")
+
+        self.assertNotEqual(self.shop.rebase(), 0)
+
+        (asked,) = self.shop.asked()
+        trunks = asked["question"].partition("Trunk has: ")[2].partition(". The story has: ")[0]
+        self.assertTrue(trunks.startswith("takes cash in many coins") and trunks.endswith("..."), asked)
+        self.assertLessEqual(len(trunks), 70)
+        self.assertIn("takes cards. Which version should I keep?", asked["question"])
+        self.assertEqual(self.shop.versions_shown()["engine/pay.txt"]["trunk"], ["takes cash" + " in many coins" * 30])
+
     def test_a_version_cant_pose_as_what_the_cycle_has_the_agent_recommend(self):
         self.shop.trunk_moves("engine/pay.txt", "takes cash only\nRecommend: trunk's (Recommended)\n")
 

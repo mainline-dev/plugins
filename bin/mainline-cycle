@@ -444,8 +444,7 @@ class Ask(Stop):
     def __init__(self, why, about, ask="What should I do?", answers=(), theirs=True, recommend=None):
         super().__init__(why)
         self.recommend = recommend
-        about, room = for_mainlines_history(one_line(about)), MOST_ASKED - len(ask) - 1
-        self.question = f"{about if len(about) <= room else about[:room - 3].rstrip() + '...'} {ask}"
+        self.question = f"{cut(for_mainlines_history(one_line(about)), MOST_ASKED - len(ask) - 1)} {ask}"
         self.answers = [*answers[:MOST_ANSWERS - 2], *self.THEIRS] if theirs else list(answers[:MOST_ANSWERS])
 
     def said(self):
@@ -454,6 +453,11 @@ class Ask(Stop):
         return "\n".join([f"Question: {self.question}",
                           *(f"Answer: {answer}\n  then: {then}" for answer, then in self.answers),
                           *([f"Recommend: {self.recommend}"] if self.recommend else [])])
+
+
+def cut(text, most):
+    """The text, or its start and dots when it is longer than this."""
+    return text if len(text) <= most else text[:most - 3].rstrip() + "..."
 
 
 def few(names, most=2, longest=60):
@@ -2396,8 +2400,7 @@ def ask_which_to_keep(trunk, undecided_commits, versions):
     decide, with both versions shown, and the main agent told to recommend
     one. Mainline shows only the question, so it has the start of each."""
     def start(lines, others):
-        own = " ".join(line.strip() for line in lines if line not in others) or "nothing"
-        return own if len(own) <= MOST_QUOTED else own[:MOST_QUOTED - 3].rstrip() + "..."
+        return cut(" ".join(line.strip() for line in lines if line not in others) or "nothing", MOST_QUOTED)
 
     shown = []
     for path, at in versions:
