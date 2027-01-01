@@ -216,7 +216,7 @@ MOST_ASKED = 300  # characters of one question, which is about what Mainline sho
 MOST_SAID = 300  # characters of what went wrong, or of what the cycle did, in what Mainline is told of a mend
 MOST_NAMED = 5  # files named in it
 MOST_QUOTED = 70  # characters of each version, in the question on a rebase conflict
-MOST_READ = 1000  # characters of it that are read for secrets
+MOST_READ = 300  # characters of each line of it that are read for secrets
 BASE, TRUNKS, STORYS = 1, 2, 3  # the sides of a rebase conflict, by git's numbers for them
 # The steps that can be taken from each step the cycle can be on. A refusal
 # names them, so the main agent is told what it can do and need not guess.
@@ -1809,13 +1809,25 @@ SIGNS_IN = re.compile(r"(?<=://)[^\s/@]+(?=@)")
 MARKED_KEY = re.compile(r"(?=[\w/+=-]*\d)(?=[\w/+=-]*[^\W\d_])[\w/+=-]{20,}")
 
 
+def without_named_secrets(said):
+    """What is said, without the value after any word that says it is a
+    secret. It has as many lines as before."""
+    return SECRET.sub(lambda found: f"{found[1]}..." + "\n" * (found[0].count("\n") - found[1].count("\n")), said)
+
+
 def without_secrets(code):
-    """The start of a piece of code as Mainline is shown it, with what reads
-    like a secret left out. A secret that reads like any other word can't be
-    told. Only so much of the code is read, since a file can be one line of
-    any length, and that is far more than is shown."""
-    start = SECRET.sub(r"\1...", code[:MOST_READ])
-    return for_mainlines_history(MARKED_KEY.sub("...", SIGNS_IN.sub("...", start)))
+    """Lines of code as Mainline is shown them, with what reads like a secret
+    left out. A secret that reads like any other word can't be told. Only
+    the start of each line is read, since a line can be of any length, and
+    that is far more than is shown."""
+    said = without_named_secrets("\n".join(line[:MOST_READ] for line in code))
+    return for_mainlines_history(MARKED_KEY.sub("...", SIGNS_IN.sub("...", said))).split("\n")
+
+
+def few_files(paths, most=2):
+    """A few of these files, as Mainline is told of them: a name can hold
+    anything."""
+    return few([without_named_secrets(path) for path in paths], most)
 
 
 def newest_pass(known):
@@ -2362,7 +2374,7 @@ class Conflicts:
     def kept(self):
         """What was kept in the files that settled themselves, in words."""
         ways = {how: [path for path, each in self.settled.items() if each == how] for how in (TRUNKS_KEPT, BOTH_KEPT)}
-        return " and ".join(f"{how} {few(paths)}" for how, paths in ways.items() if paths)
+        return " and ".join(f"{how} {few_files(paths)}" for how, paths in ways.items() if paths)
 
 
 def put_onto(story, trunk, keep):
@@ -2427,7 +2439,10 @@ def ask_which_to_keep(trunk, undecided_commits, versions):
     what reads like a secret left out before it is cut, or part of one could
     be left."""
     def start(lines, others):
-        return cut(without_secrets(" ".join(line.strip() for line in lines if line not in others)) or "nothing", MOST_QUOTED)
+        first = next((at for at, line in enumerate(lines) if line not in others), 0)
+        near = lines[max(0, first - MOST_LINES):first + MOST_LINES]  # the line above may say that this one is a secret
+        own = [said.strip() for said, line in zip(without_secrets(near), near) if line not in others]
+        return cut(" ".join(own) or "nothing", MOST_QUOTED)
 
     shown = []
     for path, at in versions:
@@ -2439,7 +2454,7 @@ def ask_which_to_keep(trunk, undecided_commits, versions):
     return Ask(f"Rebasing onto {trunk} conflicts, because trunk and the story changed the same lines. These are the "
                "commits it conflicts at:\n" + "\n".join(f"  {each[:12]}{each[40:]}" for each in undecided_commits)
                + "\nThe checkout is as it was. Ask the developer which version to keep, and show them both:\n" + "\n".join(shown),
-               f"A rebase conflict is being settled in {few(paths, 1)}. Trunk has: {start(at[TRUNKS], at[STORYS])}. "
+               f"A rebase conflict is being settled in {few_files(paths, 1)}. Trunk has: {start(at[TRUNKS], at[STORYS])}. "
                f"The story has: {start(at[STORYS], at[TRUNKS])}.",
                WHICH_VERSION,
                [(f"Keep {whose} version", f"Run mainline-cycle keep {side}, which your app asks them to confirm. It finishes "
@@ -2457,9 +2472,9 @@ def says_it_is_settling(story, found, picked):
     being settled and how, before the checks run, which can take minutes."""
     picks = {TRUNKS: "The developer picked trunk's version of", STORYS: "The developer picked the story's version of"}
     did = ([f"The cycle kept {found.kept()}."] if found.settled else []) + \
-          ([f"{picks.get(picked, 'Both versions come to the same in')} {few(found.undecided_files)}."] if found.undecided_files else [])
+          ([f"{picks.get(picked, 'Both versions come to the same in')} {few_files(found.undecided_files)}."] if found.undecided_files else [])
     story.mended("commits_moved", "A rebase conflict is being settled: trunk and the story both changed "
-                 f"{few(list(dict.fromkeys([*found.settled, *found.undecided_files])))}.", f"{' '.join(did)} The linter and the suite check the result.")
+                 f"{few_files(list(dict.fromkeys([*found.settled, *found.undecided_files])))}.", f"{' '.join(did)} The linter and the suite check the result.")
 
 
 def rebase(story, args):
@@ -3369,9 +3384,10 @@ def question(step, asked, command):
         return ("Ship this security problem unfixed? Mainline is told nothing about it."
                 + (f"\n\n{problem['heads_up']}\n{problem['reason']}" if problem else ""))
     if step == "keep":
-        whose = "trunk's" if re.search(r"\bkeep\s+trunk\b", command) else "the story's"
+        given = [word for word in step_run_by(words_of(command))[1:] if word != "--"]
+        whose = {("trunk",): "trunk's version", ("story",): "the story's version"}.get(tuple(given), f"a version with this command, {command},")
         about = story.known["which_to_keep"].get("about") if story and story.known and waits_for_a_version(story.known) else None
-        return f"Keep {whose} version, and finish the rebase with it?" + (f"\n\n{about}" if about else "")
+        return f"Keep {whose} and finish the rebase with it?" + (f"\n\n{about}" if about else "")
     if step == "wrong":
         which = re.search(r"\bwrong\s+(\w+)", command)
         return {"test": "Say the older acceptance test is out of date? Mainline is told, and the tester is given a "

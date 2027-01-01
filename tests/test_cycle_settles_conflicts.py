@@ -193,6 +193,45 @@ class AConflictInAppCodeIsMineToDecide(AFinishedStory):
                 self.assertNotIn(secret, asked["question"])
                 self.assertEqual(self.shop.versions_shown()["engine/pay.txt"]["trunk"], [line])
 
+    def test_a_secret_on_the_line_below_its_name_is_left_out_too(self):
+        self.shop.trunk_moves("engine/keys.txt", "password:\n  opening\n")
+        self.assertEqual(self.shop.rebase(), 0, self.shop.output)
+        self.shop.writes_a_test_for("coins")
+        self.shop.write("engine/keys.txt", "password:\n  swordfish\n")
+        self.another_scenario_is_committed("coins")
+        self.shop.trunk_moves("engine/keys.txt", "password:\n  hunter2\n")
+
+        self.assertNotEqual(self.shop.rebase(), 0)
+
+        (asked,) = self.shop.asked()
+        self.assertIn("engine/keys.txt. Trunk has: .... The story has: ....", asked["question"])
+
+    def test_a_secret_in_a_files_name_is_never_told_to_mainline(self):
+        self.shop.writes_a_test_for("coins")
+        self.shop.write("engine/password=hunter2", "one\n")
+        self.another_scenario_is_committed("coins")
+        self.shop.trunk_moves("engine/password=hunter2", "two\n")
+
+        self.assertNotEqual(self.shop.rebase(), 0)
+        (asked,) = self.shop.asked()
+        self.assertEqual(self.shop.picks("Keep trunk's version"), 0, self.shop.output)
+
+        self.assertIn("engine/password=...", asked["question"])
+        self.assertNotIn("hunter2", asked["question"] + str(self.shop.mends_mainline_was_told()))
+
+    def test_a_picture_both_changed_is_mine_to_decide(self):
+        self.shop.trunk_moves("engine/till.png", "\0till\n")
+        self.assertEqual(self.shop.rebase(), 0, self.shop.output)
+        self.shop.writes_a_test_for("coins")
+        self.shop.write("engine/till.png", "\0till with coins\n")
+        self.another_scenario_is_committed("coins")
+        self.shop.trunk_moves("engine/till.png", "\0till with notes\n")
+
+        self.assertNotEqual(self.shop.rebase(), 0)
+
+        self.assertEqual(self.shop.versions_shown(), {"engine/till.png": {
+            "trunk": ["(no text to show)"], "story": ["(no text to show)"]}})
+
     def test_a_very_long_line_doesnt_hold_the_question_up(self):
         self.shop.trunk_moves("engine/pay.txt", "x" * 300_000 + "\n")
         began = time.monotonic()
@@ -259,6 +298,16 @@ class MyAnswerIsAllItNeeds(AFinishedStory):
             self.assertIn("Trunk has: takes cash only. The story has: takes cash takes cards.", self.shop.output)
         self.assertNotEqual(self.shop.runs_the_command(f"{self.shop.cycle()} unasked keep story"), 0)
         self.assertEqual(self.shop.head(), self.was)
+
+    def test_my_app_names_the_version_that_would_be_kept_however_the_step_is_written(self):
+        self.asked_about("takes cash only\n")
+
+        for given in ("-- trunk", "'trunk'", "tr''unk"):
+            self.assertEqual(self.shop.runs_in_the_shell(f"{self.shop.cycle()} keep {given}"), "ask", given)
+            self.assertIn("Keep trunk's version", self.shop.output, given)
+        for given in ("trunk story", "--other trunk", ""):
+            self.assertEqual(self.shop.runs_in_the_shell(f"{self.shop.cycle()} keep {given}"), "ask", given)
+            self.assertIn("Keep a version with this command", self.shop.output, given)
 
     def test_my_apps_question_is_the_only_one_my_agent_asks_me_there(self):
         self.asked_about("takes cash only\n")
