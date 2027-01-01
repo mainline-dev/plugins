@@ -804,11 +804,14 @@ class Story:
         """Writes down a fault the cycle mended, by its kind, with what went
         wrong and what the cycle did about it, and says both. Mainline is
         told for the story's history: now if it answers, and otherwise once
-        a later step has been taken."""
-        mend = {"fault": fault, "what": one_line(what)[:MOST_SAID], "did": one_line(did)[:MOST_SAID],
-                "step": self.taking, "at": now()}
+        a later step has been taken. What it is told is kept short, and is
+        cut only once what reads like an email address or a key is out of
+        it, so no part of one is left where the cut falls."""
+        what, did = one_line(what), one_line(did)
+        mend = {"fault": fault, "what": for_mainlines_history(what)[:MOST_SAID],
+                "did": for_mainlines_history(did)[:MOST_SAID], "step": self.taking, "at": now()}
         self.note(mended=[*(self.known.get("mended") or []), mend])
-        print(f"{mend['what']} {mend['did']}", flush=True)
+        print(f"{what} {did}", flush=True)
         tell_mainline_what_was_mended(self)
 
     def forget(self):
@@ -1695,8 +1698,7 @@ def tell_mainline_what_was_mended(story):
     waiting = [mend for mend in mends if not mend.get("told")]
     for mend in waiting:
         answer = post_to_mainline(newest_pass(story.known), "mended",
-                                  {**{name: mend[name] for name in ("fault", "step", "at")},
-                                   **{name: for_mainlines_history(mend[name]) for name in ("what", "did")}}, wait=5)
+                                  {name: mend[name] for name in ("fault", "what", "did", "step", "at")}, wait=5)
         if answer and (answer[0] is None or answer[0].startswith("5")):
             break
         mend["told"] = True

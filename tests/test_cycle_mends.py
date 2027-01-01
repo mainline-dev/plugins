@@ -994,6 +994,23 @@ class WhatMainlineIsToldOfAFilesName(unittest.TestCase):
         self.assertNotIn("ada@example.com", told)
         self.assertNotIn("9f8e7d6c5b4a3f2e1d0c", told)
 
+    def test_an_address_where_what_is_told_is_cut_short_is_kept_from_mainline_too(self):
+        for before in (196, 202, 208):
+            with self.subTest(before):
+                shop = Shop()
+                self.addCleanup(shop.close)
+                shop.suite_is_loud("junit")
+                shop.mainline_will_answer(201, said="recorded")
+                shop.start(reports=True)
+                shop.scenario_is_committed("cards")
+                shop.write("notes/" + "a" * before + " ada@example.com.txt", "left by something else\n")
+
+                self.assertEqual(shop.review(), 0, shop.output)
+
+                told = shop.mends_mainline_was_told()
+                self.assertEqual(len(told), 1)
+                self.assertNotIn("ada@", json.dumps(told))
+
 
 class AFileLeftApartThatIsStagedByHand(unittest.TestCase):
     """The cycle left a file as it is, and somebody stages it with git
