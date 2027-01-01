@@ -1,4 +1,4 @@
-# Repository secret-scan configuration for CI (.github/workflows/security.yml).
+# Repository secret-scan configuration for CI (.github/workflows/ci.yml).
 
 [extend]
 useDefault = true
