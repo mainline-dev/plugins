@@ -3209,6 +3209,29 @@ def of_the_shell(cwd, command):
     return None
 
 
+def of_codexs_shell(asked, command):
+    """What to tell Codex about a shell command: no and why, or None to leave
+    it to Codex's own rules, which ask the developer before a step of theirs
+    only when it is written as those rules expect."""
+    if only_mentions(command):
+        return None
+    parts, plain = segments(command)
+    runs = step_run_by(words_of(parts[0])) if plain else []
+    # What a step is given, such as a commit's message, only mentions another.
+    step = None if runs and runs[0] not in CODEX_ASKS else THEIRS.search(command)
+    theirs = step or any(step_run_by(words_of(part))[:1] == [each] for part in parts for each in CODEX_ASKS)
+    if theirs and not PLAIN.fullmatch(command.strip()):
+        return "deny", ("Codex asks the developer before this step only when it is run as a plain command: the "
+                        "script's full path, not quoted, then the step and its arguments, with nothing before or "
+                        "after.")
+    if step and settled(step.group(1), asked, command):
+        at = step.start(1)
+        return "deny", ("This needs no answer from the developer, but Codex's rules ask before it. Run it this way "
+                        f"instead, and Codex won't ask:\n{command[:at]}unasked {command[at:]}")
+    joined = of_the_shell(asked.get("cwd") or ".", command) if not step else None
+    return joined if joined and joined[0] == "deny" else None
+
+
 def waits_for_them(asked, command):
     """The first step of the developer's in a shell command that needs their
     answer, and the command from that step on, or None when none does. A
@@ -3227,24 +3250,8 @@ def hook(asked, codex=False):
     wants = asked.get("tool_input", {})
     if asked.get("tool_name") == "Bash" and not codex:
         return of_the_shell(asked.get("cwd") or ".", wants.get("command", ""))
-    if asked.get("tool_name") == "Bash" and only_mentions(wants.get("command", "")):
-        return None
     if asked.get("tool_name") == "Bash":
-        parts, plain = segments(wants["command"])
-        runs = step_run_by(words_of(parts[0])) if plain else []
-        # What a step is given, such as a commit's message, only mentions another.
-        step = None if runs and runs[0] not in CODEX_ASKS else THEIRS.search(wants["command"])
-        theirs = step or any(step_run_by(words_of(part))[:1] == [each] for part in parts for each in CODEX_ASKS)
-        if theirs and not PLAIN.fullmatch(wants["command"].strip()):
-            return "deny", ("Codex asks the developer before this step only when it is run as a plain command: the "
-                            "script's full path, not quoted, then the step and its arguments, with nothing before or "
-                            "after.")
-        if step and codex and settled(step.group(1), asked, wants["command"]):
-            at = step.start(1)
-            return "deny", ("This needs no answer from the developer, but Codex's rules ask before it. Run it this way "
-                            f"instead, and Codex won't ask:\n{wants['command'][:at]}unasked {wants['command'][at:]}")
-        joined = of_the_shell(asked.get("cwd") or ".", wants.get("command", "")) if not step else None
-        return joined if joined and joined[0] == "deny" else None
+        return of_codexs_shell(asked, wants.get("command", ""))
     if asked.get("tool_name") == "apply_patch":
         paths = PATCHED.findall(wants.get("command", ""))
     elif asked.get("tool_name") in EDITS:
