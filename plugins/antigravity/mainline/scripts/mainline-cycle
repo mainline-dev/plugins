@@ -802,6 +802,12 @@ class Story:
         tree = more.pop("tree", None) or self.checkout.snapshot()
         self.keep(step="ready", agreed={}, base=tree, tree=tree, **more)
 
+    def suite_has_passed(self, **more):
+        """Remembers that the whole suite has passed on the refactorings
+        made, so none of them waits for it or is waiting to be dropped, and
+        anything more the step came to, in that one write."""
+        self.committed(unchecked=[], needed=None, **more)
+
     def remember_commit(self, **more):
         """Clears the scenario's runs, resets the checkout for the next
         scenario, and remembers the new commit, in that one write."""
@@ -2279,7 +2285,7 @@ def on_a_newer_trunk(story):
                   "there, so they can't be pushed. Ask the developer what to do.",
                   f"The story's commits were put onto a newer trunk with git itself, and the {failing} fails on them "
                   "there, so they can't be pushed.")
-    story.committed(commits=commits, unchecked=[], needed=None)
+    story.suite_has_passed(commits=commits)
     story.mended("commits_moved", "The story's commits were put onto a newer trunk with git itself, and hold the same "
                  "changes.", "The linter and the suite passed on them there, so the cycle carried on from them.")
     return True
@@ -2482,7 +2488,7 @@ def check_together(story):
         story.ready()
     doing = doing or story.begins()
     if story.test(story.known["suite"], story.known["reports"])[0]:
-        story.committed(unchecked=[], needed=None, doing=None)
+        story.suite_has_passed(doing=None)
         print(SUITE_PASSES)
         return
     at, failed = first_to_break(story, doing)
@@ -2549,9 +2555,8 @@ def drop_one(story, doing, at, failed):
     if conflicts or (later and rebased_fails(story)):
         raise needed_by_later(story, doing, at, failed)
     moved = dict(zip(after, git("rev-list", "--reverse", f"{commit}^..HEAD").split()))
-    story.committed(commits=[moved.get(each, each) for each in story.known["commits"] if each != commit],
-                    suggested=without_made(story.known["suggested"], [made[at]["number"]]), unchecked=[], needed=None,
-                    doing=None)
+    story.suite_has_passed(commits=[moved.get(each, each) for each in story.known["commits"] if each != commit],
+                           suggested=without_made(story.known["suggested"], [made[at]["number"]]), doing=None)
     print(f"Dropped {name}, because {with_it(failed)}. Its commit was {commit}. Tell the developer which was dropped and "
           f"why.\n{SUITE_PASSES}")
 
@@ -2590,9 +2595,8 @@ def drop_those(story, made):
     it, as the developer chose. The suite has passed on what is left."""
     gone, names = {each["commit"] for each in made}, ", ".join(called(story, made))
     story.checkout.git("reset", "-q", "--hard", f"{made[0]['commit']}^")
-    story.committed(commits=[each for each in story.known["commits"] if each not in gone],
-                    suggested=without_made(story.known["suggested"], [each["number"] for each in made]), unchecked=[],
-                    needed=None)
+    story.suite_has_passed(commits=[each for each in story.known["commits"] if each not in gone],
+                           suggested=without_made(story.known["suggested"], [each["number"] for each in made]))
     print(f"Dropped {names}. {SUITE_PASSES}")
 
 
