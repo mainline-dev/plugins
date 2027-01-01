@@ -1010,6 +1010,10 @@ class Story:
         show(failures or said[-SHOWN:])
         return False, failures or said[-NOTED:]
 
+    def suite_passes(self):
+        """Runs the story's own suite. Whether it passed."""
+        return self.test(self.known["suite"], self.known["reports"])[0]
+
     def broken(self):
         """Each older acceptance test the suite's last run failed: a test in
         the tester's paths other than the ones its run left failing."""
@@ -2404,7 +2408,7 @@ def tidy(story, args):
         passed, said = story.lint()
         if not passed:
             show(said[-SHOWN:])
-        if not passed or not story.test(story.known["suite"], story.known["reports"])[0]:
+        if not passed or not story.suite_passes():
             why = "The linter or the suite refuses the refactoring."
     if why:
         story.checkout.put_back(story.known["base"])
@@ -2459,7 +2463,7 @@ def made(story):
               + "\nIf one fails, put the refactoring right and run mainline-cycle green again. When they pass, commit it "
               "on its own. The whole suite runs once, after the last refactoring.")
         return
-    if not story.test(story.known["suite"], story.known["reports"])[0]:
+    if not story.suite_passes():
         raise Stop(f"The suite fails with the {what}, so it can't be committed. {again}")
     story.keep(step=passes, trailer=agents_line())
     print(f"The linter and the suite pass. Next: commit the {what}, on its own.")
@@ -2487,7 +2491,7 @@ def check_together(story):
     else:
         story.ready()
     doing = doing or story.begins()
-    if story.test(story.known["suite"], story.known["reports"])[0]:
+    if story.suite_passes():
         story.suite_has_passed(doing=None)
         print(SUITE_PASSES)
         return
@@ -2527,7 +2531,7 @@ def passes_at(story, doing, commit):
     git("read-tree", doing["tree"], index=index)
     put_in(git, {path: blob_at(git, commit, path) for path in changed}, commit, index)
     story.checkout.put_back(git("write-tree", index=index).strip())
-    return story.test(story.known["suite"], story.known["reports"])[0]
+    return story.suite_passes()
 
 
 def blob_at(git, commit, path):
