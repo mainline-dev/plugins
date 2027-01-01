@@ -264,6 +264,17 @@ BRINGS_IN = re.compile(r"(require(_relative)?|include|import|from\s+\S+\s+import
 # A comment or a decorator, which belongs to the test it is straight above.
 ABOVE_A_TEST = re.compile(r"(#(?!!)|//|@)")
 THEIRS = re.compile(r"mainline-cycle['\"]?\s+(start|built|agree|drop|stop|abandon|wrong|unfixed|keep)\b")
+# Programs that only read the words they are given, so they can't run a step those words name, and the parts of git that
+# are like them. An option that could run something, or write it where it could be run, is not for them.
+READERS = ("cat", "cd", "cut", "egrep", "fgrep", "grep", "head", "ls", "rg", "tail", "tr", "true", "wc")
+GIT_READERS = ("diff", "grep", "log", "show", "status")
+RUNS_MORE = re.compile(r"--(?:pre|hostname-bin|op|ou|ext).*|-\w*O.*", re.DOTALL)
+# What the shell takes as one: a character after a backslash, and what is in quotes. Inside double quotes it still works
+# some things out, and can run a command for them.
+QUOTED = re.compile(r"""\\.|'[^']*'|"(?:\\.|[^"\\])*\"""", re.DOTALL)
+WORKED_OUT = re.compile(r"`|\$[({\[]")
+# Where errors go when nobody wants to see them apart. Nothing is kept there.
+ERRORS_ELSEWHERE = re.compile(r"(?<=\s)2>(?:&1|\s?/dev/null)(?=[\s|;&]|$)")
 # The steps Codex runs outside its sandbox: those it asks the developer
 # about first, and the rest. Its hooks can't have it ask, but its rules can.
 CODEX_ASKS = ("start", "built", "agree", "drop", "stop", "abandon", "wrong", "unfixed", "keep")
@@ -3141,6 +3152,26 @@ def step_run_by(words):
     return words[1:] if names_a_step(words) else []
 
 
+def only_reads(words):
+    """Whether these words run a program that only reads the rest of them."""
+    if words[:1] == ["sed"]:
+        return words[1:2] == ["-n"] and bool(re.fullmatch(r"[\d,$]+p", " ".join(words[2:3]))) and \
+            not any(word.startswith("-") for word in words[3:])
+    reads = words[0] in READERS if words[:1] != ["git"] else words[1:2] and words[1] in GIT_READERS
+    return bool(reads) and not any(map(RUNS_MORE.fullmatch, words))
+
+
+def only_mentions(command):
+    """Whether a shell command can't run a step of the cycle it names, as
+    every program in it only reads what it is given. Anything this can't be
+    sure of counts as running it, so the developer is asked."""
+    command = ERRORS_ELSEWHERE.sub(" ", command)
+    if "#" in QUOTED.sub("", command) or any(each[0] == '"' and WORKED_OUT.search(re.sub(r"\\.", "", each, flags=re.DOTALL))
+                                             for each in QUOTED.findall(command)):
+        return False
+    return all(words and only_reads(words) for words in (words_of(part) for part in segments(command)[0] if part.strip()))
+
+
 def of_the_shell(cwd, command):
     """What to tell an app about a shell command: a decision and why, or None
     to leave it to the app. A step of the cycle's is allowed when it is this
@@ -3151,6 +3182,8 @@ def of_the_shell(cwd, command):
     if not plain and any(map(step_run_by, each)):
         return "deny", ("A step of the cycle runs alone, so nothing else is allowed along with it. Run it as one plain "
                         "command: no pipe, redirect or variable, and nothing before or after it.")
+    if only_mentions(command):
+        return None
     # Read from the words themselves: a name with quotes in it is the same step to the shell.
     step = step_run_by(each[0]) if plain else []
     waits = waits_for_them({"cwd": cwd}, shlex.join(["mainline-cycle", *step]) if step else command)
@@ -3180,6 +3213,8 @@ def hook(asked, codex=False):
     wants = asked.get("tool_input", {})
     if asked.get("tool_name") == "Bash" and not codex:
         return of_the_shell(asked.get("cwd") or ".", wants.get("command", ""))
+    if asked.get("tool_name") == "Bash" and only_mentions(wants.get("command", "")):
+        return None
     if asked.get("tool_name") == "Bash":
         step = THEIRS.search(wants.get("command", ""))
         theirs = step or any(step_run_by(words_of(part))[:1] == [each] for part in segments(wants.get("command", ""))[0]
