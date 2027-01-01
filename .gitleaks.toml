@@ -1,0 +1,11 @@
+# Repository secret-scan configuration for CI (.github/workflows/security.yml).
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Fake placeholder API key in specialist check unit test"
+condition = "AND"
+regexTarget = "line"
+paths = ['''(?:^|/)tests/test_specialist_check\.py$''']
+regexes = ['''sk-the-key-0123456789''']
