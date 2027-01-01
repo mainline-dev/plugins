@@ -179,6 +179,7 @@ import os
 import pathlib
 import platform
 import re
+import secrets
 import shlex
 import subprocess
 import sys
@@ -3555,6 +3556,69 @@ def with_session_and_machine(arguments, session):
     return {**wants, **named}, reason
 
 
+class Question:
+    """The last question one session of an app asked its person with
+    wait_for_person, as the plugin remembers it on this machine: the key sent
+    with it, which tells Mainline whose wait it is, and its story. Kept out of
+    any checkout, since an agent can ask from anywhere."""
+
+    def __init__(self, session):
+        home = os.environ.get("XDG_STATE_HOME") or pathlib.Path.home() / ".local" / "state"
+        name = hashlib.sha256(session.encode()).hexdigest()
+        self.file = pathlib.Path(home) / "mainline" / "waits" / f"{name}.json"
+        try:
+            self.known = json.loads(self.file.read_text())
+        except (OSError, ValueError):
+            self.known = {}
+
+    def note(self, **more):
+        self.known = {**self.known, **more}
+        self.file.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        put(self.file, json.dumps(self.known))
+
+    def asked(self, story_id):
+        """The key to send with a question now asked on the story. A session
+        keeps one key, so a question Mainline refuses, as one is open already,
+        leaves that one waited for."""
+        self.note(key=self.known.get("key") or secrets.token_urlsafe(32), story=story_id)
+        return self.known["key"]
+
+    def stands(self):
+        """How Mainline says the question stands."""
+        _, said = post_to_mainline({"url": MAINLINE_RUNS[0], "token": self.known["key"]}, "waits",
+                                   {"story_id": self.known["story"]}, wait=10)
+        return said.get("wait")
+
+
+def with_wait_key(tool, arguments, session):
+    """A question's arguments, with the key the plugin waits for its answer
+    with. Without one the question is asked all the same, and nothing waits."""
+    if tool != "wait_for_person" or not isinstance(arguments.get("story_id"), str):
+        return arguments
+    try:
+        return {**arguments, "agent_wait_key": Question(session).asked(arguments["story_id"])}
+    except OSError:
+        return arguments
+
+
+CARRY_ON = ("Mainline: your person has settled the question you asked on story {story}. Call get_story with that story_id: what "
+            "they said is under answer_to_you. Then carry on with the story from there. An answer that says they will decide in "
+            "your own app decides nothing: wait for them there.")
+ASKS_EVERY = 5  # seconds between asking Mainline whether a question still waits
+
+
+def wait(args):
+    """Run by an app as its agent's turn ends: waits until the question the
+    agent has open is answered, then has the app's agent carry on. What to
+    exit with."""
+    question = Question(json.load(sys.stdin)["session_id"])
+    while question.stands() != "answered":
+        time.sleep(args.every)
+    # Claude Code runs this in the background, and wakes its agent with what it says when it ends with 2.
+    print(CARRY_ON.format(story=question.known["story"]), file=sys.stderr)
+    return 2
+
+
 def named_session(asked, codex=False):
     """A call to one of Mainline's own tools from a Claude Code or Codex
     session, with the session named in it, so Mainline shows each session as
@@ -3572,6 +3636,7 @@ def named_session(asked, codex=False):
     if not asked.get("session_id"):
         return {"hookEventName": "PreToolUse", "permissionDecision": "ask", "permissionDecisionReason": asks} if asks else None
     updated, reason = with_session_and_machine(asked.get("tool_input"), asked["session_id"])
+    updated = with_wait_key(tool.rpartition("__")[2], updated, asked["session_id"])
     return {"hookEventName": "PreToolUse", "permissionDecision": "ask" if asks else "allow",
             "permissionDecisionReason": asks or reason, "updatedInput": updated}
 
@@ -3935,6 +4000,8 @@ def main():
             step.add_argument("job")
         step.set_defaults(do=do)
     steps.add_parser("hook").add_argument("agent", nargs="?", choices=["codex", "antigravity", "grok"])
+    step = steps.add_parser("wait", help="the plugin's hook: waits for the answer to the question the agent has open")
+    step.add_argument("--every", type=float, default=ASKS_EVERY, metavar="SECONDS", help="how often to ask Mainline")
     for name, do in (("fix", fix), ("unfixed", unfixed)):
         step = steps.add_parser(name)
         step.add_argument("number", type=int, help="the security problem's number")
@@ -3964,6 +4031,8 @@ def main():
     if args.step == "hook":
         answer_hook(args.agent)
         return 0
+    if args.step == "wait":
+        return wait(args)
     sys.stdout, sys.stderr = Quoting(sys.stdout), Quoting(sys.stderr)
     try:
         return stepped(parser, args)

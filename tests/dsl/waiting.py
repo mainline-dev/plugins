@@ -1,0 +1,30 @@
+"""Steps for a coding agent that stops to ask its person something, with the
+Mainline plugin in its app. The plugin's own hooks are real, run as the app
+runs them. The app and Mainline are stood in for."""
+
+CLAUDE_CODE = "Claude Code"
+
+
+class WaitingDSL:
+    def agent_asks(self, app=CLAUDE_CODE):
+        """The coding agent in the app asks its person a question on its
+        story, and Mainline takes it."""
+        self.driver.agent_asks(app)
+
+    def agents_turn_ends(self, app=CLAUDE_CODE):
+        """The coding agent in the app finishes its turn."""
+        self.driver.agents_turn_ends(app)
+
+    def pick_an_answer(self, app=CLAUDE_CODE):
+        """The person picks an answer in Mainline to the question the agent
+        in the app asked last."""
+        self.driver.pick_an_answer(app)
+
+    def agent_is_waiting(self, app=CLAUDE_CODE):
+        """Whether the plugin in the app is waiting for an answer."""
+        return self.driver.agent_is_waiting(app)
+
+    def agent_carries_on(self, app=CLAUDE_CODE):
+        """Whether the app has its agent carry on after its turn ended, told
+        to read the answer on its story. Waits for the plugin to be done."""
+        return self.driver.agent_carries_on(app)

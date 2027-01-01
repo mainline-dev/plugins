@@ -1,0 +1,147 @@
+"""How the steps in tests/dsl/waiting.py do their work: each app's hooks are
+run by the command its plugin names, with what the app would give them."""
+
+import json
+import pathlib
+import re
+import signal
+import subprocess
+import time
+
+from drivers.shop import OWN_STORY, Shop
+
+PLUGINS = pathlib.Path(__file__).resolve().parent.parent.parent / "plugins"
+LONGEST = 20  # seconds a test waits for the plugin before it gives up
+
+# Stands in for curl, and for what Mainline answers a plugin that asks about
+# the question its key was sent with.
+MAINLINE = """#!/usr/bin/env python3
+import json, os, pathlib, sys
+room, given = pathlib.Path(os.environ["ROOM"]), sys.argv[1:]
+if not given[-1].endswith("/api/waits"):
+    sys.exit(7)
+def after(flag, starts=""):
+    return [given[at + 1] for at, each in enumerate(given[:-1]) if each == flag and given[at + 1].startswith(starts)][0]
+key = pathlib.Path(after("-H", "@")[1:]).read_text().strip().removeprefix("Authorization: Bearer ")
+story = json.loads(pathlib.Path(after("--data-binary")[1:]).read_text())["story_id"]
+asked = json.loads((room / "questions.json").read_text()).get(key)
+with open(room / "waits.log", "a") as log:
+    log.write(given[-1] + "\\n")
+pathlib.Path(after("-o")).write_text(json.dumps(asked if asked and story == "STORY" else {"wait": "unknown"}))
+print(200, end="")
+""".replace("STORY", OWN_STORY)
+
+
+class ClaudeCode:
+    hooks = PLUGINS / "claude" / "mainline" / "hooks" / "hooks.json"
+    root = "${CLAUDE_PLUGIN_ROOT}"
+
+    def __init__(self):
+        self.session = "session-claude"
+
+    def read(self, event):
+        return json.loads(self.hooks.read_text())["hooks"].get(event, [])
+
+    def hook(self, event):
+        """The command hook the plugin has for the event, or None."""
+        return next((hook for each in self.read(event) for hook in each["hooks"]), None)
+
+    def about_to_call(self, tool, arguments):
+        return {"hook_event_name": "PreToolUse", "session_id": self.session,
+                "tool_name": f"mcp__plugin_mainline_mainline__{tool}", "tool_input": arguments}
+
+    def sent_on(self, said):
+        return said["hookSpecificOutput"]["updatedInput"]
+
+    def turn_over(self):
+        return {"hook_event_name": "Stop", "session_id": self.session, "stop_hook_active": False}
+
+    def carries_on_with(self, hook, code, out, err):
+        """A background hook of Claude Code's wakes the session by ending
+        with 2, and Claude is shown its errors."""
+        return err if hook.get("asyncRewake") and code == 2 else None
+
+
+APPS = {"Claude Code": ClaudeCode}
+
+
+class WaitingDriver:
+    def _shop(self):
+        if not hasattr(self, "_waiting_shop"):
+            self._waiting_shop = shop = Shop()
+            self.to_close.append(shop)
+            shop._script(shop.room / "bin" / "curl", MAINLINE)
+            (shop.room / "questions.json").write_text("{}")
+            shop.surroundings["XDG_STATE_HOME"] = str(shop.room / "state")
+            self._apps, self._keys, self._ended, self._asked = {}, {}, {}, 0
+            self.to_close.insert(0, type("Waits", (), {"close": staticmethod(self._end_waits)})())
+        return self._waiting_shop
+
+    def _end_waits(self):
+        for ran in self._ended.values():
+            if ran.poll() is None:
+                subprocess.os.killpg(ran.pid, signal.SIGKILL)
+            ran.communicate()
+
+    def _app(self, name):
+        self._shop()
+        return self._apps.setdefault(name, APPS[name]())
+
+    def _run_hook(self, app, event, given, seconds=LONGEST):
+        """Starts the hook the plugin has for the event, as the app would,
+        but asking often and for no longer than these seconds."""
+        shop, hook = self._shop(), app.hook(event)
+        if hook is None:
+            return None
+        command = hook["command"].replace(f"{app.root}/scripts/", f"{shop.room}/bin/")
+        command = re.sub(r"--for \d+", f"--for {seconds} --every 0.1", command)
+        ran = subprocess.Popen(["sh", "-c", command], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                               text=True, cwd=shop.checkout, env=shop.around(), start_new_session=True)
+        ran.stdin.write(json.dumps({"cwd": str(shop.checkout), **given}))
+        ran.stdin.close()
+        ran.stdin = None
+        return ran
+
+    def _mainline_has(self, key, **said):
+        questions = self._shop().room / "questions.json"
+        questions.write_text(json.dumps({**json.loads(questions.read_text()), key: said}))
+
+    def agent_asks(self, name):
+        app = self._app(name)
+        asks = app.about_to_call("wait_for_person", {"story_id": OWN_STORY, "reason": "Which?", "options": ["A", "B"]})
+        said, _ = self._run_hook(app, "PreToolUse", asks).communicate(timeout=LONGEST)
+        self._keys[name] = app.sent_on(json.loads(said)).get("agent_wait_key")
+        self._asked += 1
+        self._mainline_has(self._keys[name], wait="waiting", question=f"question-{self._asked}")
+
+    def _now(self, name, wait):
+        asked = json.loads((self._shop().room / "questions.json").read_text())[self._keys[name]]
+        self._mainline_has(self._keys[name], **{**asked, "wait": wait})
+
+    def pick_an_answer(self, name):
+        self._now(name, "answered")
+
+    def agents_turn_ends(self, name):
+        app = self._app(name)
+        ran = self._run_hook(app, "Stop", app.turn_over())
+        if ran:
+            self._ended[name] = ran
+
+    def agent_is_waiting(self, name):
+        """Gives the plugin time to ask Mainline at least twice."""
+        ran, log = self._ended.get(name), self._shop().room / "waits.log"
+        before = len(log.read_text().splitlines()) if log.exists() else 0
+        until = time.monotonic() + LONGEST
+        while ran and ran.poll() is None and time.monotonic() < until:
+            if log.exists() and len(log.read_text().splitlines()) >= before + 2:
+                return True
+            time.sleep(0.05)
+        return False
+
+    def agent_carries_on(self, name):
+        ran = self._ended.get(name)
+        if not ran:
+            return False
+        out, err = ran.communicate(timeout=LONGEST)
+        told = self._app(name).carries_on_with(self._app(name).hook("Stop"), ran.returncode, out, err)
+        return bool(told) and OWN_STORY in told and "get_story" in told
