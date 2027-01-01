@@ -3584,9 +3584,12 @@ class Question:
         return self.known["key"]
 
     def stands(self):
-        """How Mainline says the question stands, and which question it is."""
-        _, said = post_to_mainline({"url": MAINLINE_RUNS[0], "token": self.known["key"]}, "waits",
-                                   {"story_id": self.known["story"]}, wait=10)
+        """How Mainline says the question stands, and which question it is.
+        While Mainline gives no answer, the question still waits."""
+        status, said = post_to_mainline({"url": MAINLINE_RUNS[0], "token": self.known["key"]}, "waits",
+                                        {"story_id": self.known["story"]}, wait=10)
+        if status is None or status == "429" or status.startswith("5"):
+            return "waiting", None
         return said.get("wait"), said.get("question")
 
 
@@ -3610,25 +3613,40 @@ WAITS_FOR = 3600  # seconds a wait lasts, where the app's hook doesn't say
 
 def wait(args):
     """Run by an app as its agent's turn ends: waits until the question the
-    agent has open is answered, then has the app's agent carry on. Once it
-    has waited as long as it may, the turn ends, and the answer goes with the
-    story's next job. What to exit with."""
-    question = Question(json.load(sys.stdin)["session_id"])
-    if not question.known:
+    agent has open is settled, then has the app's agent carry on. What to
+    exit with."""
+    session = json.load(sys.stdin)["session_id"]
+    settled_on = settlement(session, args)
+    if not settled_on:
         return 0
-    until = time.monotonic() + args.seconds
-    stands, which = question.stands()
-    while stands != "answered":
-        if time.monotonic() >= until:
-            return 0
-        time.sleep(args.every)
-        stands, which = question.stands()
-    if which == question.known.get("passed_on"):
-        return 0
-    question.note(passed_on=which)
     # Claude Code runs this in the background, and wakes its agent with what it says when it ends with 2.
-    print(CARRY_ON.format(story=question.known["story"]), file=sys.stderr)
+    print(CARRY_ON.format(story=settled_on), file=sys.stderr)
     return 2
+
+
+def settlement(session, args):
+    """Waits for the session's question to be settled. The story it was
+    settled on, once for each question, or None when there is nothing to
+    carry on with: no question is open, the agent has its answer from its own
+    app, or the wait ran out, and then the answer goes with the story's next
+    job. None too once the app has closed, or a later turn of the session
+    waits instead."""
+    question, app, mine = Question(session), this_session(), uuid.uuid4().hex
+    if not question.known:
+        return None
+    question.note(waiter=mine)
+    until = time.monotonic() + args.seconds
+    while (stands := question.stands())[0] == "waiting":
+        if time.monotonic() >= until or (app and not still_open(app)):
+            return None
+        time.sleep(args.every)
+        question = Question(session)
+        if question.known.get("waiter") != mine:
+            return None
+    if stands[0] not in ("answered", "settled") or stands[1] == question.known.get("passed_on"):
+        return None
+    question.note(passed_on=stands[1])
+    return question.known["story"]
 
 
 def named_session(asked, codex=False):

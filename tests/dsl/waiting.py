@@ -35,3 +35,17 @@ class WaitingDSL:
         """Whether the plugin in the app lets its agent's turn end there and
         then: it waits for nothing, and says nothing."""
         return self.driver.agent_stops(app)
+
+    def can_type_while_it_waits(self, app=CLAUDE_CODE):
+        """Whether the app takes what the person types, there and then, while
+        the plugin waits."""
+        return self.driver.can_type_while_it_waits(app)
+
+    def answer_in_the_app(self, app=CLAUDE_CODE):
+        """The person answers the agent in the app itself. The agent tells
+        Mainline it has started work again, as its instructions say."""
+        self.driver.answer_in_the_app(app)
+
+    def agent_is_left_to_its_work(self, app=CLAUDE_CODE):
+        """Whether the plugin stops waiting, and says nothing to the agent."""
+        return self.driver.agent_stops(app)

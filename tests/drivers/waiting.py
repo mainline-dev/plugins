@@ -93,17 +93,21 @@ class WaitingDriver:
         self._shop()
         return self._apps.setdefault(name, APPS[name]())
 
-    def _run_hook(self, app, event, given, seconds=LONGEST):
-        """Starts the hook the plugin has for the event, as the app would,
-        but asking often and for no longer than these seconds."""
-        shop, hook = self._shop(), app.hook(event)
-        if hook is None:
-            return None
-        command = hook["command"].replace(f"{app.root}/scripts/", f"{shop.room}/bin/")
+    def _as_run(self, app, event, seconds):
+        """The command of the plugin's hook for the event, from the shop's
+        copy of the scripts. A wait asks often, and lasts these seconds."""
+        command = app.hook(event)["command"].replace(f"{app.root}/scripts/", f"{self._shop().room}/bin/")
         if event == "Stop":
             command = re.sub(r" --for \d+", f" --for {seconds}", command) + " --every 0.1"
-        ran = subprocess.Popen(["sh", "-c", command], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                               text=True, cwd=shop.checkout, env=shop.around(), start_new_session=True)
+        return command
+
+    def _run_hook(self, app, event, given, seconds=LONGEST):
+        """Starts the hook the plugin has for the event, as the app would."""
+        shop = self._shop()
+        if app.hook(event) is None:
+            return None
+        ran = subprocess.Popen(["sh", "-c", self._as_run(app, event, seconds)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                               stderr=subprocess.PIPE, text=True, cwd=shop.checkout, env=shop.around(), start_new_session=True)
         ran.stdin.write(json.dumps({"cwd": str(shop.checkout), **given}))
         ran.stdin.close()
         ran.stdin = None
@@ -163,3 +167,11 @@ class WaitingDriver:
         except subprocess.TimeoutExpired:
             return False
         return (ran.returncode if ran else 0, out, err) == (0, "", "")
+
+    def can_type_while_it_waits(self, name):
+        """An app holds what is typed until its hooks are done, but for one it
+        runs in the background."""
+        return self._app(name).hook("Stop").get("asyncRewake") is True
+
+    def answer_in_the_app(self, name):
+        self._now(name, "over")

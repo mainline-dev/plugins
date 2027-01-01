@@ -42,3 +42,14 @@ class MyAgentWaitsForMyAnswerAndCarriesOnByItself(WaitingDSL, Scenario):
         self.agents_turn_ends()
 
         self.assertTrue(self.agent_carries_on())
+
+    def test_answering_in_the_app_still_works(self):
+        self.agent_asks()
+        self.agents_turn_ends()
+
+        self.assertTrue(self.agent_is_waiting())
+        self.assertTrue(self.can_type_while_it_waits())
+
+        self.answer_in_the_app()
+
+        self.assertTrue(self.agent_is_left_to_its_work())
