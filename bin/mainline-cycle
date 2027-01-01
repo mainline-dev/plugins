@@ -263,7 +263,9 @@ CLOSES = re.compile(r"(end|[\])}>]+)[\]\[)(}{>;,:\s]*\Z")
 BRINGS_IN = re.compile(r"(require(_relative)?|include|import|from\s+\S+\s+import|source|use|using|\.)\s")
 # A comment or a decorator, which belongs to the test it is straight above.
 ABOVE_A_TEST = re.compile(r"(#(?!!)|//|@)")
-THEIRS = re.compile(r"mainline-cycle['\"]?\s+(start|built|agree|drop|stop|abandon|wrong|unfixed|keep)\b")
+# The steps that are the developer's to decide, and one of them named in a command.
+ASKED_ABOUT = ("start", "built", "agree", "drop", "stop", "abandon", "wrong", "unfixed", "keep")
+THEIRS = re.compile(rf"mainline-cycle['\"]?\s+({'|'.join(ASKED_ABOUT)})\b")
 # Programs that only read or print the words they are given, so they can't run a step those words name, and the parts of
 # git that are like them. An option that could run something, or write it where it could be run, is not for them.
 READERS = ("cat", "cd", "cut", "echo", "egrep", "fgrep", "grep", "head", "ls", "printf", "rg", "tail", "tr", "true", "wc")
@@ -278,8 +280,8 @@ TEXT_GIVEN = re.compile(r"""\"\$\(cat <<'(\w+)'\n(.*?)\n\1\n\s*\)\"""", re.DOTAL
 # Where errors go when nobody wants to see them apart. Nothing is kept there.
 ERRORS_ELSEWHERE = re.compile(r"(?<=\s)2>(?:&1|\s?/dev/null)(?=[\s|;&]|$)")
 # The steps Codex runs outside its sandbox: those it asks the developer
-# about first, and the rest. Its hooks can't have it ask, but its rules can.
-CODEX_ASKS = ("start", "built", "agree", "drop", "stop", "abandon", "wrong", "unfixed", "keep")
+# about first, which are above, and the rest. Its hooks can't have it ask,
+# but its rules can.
 CODEX_RUNS = ("unasked", "red", "green", "commit", "rebase", "update", "review", "suggest", "tidy", "secure",
               "fix", "status")
 # A step of the cycle's as Codex's rules see it: one plain command, whose
@@ -1347,7 +1349,7 @@ def codex_rules():
 
     return ("# Put here by mainline-cycle, and put back if they change. Codex asks the developer before\n"
             "# each step that is theirs, and runs the rest outside its sandbox.\n" +
-            rule(CODEX_ASKS, "prompt") + rule(CODEX_RUNS, "allow"))
+            rule(ASKED_ABOUT, "prompt") + rule(CODEX_RUNS, "allow"))
 
 
 def give_codex_its_rules():
@@ -3227,8 +3229,8 @@ def of_codexs_shell(asked, command):
     parts, plain = segments(command)
     runs = step_run_by(words_of(parts[0])) if plain else []
     # What a step is given, such as a commit's message, only mentions another.
-    step = None if runs and runs[0] not in CODEX_ASKS else THEIRS.search(command)
-    theirs = step or any(step_run_by(words_of(part))[:1] == [each] for part in parts for each in CODEX_ASKS)
+    step = None if runs and runs[0] not in ASKED_ABOUT else THEIRS.search(command)
+    theirs = step or any(step_run_by(words_of(part))[:1] == [each] for part in parts for each in ASKED_ABOUT)
     if theirs and not PLAIN.fullmatch(command.strip()):
         return "deny", ("Codex asks the developer before this step only when it is run as a plain command: the "
                         "script's full path, not quoted, then the step and its arguments, with nothing before or "
@@ -3936,7 +3938,7 @@ def main():
         step.set_defaults(do=do)
     step = steps.add_parser("unasked", help="run a start, a stop or a built that needs no answer from the developer, where the app "
                                             "would ask before the plain one")
-    step.add_argument("which", choices=CODEX_ASKS)
+    step.add_argument("which", choices=ASKED_ABOUT)
     step.add_argument("words", nargs=argparse.REMAINDER)
     steps.add_parser("push-check")
     steps.add_parser("commit-check").add_argument("message_file")
