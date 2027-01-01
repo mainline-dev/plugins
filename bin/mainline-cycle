@@ -216,6 +216,7 @@ MOST_ASKED = 300  # characters of one question, which is about what Mainline sho
 MOST_SAID = 300  # characters of what went wrong, or of what the cycle did, in what Mainline is told of a mend
 MOST_NAMED = 5  # files named in it
 MOST_QUOTED = 70  # characters of each version, in the question on a rebase conflict
+MOST_READ = 1000  # characters of it that are read for secrets
 BASE, TRUNKS, STORYS = 1, 2, 3  # the sides of a rebase conflict, by git's numbers for them
 # The steps that can be taken from each step the cycle can be on. A refusal
 # names them, so the main agent is told what it can do and need not guess.
@@ -1799,6 +1800,24 @@ def for_mainlines_history(said):
     return KEY.sub("...", ADDRESS.sub("...", said))
 
 
+# In code: the value after a word that says it is a secret, what signs in to an address, and a key with the marks
+# base64 has in it.
+SECRET = re.compile(r"""([\w-]*(?:passw(?:or)?d|passphrase|pwd|secret|token|credential|authorization|bearer|
+                        (?:api|access|private|signing|encryption)[\s_-]?key)[\w-]*["'`]?[\s:=>(,\[{]+)
+                        (?:(?:bearer|basic)\s+)?(?:\w{0,2}(?:"[^"]*(?:"|$)|'[^']*(?:'|$)|`[^`]*(?:`|$))|\S+)""", re.IGNORECASE | re.VERBOSE)
+SIGNS_IN = re.compile(r"(?<=://)[^\s/@]+(?=@)")
+MARKED_KEY = re.compile(r"(?=[\w/+=-]*\d)(?=[\w/+=-]*[^\W\d_])[\w/+=-]{20,}")
+
+
+def without_secrets(code):
+    """The start of a piece of code as Mainline is shown it, with what reads
+    like a secret left out. A secret that reads like any other word can't be
+    told. Only so much of the code is read, since a file can be one line of
+    any length, and that is far more than is shown."""
+    start = SECRET.sub(r"\1...", code[:MOST_READ])
+    return for_mainlines_history(MARKED_KEY.sub("...", SIGNS_IN.sub("...", start)))
+
+
 def newest_pass(known):
     """The pass of the newest job the story has had from Mainline."""
     return known.get("newest") or known.get("record") or {}
@@ -2404,9 +2423,11 @@ WHICH_VERSION = "Which version should I keep?"
 def ask_which_to_keep(trunk, undecided_commits, versions):
     """The one question on a rebase conflict that is the developer's to
     decide, with both versions shown, and the main agent told to recommend
-    one. Mainline shows only the question, so it has the start of each."""
+    one. Mainline shows only the question, so it has the start of each, with
+    what reads like a secret left out before it is cut, or part of one could
+    be left."""
     def start(lines, others):
-        return cut(" ".join(line.strip() for line in lines if line not in others) or "nothing", MOST_QUOTED)
+        return cut(without_secrets(" ".join(line.strip() for line in lines if line not in others)) or "nothing", MOST_QUOTED)
 
     shown = []
     for path, at in versions:

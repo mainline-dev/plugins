@@ -2,6 +2,7 @@
 The cycle settles what it safely can, and asks the developer once about the
 rest."""
 
+import time
 import unittest
 
 from drivers.shop import Shop
@@ -169,6 +170,37 @@ class AConflictInAppCodeIsMineToDecide(AFinishedStory):
         (asked,) = self.shop.asked()
         self.assertIn("takes cash with key", asked["question"])
         self.assertNotIn("a1b2c3d4e5f6a7b8c9d0e1f2", asked["question"])
+
+    def test_the_question_never_shows_what_reads_like_a_secret(self):
+        for line, secret, rest in (
+                ('password = "hunter2"', "hunter2", "password = ..."),
+                ("DB_PASSWORD: correct-horse", "correct-horse", "DB_PASSWORD: ..."),
+                ('{"api_key": "a few words", "till": 1}', "few words", '"api_key": ...'),
+                ("Authorization: Bearer abc.def", "abc.def", "Authorization: ..."),
+                ("secret 'open sesame' now", "sesame", "secret ... now"),
+                ("postgres://till:pa55@db/shop", "pa55", "postgres://...@db/shop"),
+                ("signs with wJalrXUtnFEMI/K7MDENG+bPxRfiCY", "K7MDENG", "signs with ..."),
+                ("-----BEGIN PRIVATE KEY----- MIIEow", "MIIEow", "PRIVATE KEY----- ..."),
+                ("the till in the big hall by the door signs with the key wJalrXUtnFEMIK7MDENGbPxRfiCYEXAMPLEKEY", "wJalr",
+                 "signs with the key ...")):
+            with self.subTest(line):
+                self.shop.trunk_moves("engine/pay.txt", f"{line}\n")
+
+                self.assertNotEqual(self.shop.rebase(), 0)
+
+                (asked,) = self.shop.asked()
+                self.assertIn(rest, asked["question"])
+                self.assertNotIn(secret, asked["question"])
+                self.assertEqual(self.shop.versions_shown()["engine/pay.txt"]["trunk"], [line])
+
+    def test_a_very_long_line_doesnt_hold_the_question_up(self):
+        self.shop.trunk_moves("engine/pay.txt", "x" * 300_000 + "\n")
+        began = time.monotonic()
+
+        self.assertNotEqual(self.shop.rebase(), 0)
+
+        self.assertLess(time.monotonic() - began, 20)
+        self.assertEqual(len(self.shop.asked()), 1)
 
     def test_a_long_version_is_cut_in_the_question_and_shown_whole_above_it(self):
         self.shop.trunk_moves("engine/pay.txt", "takes cash" + " in many coins" * 30 + "\n")
