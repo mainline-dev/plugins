@@ -81,6 +81,8 @@ from xml.sax.saxutils import quoteattr, escape
 room = pathlib.Path(os.environ["ROOM"])
 open(room / "order", "a").write("suite\\n")
 failed = []
+if (room / "database is down").exists():
+    sys.exit("no database")
 checks = sorted(check for check in pathlib.Path("checks").glob("*.sh") if check.stem != "LEFT_OUT")
 skipped = [check for check in checks if check.stem == "SKIPPED"]
 by_test = BY_TEST
@@ -291,6 +293,11 @@ class Shop:
     def suite_stops_reporting(self):
         """The next runs write no report, and leave the last one there."""
         (self.room / "no report").touch()
+
+    def suite_fails_whatever_is_there(self):
+        """The suite fails from now on for a reason outside the checkout, as
+        when a database it needs is down."""
+        (self.room / "database is down").touch()
 
     def linter_wants(self, allowed):
         """The shop's own lint command, which finds its files itself. It

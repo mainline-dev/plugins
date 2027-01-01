@@ -27,9 +27,8 @@ STORY = "ABC12345"
 LINE = 100
 
 # How the cycle says each check refused the agent's work, and what it shows of that check: the linter's own
-# complaint, or the failing test's name and its failure.
-REFUSED = {"the linter": ("mainline-cycle: The linter refuses", ["engine/pay.txt: line too long"]),
-           "the suite": ("mainline-cycle: The suite fails", ["[checks/", "the till refused"])}
+# complaint.
+REFUSED = {"the linter": ("mainline-cycle: The linter refuses", ["engine/pay.txt: line too long"])}
 
 
 # The shop already takes cash, so a test for cash passes.
@@ -142,7 +141,7 @@ class CycleDriver:
     def make_refactoring(self, title, failing):
         # The till takes what it took, said on one line.
         takes = self.shop.holds_at("HEAD", "engine/pay.txt").splitlines()
-        made = {None: ", ".join(takes), "the linter": ", ".join(takes) + " and so on" * LINE, "the suite": takes[0]}
+        made = {None: ", ".join(takes), "the linter": ", ".join(takes) + " and so on" * LINE}
         self.refactored = f"{made[failing]}\n"
         self.shop.write("engine/pay.txt", self.refactored)
 

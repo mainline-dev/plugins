@@ -54,9 +54,14 @@ them depends on what the main agent is told.
   mainline-cycle tidy NUMBER
       the main agent makes each suggestion the developer picked. This starts
       one, so it may change the code, never the tests. Then mainline-cycle
-      green runs the linter and the suite on the refactoring. One that either
-      refuses, or that changed a test, is not committed. One that passes is
-      a commit of its own: mainline-cycle commit
+      green runs the linter on the refactoring. One it refuses, or that
+      changed a test, is not committed. The main agent runs the tests for the
+      files it changed, and makes it a commit of its own: mainline-cycle
+      commit. After the last, mainline-cycle green runs the whole suite once.
+      If it fails, the cycle finds the refactoring that broke it, drops that
+      one alone and runs the suite again. When those made after it don't work
+      without it, it drops nothing and the developer is asked. Nothing is
+      pushed, and no other step taken, until the suite passes
   mainline-cycle tidy REFACTORER_JOB NUMBER
       for a team whose refactorer makes them: run it on one suggestion the
       developer picked, then commit it
@@ -96,8 +101,9 @@ ends. Some steps are the developer's to decide, and the app asks them first:
 
   mainline-cycle push-check
       the pre-push hook git runs while a story is worked here, put in place as
-      the next one is. It refuses a push while a security problem found in
-      the story isn't settled
+      the next one is. It refuses a push while the whole suite hasn't passed
+      on the refactorings made, or a security problem found in the story isn't
+      settled
 
   mainline-cycle commit-check MESSAGE_FILE
       the commit-msg hook git runs while a story is worked here. From start
@@ -212,6 +218,8 @@ STEPS_FROM = {
     "fixing": ("green", "drop", "abandon"),
     "fixed": ("commit", "green", "drop", "abandon"),
 }
+# And from ready, until the whole suite has passed on the refactorings made.
+STEPS_AFTER_A_REFACTORING = ("tidy", "green", "drop", "abandon")
 # Where the main agent writes the tests itself, it puts its own right.
 OWN_STEPS_FROM = {**STEPS_FROM, "passes": ("red", "built", "drop", "abandon")}
 OWN_TESTS = ("ready", "unlinted", "broken", "passes")  # the steps in which it may write them, before one has failed
@@ -1551,12 +1559,20 @@ def can_go_back(story, step, scenario):
 def green(story, args):
     """The main agent built the scenario itself: the
     linter and the suite run on what it changed since the tester's test
-    failed. The tests are still only the tester's."""
+    failed. The tests are still only the tester's. Between scenarios it
+    runs the whole suite on the refactorings made."""
+    if story.cut_off():
+        return check_together(story)
+    waited = unchecked(story) if story.known else []
     story.worked()
+    if waited and not unchecked(story):
+        return print(SUITE_PASSES)
     if story.known["step"] == "conflict":
         raise older_test_broken(story)
     if story.known["step"] in MAKING:
         return made(story)
+    if story.known["step"] == "ready" and unchecked(story):
+        return check_together(story)
     if story.known["step"] not in BUILDING:
         raise Stop("No test is waiting to be built for. The tester goes first: mainline-cycle red.")
     if not story.known.get("failing"):
@@ -1987,6 +2003,8 @@ def update(story, args):
 
 def drop(story, args):
     story.ready()
+    if those_to_drop(story):
+        return drop_those(story, those_to_drop(story))
     story.checkout.put_back(story.known["base"])
     story.committed()
     print(f"Everything since the last commit is gone. {next_test(story, 'the scenario')}")
@@ -2148,6 +2166,7 @@ def commit(story, args):
         more["last_scenario"] = story.checkout.head()
     if was == "tidied":
         more["suggested"] = with_made(story.known["suggested"], story.known["tidying"])
+        more["unchecked"] = [*unchecked(story), {"number": story.known["tidying"], "commit": story.checkout.head()}]
     if was == "fixed":
         more["problems"] = with_settled(story, story.known["fixing"], "fixed")
     story.remember_commit(**more)
@@ -2157,7 +2176,7 @@ def commit(story, args):
 
 
 def back_to_where_it_began(story, doing):
-    """Undoes a rebase that was cut off part way: one git left half made is
+    """Undoes a step that was cut off as it rebased: one git left half made is
     given up, and the commits and the checkout are as they were when the
     step began. Whatever the checkout held that isn't committed, such as
     something written there since, is set aside first under a ref of its
@@ -2167,7 +2186,7 @@ def back_to_where_it_began(story, doing):
                     for left in ("rebase-merge", "rebase-apply"))
     left = story.checkout.snapshot()
     if left != git("rev-parse", "HEAD^{tree}").strip():
-        kept = story.set_aside(left, "the checkout as a rebase that was cut off left it")
+        kept = story.set_aside(left, f"the checkout as {doing['step']} left it when it was cut off")
         print(f"The checkout held work that isn't committed. It is set aside, and nothing is lost: git show {kept}")
     if half_made:
         git("rebase", "--abort")
@@ -2260,7 +2279,7 @@ def on_a_newer_trunk(story):
                   "there, so they can't be pushed. Ask the developer what to do.",
                   f"The story's commits were put onto a newer trunk with git itself, and the {failing} fails on them "
                   "there, so they can't be pushed.")
-    story.committed(commits=commits)
+    story.committed(commits=commits, unchecked=[], needed=None)
     story.mended("commits_moved", "The story's commits were put onto a newer trunk with git itself, and hold the same "
                  "changes.", "The linter and the suite passed on them there, so the cycle carried on from them.")
     return True
@@ -2327,10 +2346,14 @@ def what_to_make(job, suggested):
     if not suggested:
         return "The refactorer suggested nothing, so there is nothing to make."
     if (job.get("refactorings") or {}).get("choice") != "make_them_all":
-        return "Ask the developer which of these to make. Make only those, one at a time: mainline-cycle tidy."
+        return ("Ask the developer which of these to make. Make only those, one at a time: mainline-cycle tidy. "
+                + THEN_THE_SUITE)
     return ("Make every one of these without asking, one at a time, each a commit of its own: mainline-cycle tidy. If one "
-            "fails the linter or the suite and you can't put it right, give it up with mainline-cycle drop, tell the "
-            "developer which and why, and go on to the next.")
+            "fails the linter or its tests and you can't put it right, give it up with mainline-cycle drop, tell the "
+            f"developer which and why, and go on to the next. {THEN_THE_SUITE}")
+
+
+THEN_THE_SUITE = "Once the last is committed, run the whole suite once: mainline-cycle green."
 
 
 def picked(story, number):
@@ -2347,6 +2370,11 @@ def picked(story, number):
 def with_made(suggested, number):
     """The suggestions, with the one of that number marked as made."""
     return [{**each, "made": True} if at == number else each for at, each in enumerate(suggested, 1)]
+
+
+def without_made(suggested, numbers):
+    """The suggestions, with those of these numbers waiting to be made again."""
+    return [{**each, "made": False} if at in numbers else each for at, each in enumerate(suggested, 1)]
 
 
 def tidy(story, args):
@@ -2391,9 +2419,11 @@ def starts_tidying(story, number):
 
 def made(story):
     """The main agent made the refactoring the developer picked, or fixed a
-    security problem: the linter and the suite run on what it changed. One
-    that either refuses can't be committed, and neither changes a tester's
-    test or a migration. One that changed nothing isn't made yet."""
+    security problem. The linter runs on what it changed, and for a fix the
+    suite too: a refactoring changes no behaviour, so the suite runs once,
+    after the last of them. One that either refuses can't be committed, and
+    neither changes a tester's test or a migration. One that changed nothing
+    isn't made yet."""
     what = MAKING[story.known["step"]]
     making, passes = TIDYING if story.known["step"] in TIDYING else FIXING
     again = "Put it right, then run mainline-cycle green again."
@@ -2416,10 +2446,147 @@ def made(story):
     if migrations:
         raise Stop(f"A {what} changes no migration. Put these back as they were, then run mainline-cycle green "
                    "again:\n" + "\n".join(f"  {path}" for path in migrations))
+    if making == "tidying":
+        story.keep(step=passes, trailer=agents_line())
+        print("The linter passes. Before you commit it, run the tests for the files it changed yourself:\n"
+              + "\n".join(f"  {path}" for path in changed)
+              + "\nIf one fails, put the refactoring right and run mainline-cycle green again. When they pass, commit it "
+              "on its own. The whole suite runs once, after the last refactoring.")
+        return
     if not story.test(story.known["suite"], story.known["reports"])[0]:
         raise Stop(f"The suite fails with the {what}, so it can't be committed. {again}")
     story.keep(step=passes, trailer=agents_line())
     print(f"The linter and the suite pass. Next: commit the {what}, on its own.")
+
+
+def unchecked(story):
+    """The refactorings committed since the whole suite last passed, oldest
+    first: each one's number among the suggestions, and its commit."""
+    return story.known.get("unchecked") or []
+
+
+SUITE_PASSES = "The whole suite passes with the refactorings made."
+SUITE_FIRST = ("The whole suite hasn't passed on the refactorings made, so nothing else is done with the story yet. Make any "
+               "others that were picked first. Run the suite: mainline-cycle green.")
+
+
+def check_together(story):
+    """Runs the whole suite once on every refactoring committed since it
+    last passed. When it fails, finds the one that broke it, drops that one
+    alone, and runs the linter and the suite on what is left. One cut off
+    part way begins again from the commits as they were."""
+    doing = story.cut_off()
+    if doing:
+        back_to_where_it_began(story, doing)
+    else:
+        story.ready()
+    doing = doing or story.begins()
+    if story.test(story.known["suite"], story.known["reports"])[0]:
+        story.committed(unchecked=[], needed=None, doing=None)
+        print(SUITE_PASSES)
+        return
+    at, failed = first_to_break(story, doing)
+    story.checkout.put_back(doing["tree"])
+    drop_one(story, doing, at, failed)
+
+
+def first_to_break(story, doing):
+    """Which of the refactorings the suite began to fail with, by its place
+    among them, and the tests that failed there. The suite has just failed on
+    them all, and the checkout holds each earlier one in turn while it runs
+    again. When it fails without any of them, none of them broke it."""
+    made, failed = unchecked(story), sorted(story.failed)
+    passes, fails = 0, len(made)  # how many of them it is taken to pass with, and how many it is seen to fail with
+    while fails - passes > 1:
+        middle = (passes + fails) // 2
+        if passes_at(story, doing, made[middle - 1]["commit"]):
+            passes = middle
+        else:
+            fails, failed = middle, sorted(story.failed)
+    if fails == 1 and not passes_at(story, doing, f"{made[0]['commit']}^"):
+        story.checkout.put_back(doing["tree"])
+        story.finished()
+        raise Ask("The suite fails without the refactorings too, so none of them broke it and none was dropped.",
+                  "The suite fails without the refactorings too, so none of them broke it. They are committed here and "
+                  "not pushed.", answers=[("Run the suite again", "Run mainline-cycle green.")])
+    return fails - 1, failed
+
+
+def passes_at(story, doing, commit):
+    """Whether the suite passes on the checkout as it was at an earlier
+    commit of the story. Only what the commits since then changed is put back,
+    so a file of the developer's own stays where it is."""
+    git, index = story.checkout.git, story.checkout.kept / "index"
+    changed = story.checkout.between(commit, doing["head"])
+    git("read-tree", doing["tree"], index=index)
+    put_in(git, {path: blob_at(git, commit, path) for path in changed}, commit, index)
+    story.checkout.put_back(git("write-tree", index=index).strip())
+    return story.test(story.known["suite"], story.known["reports"])[0]
+
+
+def blob_at(git, commit, path):
+    """The blob of a file in a commit, or None when it has no such file."""
+    held = git("ls-tree", commit, "--", path).split()
+    return held[2] if held else None
+
+
+def called(story, made):
+    """What the refactorer called each of these refactorings."""
+    return [one_line(story.known["suggested"][each["number"] - 1]["refactoring"]) for each in made]
+
+
+def drop_one(story, doing, at, failed):
+    """Takes the refactoring at that place out of the story's commits. When
+    those made after it can't be put where it was, or fail there, every commit
+    stays and the developer is asked."""
+    git, made = story.checkout.git, unchecked(story)
+    commit, later = made[at]["commit"], made[at + 1:]
+    name = called(story, [made[at]])[0]
+    after = git("rev-list", "--reverse", f"{commit}..{doing['head']}").split()
+    conflicts = not story.checkout.has("rebase", "-q", "--empty=keep", "--onto", f"{commit}^", commit)
+    if conflicts:
+        git("rebase", "--abort")
+    if conflicts or (later and rebased_fails(story)):
+        git("reset", "-q", "--hard", doing["head"])
+        story.checkout.put_back(doing["tree"])
+        story.note(needed=at, doing=None)
+        others = few(called(story, later))
+        raise Ask(f"{name} breaks the suite: {with_it(failed)}. Those made after it don't work without it: {others}. "
+                  "Nothing was dropped.",
+                  f"The refactoring {name} breaks the suite, and those made after it don't work without it: {others}.",
+                  answers=[("Drop it and those after it", "Run mainline-cycle drop, which they are asked to confirm.")])
+    moved = dict(zip(after, git("rev-list", "--reverse", f"{commit}^..HEAD").split()))
+    story.committed(commits=[moved.get(each, each) for each in story.known["commits"] if each != commit],
+                    suggested=without_made(story.known["suggested"], [made[at]["number"]]), unchecked=[], needed=None,
+                    doing=None)
+    print(f"Dropped {name}, because {with_it(failed)}. Its commit was {commit}. Tell the developer which was dropped and "
+          f"why.\n{SUITE_PASSES}")
+
+
+def with_it(failed):
+    """Why a refactoring is dropped, by the tests that fail with it."""
+    if not failed:
+        return "the suite fails with it, as shown above"
+    return f"{'this test fails' if len(failed) == 1 else 'these tests fail'} with it: {few(failed, MOST_NAMED)}"
+
+
+def those_to_drop(story):
+    """The refactoring that broke the suite and every one made after it, when
+    those don't work without it and the developer is to say. Otherwise none."""
+    if story.known["step"] != "ready" or story.known.get("needed") is None:
+        return []
+    return unchecked(story)[story.known["needed"]:]
+
+
+def drop_those(story, made):
+    """Drops the refactoring that broke the suite and every one made after
+    it, as the developer chose. The suite has passed on what is left."""
+    gone, names = {each["commit"] for each in made}, ", ".join(called(story, made))
+    story.checkout.git("reset", "-q", "--hard", f"{made[0]['commit']}^")
+    story.committed(commits=[each for each in story.known["commits"] if each not in gone],
+                    suggested=without_made(story.known["suggested"], [each["number"] for each in made]), unchecked=[],
+                    needed=None)
+    print(f"Dropped {names}. {SUITE_PASSES}")
 
 
 def secure(story, args):
@@ -2524,16 +2691,20 @@ def unfixed(story, args):
 
 def push_check():
     """The cycle's pre-push hook. While a story is worked, refuses a push
-    until each security problem found in it is settled. Whether to push."""
+    until the whole suite has passed on its refactorings and each security
+    problem found in it is settled. Whether to push."""
     try:
         story = Story(Checkout())
     except Stop:
         return True
-    if story.known is None or not unsettled(story):
+    if story.known is None:
         return True
-    print("\n".join(["mainline-cycle: these security problems aren't settled, so nothing was pushed:", *listed(story),
-                     HOW_TO_SETTLE]), file=sys.stderr)
-    return False
+    if unchecked(story):
+        print(f"mainline-cycle: nothing was pushed. {SUITE_FIRST}", file=sys.stderr)
+    if unsettled(story):
+        print("\n".join(["mainline-cycle: these security problems aren't settled, so nothing was pushed:", *listed(story),
+                         HOW_TO_SETTLE]), file=sys.stderr)
+    return not unchecked(story) and not unsettled(story)
 
 
 def segments(command):
@@ -2857,6 +3028,9 @@ def question(step, asked, command):
                 "build": "Say the older acceptance test and the scenario are both right, so the build must change?",
                 "scenario": "Say the older acceptance test is right and the scenario isn't? Mainline is told, "
                             "agents skip the scenario until it changes, and its work is dropped."}.get(which.group(1) if which else "", f"Answer the conflict with an older acceptance test?\n\n{command}")
+    if step == "drop" and story and story.known and those_to_drop(story):
+        return ("Drop these refactorings, which are committed here and not pushed? "
+                + ", ".join(called(story, those_to_drop(story))))
     return {"drop": "Throw away everything since the last commit?",
             "stop": "Stop working this story through its specialists? The main agent can then edit the checkout.",
             "abandon": "Give this story up? Mainline is told what was left. The cycle's checks on its commits and "
@@ -3060,6 +3234,8 @@ def owed_here(story):
         owes.append(("fix" if known["step"] in FIXING else "refactoring", f"the {MAKING[known['step']]} isn't committed"))
     elif known["step"] != "ready":
         owes.append(("scenario", f"\"{known.get('scenario')}\" isn't committed"))
+    if unchecked(story):
+        owes.append(("refactoring", "the whole suite hasn't passed on the refactorings made"))
     if "refactorer" in play and known.get("last_scenario") != known.get("suggested_for"):
         owes.append(("tidying", "the refactorer hasn't read the story since its last scenario"))
     if unsettled(story):
@@ -3229,6 +3405,8 @@ def take(story, args):
     doing = story.cut_off()
     if doing and args.step not in (doing["step"], "abandon", "status"):
         raise Stop(cut_off_part_way(doing))
+    if not doing and waits_for_the_suite(story.known, args):
+        raise Stop(SUITE_FIRST)
     story.taking, given = args.step, given_to(args)
     if done_already(story, args.step, given):
         print(f"mainline-cycle {args.step} is done already, and nothing has changed since.\n{said_steps(steps_now(story))}")
@@ -3239,8 +3417,20 @@ def take(story, args):
                          "tree": story.known["tree"]})
 
 
+def waits_for_the_suite(known, args):
+    """Whether this step waits until the whole suite has passed on the
+    refactorings made: any that isn't another refactoring, that run or a way
+    to give something up. A refactorer's own job runs the suite itself, so it
+    waits too."""
+    if not (known or {}).get("unchecked") or known["step"] != "ready" or args.step == "stop":
+        return False
+    return args.step in STEPS_FROM["ready"] and (args.step not in steps_from(known) or bool(getattr(args, "job", None)))
+
+
 def steps_from(known):
     """The steps that can be taken from where the story is."""
+    if known["step"] == "ready" and known.get("unchecked"):
+        return STEPS_AFTER_A_REFACTORING
     return (OWN_STEPS_FROM if known.get("own_tests") else STEPS_FROM).get(known["step"], ())
 
 
