@@ -2289,13 +2289,22 @@ def settle_conflict(story, path, sides, keep):
     return itself
 
 
+class Conflicts:
+    """What came of each conflict as the story was put onto trunk: the files
+    that settled themselves, the commits that conflict where what to keep is
+    the developer's to decide, and the one the cycle couldn't settle, if
+    any. Each commit is its hash and subject."""
+
+    def __init__(self):
+        self.settled, self.theirs, self.stuck = [], [], None
+
+
 def put_onto(story, trunk, keep):
     """Rebases the story's commits onto trunk, settling each conflict, with
     the lines of the side to keep where what is kept is the developer's to
-    decide. Each commit where it is, by its hash and subject, and whether
-    the cycle could settle them all. If not, the last of them is the one it
-    couldn't, and the checkout is as it was."""
-    checkout, theirs = story.checkout, []
+    decide. What came of the conflicts. When there is one the cycle can't
+    settle, the checkout is as it was."""
+    checkout, found = story.checkout, Conflicts()
     # The rebase is the same whatever the developer's own git settings are, and opens no editor.
     words = ["git", "-C", str(checkout.root), "-c", "core.editor=true", "-c", "rerere.enabled=false",
              "-c", "rebase.backend=merge", "rebase"]
@@ -2304,14 +2313,16 @@ def put_onto(story, trunk, keep):
         if not checkout.rebasing():
             raise Stop(f"git rebase failed: {ran.stderr.strip()}")
         at = checkout.git("log", "-1", "--format=%H %s", "REBASE_HEAD").strip()
-        how = [settle_conflict(story, path, sides, keep) for path, sides in checkout.conflicts().items()]
-        if not how or None in how or (True in how and not story.mends()):
+        how = {path: settle_conflict(story, path, sides, keep) for path, sides in checkout.conflicts().items()}
+        if not how or None in how.values() or (True in how.values() and not story.mends()):
             checkout.git("rebase", "--abort")
-            return [*theirs, at], False
-        if False in how:
-            theirs.append(at)
+            found.stuck = at
+            return found
+        found.settled += [path for path, itself in how.items() if itself and path not in found.settled]
+        if False in how.values():
+            found.theirs.append(at)
         ran = subprocess.run([*words, "--continue"], check=False, capture_output=True, text=True)
-    return theirs, True
+    return found
 
 
 def both_versions(checkout, trunks, storys):
@@ -2419,32 +2430,31 @@ def move_onto(story, doing, trunk, onto, picked=None):
     unless they picked a side already. Whatever stops it leaves the checkout
     as it was."""
     git, was = story.checkout.git, doing["head"]
-    theirs, settled_all = put_onto(story, onto, picked or TRUNKS)
-    if theirs and settled_all and not picked:
-        trunks = git("rev-parse", "HEAD^{tree}").strip()
+    found = put_onto(story, onto, picked or TRUNKS)
+    if found.theirs and not found.stuck and not picked:
+        trunks, theirs = git("rev-parse", "HEAD^{tree}").strip(), found.theirs
         git("reset", "-q", "--hard", was)
-        stopped, settled_all = put_onto(story, onto, STORYS)
-        theirs = theirs if settled_all else stopped
-        versions = both_versions(story.checkout, trunks, git("rev-parse", "HEAD^{tree}").strip()) if settled_all else []
+        found = put_onto(story, onto, STORYS)
+        versions = [] if found.stuck else both_versions(story.checkout, trunks, git("rev-parse", "HEAD^{tree}").strip())
         if versions:
             git("reset", "-q", "--hard", was)
             story.note(doing=None, which_to_keep={"trunk": trunk, "onto": onto, "head": was})
             raise ask_which_to_keep(trunk, theirs, versions)
-    if not settled_all:
-        stuck = theirs[-1]
+    if found.stuck:
         story.finished()
         raise Ask(f"Rebasing onto {trunk} conflicts at this commit, and fixing it would change what the commit "
-                  f"does:\n  {stuck[:12]}{stuck[40:]}\nThe checkout is as it was. Ask the developer what to do.",
-                  f"Rebasing the story onto {trunk} conflicts at the commit \"{few([stuck[41:]], 1)}\", and fixing "
+                  f"does:\n  {found.stuck[:12]}{found.stuck[40:]}\nThe checkout is as it was. Ask the developer what to do.",
+                  f"Rebasing the story onto {trunk} conflicts at the commit \"{few([found.stuck[41:]], 1)}\", and fixing "
                   "it would change what that commit does. The checkout is as it was.")
     failing = rebased_fails(story)
     if failing:
         git("reset", "-q", "--hard", was)
         story.finished()
-        raise Ask(f"The {failing} fails on the story's commits rebased onto {trunk}, so they can't be pushed. The "
+        kept = f" A conflict had settled itself with trunk's version of {few(found.settled)}." if found.settled else ""
+        raise Ask(f"The {failing} on the story's commits rebased onto {trunk}, so they can't be pushed.{kept} The "
                   "checkout is as it was. Ask the developer what to do.",
-                  f"The {failing} fails on the story's commits once they are rebased onto {trunk}, so they can't be "
-                  "pushed. The checkout is as it was.")
+                  f"The {failing} on the story's commits once they are rebased onto {trunk}, so they aren't pushed.{kept} "
+                  "The checkout is as it was.")
     story.committed(commits=rebased(git, doing["commits"], was, onto), doing=None, which_to_keep=None)
     print(f"Rebased onto {trunk}. {next_test(story)}")
 
@@ -2494,9 +2504,9 @@ def on_a_newer_trunk(story):
         return False
     failing = rebased_fails(story)
     if failing:
-        raise Ask(f"The story's commits were put onto a newer trunk with git itself, and the {failing} fails on them "
+        raise Ask(f"The story's commits were put onto a newer trunk with git itself, and the {failing} on them "
                   "there, so they can't be pushed. Ask the developer what to do.",
-                  f"The story's commits were put onto a newer trunk with git itself, and the {failing} fails on them "
+                  f"The story's commits were put onto a newer trunk with git itself, and the {failing} on them "
                   "there, so they can't be pushed.")
     story.suite_has_passed(commits=commits)
     story.mended("commits_moved", "The story's commits were put onto a newer trunk with git itself, and hold the same "
@@ -2506,8 +2516,9 @@ def on_a_newer_trunk(story):
 
 def rebased_fails(story):
     """Runs the linter and the whole suite on the rebased commits. Which of
-    them fails, or None when both pass. Any file the linter corrects counts as
-    a failure, and is put back."""
+    them fails, in words that go on to say on what, with the tests that
+    failed, or None when both pass. Any file the linter corrects counts as a
+    failure, and is put back."""
     lint = story.known.get("lint")
     if lint:
         before = story.checkout.snapshot()
@@ -2515,9 +2526,10 @@ def rebased_fails(story):
         corrected = story.checkout.between(before, story.checkout.snapshot())
         story.checkout.put_back(before)
         if not passed or corrected:
-            return "linter"
+            return "linter fails"
     passed, _ = story.test(story.known["suite"], story.known.get("reports"))
-    return None if passed else "suite"
+    tests = list(dict.fromkeys(own for _, own in story.failed.values()))
+    return None if passed else f"suite fails ({few(tests, 3)})" if tests else "suite fails"
 
 
 def rebased(git, commits, was, trunk):

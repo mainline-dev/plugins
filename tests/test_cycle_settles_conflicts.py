@@ -245,5 +245,33 @@ class MyAnswerIsAllItNeeds(AFinishedStory):
         self.assertEqual(self.shop.changed(), [])
 
 
+class ASuiteThatFailsAfterAConflictStopsThePush(AFinishedStory):
+    def test_a_suite_that_fails_after_a_conflict_stops_the_push(self):
+        self.shop.trunk_moves(HELPER, "opens with a code\n")
+        self.shop.trunk_moves("checks/refunds.sh", "grep -q refunds engine/pay.txt\n")
+        trunk = self.shop.trunk_is_at()
+
+        self.assertNotEqual(self.shop.rebase(), 0)
+
+        (asked,) = self.shop.asked()
+        self.assertIn("refunds", asked["question"])
+        self.assertIn(f"trunk's version of {HELPER}", asked["question"])
+        self.assertEqual(self.shop.trunk_is_at(), trunk)
+        self.assertEqual(self.shop.head(), self.was)
+        self.assertEqual(self.shop.holds(HELPER), "opens with a card\n")
+        self.assertEqual(self.shop.changed(), [])
+
+    def test_i_am_told_what_failed_after_my_own_pick_too(self):
+        self.shop.trunk_moves("engine/pay.txt", "takes cash only\n")
+        self.assertNotEqual(self.shop.rebase(), 0)
+
+        self.assertNotEqual(self.shop.picks("Keep trunk's version"), 0)
+
+        (asked,) = self.shop.asked()
+        self.assertIn("cards", asked["question"])
+        self.assertEqual(self.shop.head(), self.was)
+        self.assertEqual(self.shop.keeps("story"), 0, self.shop.output)
+
+
 if __name__ == "__main__":
     unittest.main()

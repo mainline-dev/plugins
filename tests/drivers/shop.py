@@ -976,6 +976,10 @@ sys.exit(bad)
         return dict(line.split(" ", 1) for line in
                     self.git("log", "--reverse", "--format=%H %s", "@{upstream}..HEAD").splitlines())
 
+    def trunk_is_at(self):
+        """The commit trunk is at on the remote."""
+        return self.git("ls-remote", "origin", "refs/heads/master").split()[0]
+
     def trunk_takes_away(self, path):
         """Someone else pushes a commit to trunk that deletes that file."""
         self.trunk_moves(path, None)
