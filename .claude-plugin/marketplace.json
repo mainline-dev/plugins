@@ -9,6 +9,11 @@
       "name": "mainline",
       "source": "./plugins/claude/mainline",
       "description": "Work from your team's Mainline stories: tests from the acceptance scenarios first, small steps, then a walkthrough."
+    },
+    {
+      "name": "slopbouncer",
+      "source": "./plugins/claude/slopbouncer",
+      "description": "Set up Slopbouncer in a repository: a commit hook that stops a commit when an existing Ruby or Python test checks less, until the commit message says why."
     }
   ]
 }

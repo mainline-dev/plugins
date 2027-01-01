@@ -1,0 +1,13 @@
+{
+  "name": "slopbouncer",
+  "displayName": "Slopbouncer",
+  "version": "0.1.0",
+  "description": "Set up Slopbouncer in a repository: a commit hook that stops a commit when an existing Ruby or Python test checks less, until the commit message says why.",
+  "author": {
+    "name": "Kipple Pty Ltd"
+  },
+  "homepage": "https://slopbouncer.com",
+  "repository": "https://github.com/mainline-dev/plugins",
+  "license": "MIT",
+  "keywords": ["slopbouncer", "tests", "commit-hook", "ruby", "python"]
+}
