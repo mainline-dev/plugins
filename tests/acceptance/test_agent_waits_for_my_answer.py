@@ -2,7 +2,7 @@
 whichever app it runs in."""
 
 from dsl.scenario import Scenario
-from dsl.waiting import WaitingDSL
+from dsl.waiting import EVERY_APP, WaitingDSL
 
 
 class MyAgentWaitsForMyAnswerAndCarriesOnByItself(WaitingDSL, Scenario):
@@ -53,3 +53,16 @@ class MyAgentWaitsForMyAnswerAndCarriesOnByItself(WaitingDSL, Scenario):
         self.answer_in_the_app()
 
         self.assertTrue(self.agent_is_left_to_its_work())
+
+    def test_the_same_in_every_app(self):
+        for app in EVERY_APP:
+            self.agent_asks(app)
+            self.agents_turn_ends(app)
+
+        for app in EVERY_APP:
+            with self.subTest(app=app):
+                self.assertTrue(self.agent_is_waiting(app))
+
+                self.pick_an_answer(app)
+
+                self.assertTrue(self.agent_carries_on(app))

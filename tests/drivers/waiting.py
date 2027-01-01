@@ -26,7 +26,7 @@ key = pathlib.Path(after("-H", "@")[1:]).read_text().strip().removeprefix("Autho
 story = json.loads(pathlib.Path(after("--data-binary")[1:]).read_text())["story_id"]
 asked = json.loads((room / "questions.json").read_text()).get(key)
 with open(room / "waits.log", "a") as log:
-    log.write(given[-1] + "\\n")
+    log.write(key + "\\n")
 pathlib.Path(after("-o")).write_text(json.dumps(asked if asked and story == "STORY" else {"wait": "unknown"}))
 print(200, end="")
 """.replace("STORY", OWN_STORY)
@@ -68,7 +68,74 @@ class ClaudeCode:
         return err if hook.get("asyncRewake") and code == 2 else None
 
 
-APPS = {"Claude Code": ClaudeCode}
+class Codex(ClaudeCode):
+    hooks = PLUGINS / "codex" / "mainline" / "hooks" / "hooks.json"
+    root = "${PLUGIN_ROOT}"
+
+    def __init__(self):
+        self.session = "session-codex"
+
+    def carries_on_with(self, hook, code, out, err):
+        """Codex waits for the hook, then takes a block's reason as its
+        agent's next prompt."""
+        said = json.loads(out) if code == 0 and out else {}
+        return said.get("reason") if said.get("decision") == "block" and not hook.get("async") else None
+
+
+class Antigravity:
+    hooks = PLUGINS / "antigravity" / "mainline" / "hooks.json"
+    root = "."
+    session = "conversation-1"
+
+    def hook(self, event):
+        """Antigravity lists a Stop hook straight under its event, and groups
+        those on a tool call."""
+        for each in json.loads(self.hooks.read_text())["mainline-cycle"].get(event, []):
+            return each["hooks"][0] if event == "PreToolUse" else each if "command" in each else None
+        return None
+
+    def about_to_call(self, tool, arguments):
+        return {"hookEventName": "PreToolUse", "conversationId": self.session,
+                "toolCall": {"name": "call_mcp_tool", "args": {"ServerName": "mainline", "ToolName": tool, "Arguments": arguments}}}
+
+    def sent_on(self, said):
+        return said["overwrite"]["Arguments"]
+
+    def turn_over(self):
+        return {"hookEventName": "Stop", "conversationId": self.session, "terminationReason": "NO_TOOL_CALL", "fullyIdle": True,
+                "continuationActive": False}
+
+    def carries_on_with(self, hook, code, out, err):
+        said = json.loads(out) if code == 0 and out else {}
+        return said.get("reason") if said.get("decision") == "continue" else None
+
+
+class Grok(ClaudeCode):
+    """No hook of Grok's is said to have its agent carry on, so its agent runs
+    the wait itself, when the plugin's skills tell it to."""
+
+    hooks = PLUGINS / "grok" / "mainline" / "hooks" / "hooks.json"
+    root = "${GROK_PLUGIN_ROOT}"
+    skills = ("work-a-story", "work-with-specialists")
+
+    def about_to_call(self, tool, arguments):
+        return {"hookEventName": "PreToolUse", "sessionId": "session-grok", "toolName": f"mainline__{tool}", "toolInput": arguments}
+
+    def hook(self, event):
+        if event != "Stop":
+            return super().hook(event)
+        told = [(PLUGINS / "grok" / "mainline" / "skills" / each / "SKILL.md").read_text() for each in self.skills]
+        return {"command": f"{self.root}/scripts/mainline-cycle wait grok"} if all("`mainline-cycle wait grok`" in each for each in told) else None
+
+    def turn_over(self):
+        return {}
+
+    def carries_on_with(self, hook, code, out, err):
+        """What a command its agent ran printed."""
+        return out if code == 0 else None
+
+
+APPS = {"Claude Code": ClaudeCode, "Codex": Codex, "Antigravity": Antigravity, "Grok": Grok}
 
 
 class WaitingDriver:
@@ -142,10 +209,13 @@ class WaitingDriver:
     def agent_is_waiting(self, name):
         """Gives the plugin time to ask Mainline at least twice."""
         ran, log = self._ended.get(name), self._shop().room / "waits.log"
-        before = len(log.read_text().splitlines()) if log.exists() else 0
+        def times():
+            return log.read_text().splitlines().count(self._keys[name]) if log.exists() else 0
+
+        before = times()
         until = time.monotonic() + LONGEST
         while ran and ran.poll() is None and time.monotonic() < until:
-            if log.exists() and len(log.read_text().splitlines()) >= before + 2:
+            if times() >= before + 2:
                 return True
             time.sleep(0.05)
         return False

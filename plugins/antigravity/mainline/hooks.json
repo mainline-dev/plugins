@@ -11,6 +11,13 @@
           }
         ]
       }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "command -v python3 >/dev/null 2>&1 || exit 0; exec python3 ./scripts/mainline-cycle wait antigravity --for 3600",
+        "timeout": 3660
+      }
     ]
   }
 }

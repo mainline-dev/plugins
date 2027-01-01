@@ -3,6 +3,7 @@ Mainline plugin in its app. The plugin's own hooks are real, run as the app
 runs them. The app and Mainline are stood in for."""
 
 CLAUDE_CODE = "Claude Code"
+EVERY_APP = (CLAUDE_CODE, "Codex", "Antigravity", "Grok")
 
 
 class WaitingDSL:

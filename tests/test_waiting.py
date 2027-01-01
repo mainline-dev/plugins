@@ -88,6 +88,22 @@ class WaitsForAnAnswer(unittest.TestCase):
 
         self.assertEqual([stat.S_IMODE(each.stat().st_mode) for each in kept], [0o600])
 
+    def test_grok_is_told_to_end_its_turn_when_no_answer_comes(self):
+        self.driver.agent_asks("Grok")
+        command = self.driver._as_run(self.driver._app("Grok"), "Stop", 1) + " --for 0.3"
+        ran = subprocess.run(["sh", "-c", command], check=True, capture_output=True, text=True, cwd=self.shop.checkout,
+                             env=self.shop.around())
+
+        self.assertIn("End your turn", ran.stdout)
+
+    def test_a_turn_the_person_cancels_in_antigravity_is_not_held(self):
+        self.driver.agent_asks("Antigravity")
+        app = self.driver._app("Antigravity")
+        over = {**app.turn_over(), "terminationReason": "USER_CANCELED"}
+        self.driver._ended["Antigravity"] = self.driver._run_hook(app, "Stop", over)
+
+        self.assertTrue(self.driver.agent_stops("Antigravity"))
+
 
 if __name__ == "__main__":
     unittest.main()

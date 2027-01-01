@@ -111,6 +111,15 @@ ends. Some steps are the developer's to decide, and the app asks them first:
       the machine too once MAINLINE_MACHINE_NAME is set: on for the computer's
       own short name, or the name to give instead
 
+  mainline-cycle wait [codex|antigravity|grok] [--for SECONDS]
+      the plugin's other hook, run as the agent's turn ends: when the agent
+      has a question open with wait_for_person, asks Mainline every few
+      seconds whether its person has settled it, then has the agent carry on.
+      Ends at once with no question open, and quietly when the time is up, the
+      app closes, or the agent got its answer in the app. Nobody is asked and
+      no model runs. In Grok the agent runs it itself. The question's story
+      and a key for it alone are kept in ~/.local/state/mainline/waits
+
   mainline-cycle push-check
       the pre-push hook git runs while a story is worked here, put in place as
       the next one is. It refuses a push while the whole suite hasn't passed
@@ -241,7 +250,7 @@ STEPS_AFTER_A_REFACTORING = ("tidy", "green", "drop", "abandon")
 # Where the main agent writes the tests itself, it puts its own right.
 OWN_STEPS_FROM = {**STEPS_FROM, "passes": ("red", "built", "drop", "abandon")}
 OWN_TESTS = ("ready", "unlinted", "broken", "passes")  # the steps in which it may write them, before one has failed
-STEPS = {"start", "status", "unasked", "keep", *(step for steps in STEPS_FROM.values() for step in steps)}
+STEPS = {"start", "status", "unasked", "keep", "wait", *(step for steps in STEPS_FROM.values() for step in steps)}
 AGENT = "claude-code"  # whose plugin this comes with, unless MAINLINE_AGENT, Codex, Antigravity or Grok names another
 TESTERS_RUN = re.compile(r"^Mainline-Tester-Run: (\S+)\s*$", re.MULTILINE)
 # Git's hooks. While a story is worked, git runs the cycle's own copy of each,
@@ -3565,6 +3574,7 @@ class Question:
     def __init__(self, session):
         home = os.environ.get("XDG_STATE_HOME") or pathlib.Path.home() / ".local" / "state"
         name = hashlib.sha256(session.encode()).hexdigest()
+        self.session = session
         self.file = pathlib.Path(home) / "mainline" / "waits" / f"{name}.json"
         try:
             self.known = json.loads(self.file.read_text())
@@ -3580,7 +3590,8 @@ class Question:
         """The key to send with a question now asked on the story. A session
         keeps one key, so a question Mainline refuses, as one is open already,
         leaves that one waited for."""
-        self.note(key=self.known.get("key") or secrets.token_urlsafe(32), story=story_id)
+        self.note(key=self.known.get("key") or secrets.token_urlsafe(32), story=story_id, session=self.session,
+                  app=this_session(), folder=os.getcwd(), at=time.time())
         return self.known["key"]
 
     def stands(self):
@@ -3591,6 +3602,21 @@ class Question:
         if status is None or status == "429" or status.startswith("5"):
             return "waiting", None
         return said.get("wait"), said.get("question")
+
+
+def asked_from_here():
+    """The session that asked the last question from the app this runs in, or
+    when that can't be told, from this folder. For an app that tells a command
+    its agent runs nothing of the session. None when none did."""
+    asked = []
+    for file in Question("").file.parent.glob("*.json"):
+        try:
+            asked.append(json.loads(file.read_text()))
+        except (OSError, ValueError):
+            continue
+    app = this_session()
+    here = [each for each in asked if app and each.get("app") == app] or [each for each in asked if each.get("folder") == os.getcwd()]
+    return max(here, key=lambda each: each["at"])["session"] if here else None
 
 
 def with_wait_key(tool, arguments, session):
@@ -3607,21 +3633,31 @@ def with_wait_key(tool, arguments, session):
 CARRY_ON = ("Mainline: your person has settled the question you asked on story {story}. Call get_story with that story_id: what "
             "they said is under answer_to_you. Then carry on with the story from there. An answer that says they will decide in "
             "your own app decides nothing: wait for them there.")
+NOTHING_YET = "No answer to carry on with. End your turn: an answer given later comes with the story's next job."
 ASKS_EVERY = 5  # seconds between asking Mainline whether a question still waits
 WAITS_FOR = 3600  # seconds a wait lasts, where the app's hook doesn't say
 
 
 def wait(args):
-    """Run by an app as its agent's turn ends: waits until the question the
-    agent has open is settled, then has the app's agent carry on. What to
-    exit with."""
-    session = json.load(sys.stdin)["session_id"]
-    settled_on = settlement(session, args)
-    if not settled_on:
+    """Waits until the question the agent has open is settled, then has the
+    agent carry on, in the way its app has for that. An app's hook runs this
+    as its agent's turn ends. Grok has no hook that can have its agent carry
+    on, so there the agent runs it. What to exit with."""
+    asked = {} if args.agent == "grok" else json.load(sys.stdin)
+    session = asked_from_here() if args.agent == "grok" else asked.get("session_id") or asked.get("conversationId")
+    stopped = asked.get("terminationReason") in ("USER_CANCELED", "ERROR")  # Antigravity runs its hook then too
+    story = settlement(session, args) if session and not stopped else None
+    if args.agent == "grok":
+        print(CARRY_ON.format(story=story) if story else NOTHING_YET)
+    elif not story:
         return 0
-    # Claude Code runs this in the background, and wakes its agent with what it says when it ends with 2.
-    print(CARRY_ON.format(story=settled_on), file=sys.stderr)
-    return 2
+    elif args.agent:
+        print(json.dumps({"decision": {"codex": "block", "antigravity": "continue"}[args.agent], "reason": CARRY_ON.format(story=story)}))
+    else:
+        # Claude Code runs this in the background, and wakes its agent with what it says when it ends with 2.
+        print(CARRY_ON.format(story=story), file=sys.stderr)
+        return 2
+    return 0
 
 
 def settlement(session, args):
@@ -3691,6 +3727,7 @@ def antigravity_hook(asked):
             if not session:
                 return {"decision": "ask", "reason": asks} if asks else None
             updated, reason = with_session_and_machine(args.get("Arguments"), session)
+            updated = with_wait_key(args.get("ToolName", ""), updated, session)
             return {"decision": "ask" if asks else "allow", "reason": asks or reason, "overwrite": {"Arguments": updated}}
     return None
 
@@ -4030,7 +4067,8 @@ def main():
             step.add_argument("job")
         step.set_defaults(do=do)
     steps.add_parser("hook").add_argument("agent", nargs="?", choices=["codex", "antigravity", "grok"])
-    step = steps.add_parser("wait", help="the plugin's hook: waits for the answer to the question the agent has open")
+    step = steps.add_parser("wait", help="wait for the answer to the question the agent has open")
+    step.add_argument("agent", nargs="?", choices=["codex", "antigravity", "grok"])
     step.add_argument("--for", type=float, default=WAITS_FOR, dest="seconds", metavar="SECONDS", help="how long to wait")
     step.add_argument("--every", type=float, default=ASKS_EVERY, metavar="SECONDS", help="how often to ask Mainline")
     for name, do in (("fix", fix), ("unfixed", unfixed)):
