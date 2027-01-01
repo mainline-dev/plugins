@@ -91,6 +91,21 @@ class AConflictInATestHelperSettlesItself(AFinishedStory):
         self.assertEqual(list(left.values()), ["[ABC12345] take cards", "[ABC12345] take coins"])
         self.assertEqual(self.shop.review(commits=list(left)), 0, self.shop.output)
 
+    def test_a_commit_that_conflicted_stays_the_storys_whatever_its_message_says(self):
+        self.shop.writes_a_test_for("coins")
+        self.shop.write(HELPER, "opens with a coin\n")
+        self.assertEqual(self.shop.sees_its_test_fail("Pay by coins"), 0, self.shop.output)
+        self.shop.agent_adds("coins")
+        self.assertEqual(self.shop.built(), 0, self.shop.output)
+        self.assertEqual(self.shop.commit("take coins\n\n# of every size\n\nThe last line."), 0, self.shop.output)
+        self.shop.trunk_moves(HELPER, "opens with a code\n")
+
+        self.assertEqual(self.shop.rebase(), 0, self.shop.output)
+
+        last = list(self.shop.commits_not_on_trunk())[-1:]
+        self.assertNotEqual(self.shop.review(commits=list(self.shop.commits_not_on_trunk())[:1]), 0)
+        self.assertIn(last[0][:12], self.shop.output)
+
     def test_a_team_that_has_the_cycle_mend_nothing_is_asked(self):
         self.shop.team_lets_the_cycle_try(0)
         self.shop.writes_a_test_for("coins")
@@ -321,6 +336,74 @@ class TheStoryIsNeverShownAsGivenUp(AFinishedStory):
         self.assertEqual(self.shop.rebase(), 0, self.shop.output)
 
         self.assertEqual(self.shop.mends_mainline_was_told(), [])
+
+
+class LinesAddedSideBySideAreBothKept(AFinishedStory):
+    def test_lines_added_side_by_side_are_both_kept(self):
+        self.shop.trunk_moves("engine/pay.txt", "takes cash\ntakes cheques\n")
+
+        self.assertEqual(self.shop.rebase(), 0, self.shop.output)
+
+        self.assertEqual(self.shop.holds("engine/pay.txt"), "takes cash\ntakes cheques\ntakes cards\n")
+        self.assertEqual(self.shop.order()[self.ran:], ["suite"])
+        self.assertEqual(self.shop.asked(), [])
+        self.assertEqual(self.shop.changed(), [])
+
+    def test_lines_each_of_my_commits_added_are_all_kept(self):
+        self.shop.writes_a_test_for("coins")
+        self.another_scenario_is_committed("coins")
+        self.shop.trunk_moves("engine/pay.txt", "takes cash\ntakes cheques\n")
+
+        self.assertEqual(self.shop.rebase(), 0, self.shop.output)
+
+        self.assertEqual(self.shop.holds("engine/pay.txt"), "takes cash\ntakes cheques\ntakes cards\ntakes coins\n")
+        self.assertEqual(len(self.shop.commits_not_on_trunk()), 2)
+
+    def test_lines_added_side_by_side_in_a_test_helper_are_both_kept(self):
+        self.shop.writes_a_test_for("coins")
+        self.shop.write(HELPER, "opens with a card\nshuts by itself\n")
+        self.another_scenario_is_committed("coins")
+        self.assertTrue(self.shop.pushes_to_trunk(), self.shop.output)
+        self.shop.writes_a_test_for("notes")
+        self.shop.write(HELPER, "opens with a card\nshuts by itself\nrings once\n")
+        self.another_scenario_is_committed("notes")
+        self.shop.trunk_moves(HELPER, "opens with a card\nshuts by itself\nlights up\n")
+
+        self.assertEqual(self.shop.rebase(), 0, self.shop.output)
+
+        self.assertEqual(self.shop.holds(HELPER), "opens with a card\nshuts by itself\nlights up\nrings once\n")
+
+    def test_a_file_both_of_us_made_is_mine_to_decide(self):
+        self.shop.writes_a_test_for("coins")
+        self.shop.write("engine/till.txt", "one drawer\n")
+        self.another_scenario_is_committed("coins")
+        self.shop.trunk_moves("engine/till.txt", "two drawers\n")
+
+        self.assertNotEqual(self.shop.rebase(), 0)
+
+        self.assertEqual(self.shop.versions_shown(), {
+            "engine/till.txt": {"trunk": ["two drawers"], "story": ["one drawer"]}})
+
+    def test_mainline_is_told_both_were_kept(self):
+        self.shop.mainline_will_answer(201, said="recorded")
+        self.shop.trunk_moves("engine/pay.txt", "takes cash\ntakes cheques\n")
+
+        self.assertEqual(self.shop.rebase(), 0, self.shop.output)
+
+        (told,) = self.shop.mends_mainline_was_told()
+        self.assertIn("kept both", told["did"])
+        self.assertNotIn("trunk's version", told["did"])
+
+    def test_a_suite_that_fails_on_both_together_stops_it_too(self):
+        self.shop.trunk_moves("engine/pay.txt", "takes cash\ntakes cheques\n")
+        self.shop.trunk_moves("checks/last.sh", "tail -n 1 engine/pay.txt | grep -q cheques\n")
+
+        self.assertNotEqual(self.shop.rebase(), 0)
+
+        (asked,) = self.shop.asked()
+        self.assertIn("last", asked["question"])
+        self.assertIn("both sides' lines in engine/pay.txt", asked["question"])
+        self.assertEqual(self.shop.head(), self.was)
 
 
 if __name__ == "__main__":

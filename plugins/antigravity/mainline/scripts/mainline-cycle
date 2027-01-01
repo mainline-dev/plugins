@@ -45,8 +45,17 @@ them depends on what the main agent is told.
       once a scenario is committed and trunk has moved, rebase the story's
       commits onto the trunk the branch follows, then run the linter and the
       whole suite on the result. The cycle carries on from the rebased
-      commits. A conflict, or either failing, stops it with the checkout as
-      it was. Never rebase with git itself while a story is worked
+      commits. Two conflicts settle themselves. Lines both sides added at the
+      same place, with nothing changed there, are all kept, trunk's first.
+      Where both changed the same lines of a helper of the tests, trunk's are
+      kept. Any other conflict is the developer's: every file it is in goes in
+      one question, with both versions shown. That, or the linter or the suite
+      failing, stops it with the checkout as it was. Never rebase with git
+      itself while a story is worked
+  mainline-cycle keep trunk|story
+      once the developer has picked a version in answer to that question:
+      finish the rebase with it, onto the same commit of trunk's, and run the
+      linter and the suite. They are asked nothing more. Never pick for them
   mainline-cycle review REVIEWER_JOB
   mainline-cycle suggest REFACTORER_JOB
       once every scenario is committed, run the reviewer, and the refactorer
@@ -137,7 +146,9 @@ tests, the step runs and the file is left as it is: no step stages it, commits
 it or takes it away. One that holds something else later is looked at again. When the
 launcher says a specialist's run failed, and the run says its provider cut
 the reply short or dropped it, what it changed is taken back and it runs
-again on the same job. Mainline is told
+again on the same job. When a rebase conflict settles itself, or the
+developer has picked a version, Mainline is told it is being settled before
+the checks run. Mainline is told
 of each fault mended, with what went wrong and what the cycle did about it,
 for the story's history, less anything in a file's name that reads like an
 email address or a key. The team sets in Mainline how many times the cycle
@@ -2243,10 +2254,11 @@ def back_to_where_it_began(story, doing):
 
 def merged(checkout, sides, keep):
     """A file both sides changed, with the lines only one of them changed as
-    that side has them, and where both changed the same ones, those of the
-    side to keep. None when git can't merge it by its lines, such as a
-    picture."""
-    texts = [checkout.holds_bytes(sides[side][1]) for side in (2, 1, 3)]
+    that side has them. Where both only added lines at the same place, it has
+    trunk's and then the story's, and where both changed the same lines,
+    those of the side to keep. With it, whether any were the same lines
+    changed. None when git can't merge it by its lines, such as a picture."""
+    texts = [checkout.holds_bytes(sides[side][1]) for side in (TRUNKS, BASE, STORYS)]
     # Git marks where both changed the same lines. No line of the file's own may look like a mark.
     longest = max((len(run) for text in texts for run in re.findall(rb"^(?:<+|\|+|=+|>+)", text, re.MULTILINE)), default=0)
     size = max(longest, 31) + 1
@@ -2258,31 +2270,44 @@ def merged(checkout, sides, keep):
                              capture_output=True)
     if ran.returncode < 0 or ran.returncode > 127:
         return None
-    kept, part, whose = [], None, b"<" if keep == TRUNKS else b"="
+    kept, part, same_changed = [], None, False
     for line in ran.stdout.splitlines(keepends=True):
         mark = line[:1] if line[:size] == line[:1] * size and line[:1] in b"<|=>" else None
+        if mark == b"<":
+            at = {b"<": [], b"|": [], b"=": []}
+        if mark == b">":
+            trunks, base, storys = at.values()
+            kept += [*trunks, *storys] if not base else trunks if keep == TRUNKS else storys
+            same_changed = same_changed or bool(base)
         if mark:
             part = None if mark == b">" else mark
-        elif part in (None, whose):
-            kept.append(line)
-    return b"".join(kept)
+        else:
+            (at[part] if part else kept).append(line)
+    return b"".join(kept), same_changed
+
+
+TRUNKS_KEPT, BOTH_KEPT = "trunk's version of", "both sides' lines in"  # how a conflict settled itself, in a file
 
 
 def settle_conflict(story, path, sides, keep):
     """Settles one path git couldn't merge as the story was put onto trunk.
-    Where both changed the same lines, a helper of the tests keeps trunk's,
-    and any other file those of the side to keep. So does the whole file
-    where there is no telling line by line. Whether it settled itself, and
-    so is not the developer's to decide, or None when the cycle can't settle
-    it at all: it is a test only the tester may change, or no plain file."""
+    Lines both only added at the same place are all kept. Where both changed
+    the same lines, a helper of the tests keeps trunk's, and any other file
+    those of the side to keep. So does the whole file where there is no
+    telling line by line, such as one both made. How it settled itself, or
+    nothing when what to keep is the developer's to decide, or None when the
+    cycle can't settle it at all: it is a test only the tester may change,
+    or no plain file."""
     checkout = story.checkout
     if story.off_limits([path]) or any(mode not in ("100644", "100755") for mode, _ in sides.values()):
         return None
-    itself = inside(path, story.known["testers"][1])
+    itself = TRUNKS_KEPT if inside(path, story.known["testers"][1]) else ""
     keep = TRUNKS if itself else keep
     mode, blob = sides.get(keep, (None, None))
-    text = merged(checkout, sides, keep) if len(sides) == 3 else None
-    if text is not None:
+    lines = merged(checkout, sides, keep) if len(sides) == 3 else None
+    if lines:
+        text, same_changed = lines
+        itself = itself if same_changed else BOTH_KEPT
         blob = checkout.keeps(text)
         mode = sides[STORYS][0] if sides[TRUNKS][0] == sides[BASE][0] else sides[TRUNKS][0]
     checkout.resolve(path, mode, blob)
@@ -2291,12 +2316,18 @@ def settle_conflict(story, path, sides, keep):
 
 class Conflicts:
     """What came of each conflict as the story was put onto trunk: the files
-    that settled themselves, the commits that conflict where what to keep is
-    the developer's to decide, with their files, and the commit the cycle
-    couldn't settle, if any. Each commit is its hash and subject."""
+    that settled themselves, with how, the commits that conflict where what
+    to keep is the developer's to decide, with their files, and the commit
+    the cycle couldn't settle, if any. Each commit is its hash and
+    subject."""
 
     def __init__(self):
-        self.settled, self.theirs, self.files, self.stuck = [], [], [], None
+        self.settled, self.theirs, self.files, self.stuck = {}, [], [], None
+
+    def kept(self):
+        """What was kept in the files that settled themselves, in words."""
+        ways = {how: [path for path, each in self.settled.items() if each == how] for how in (TRUNKS_KEPT, BOTH_KEPT)}
+        return " and ".join(f"{how} {few(paths)}" for how, paths in ways.items() if paths)
 
 
 def put_onto(story, trunk, keep):
@@ -2314,13 +2345,14 @@ def put_onto(story, trunk, keep):
             raise Stop(f"git rebase failed: {ran.stderr.strip()}")
         at = checkout.git("log", "-1", "--format=%H %s", "REBASE_HEAD").strip()
         how = {path: settle_conflict(story, path, sides, keep) for path, sides in checkout.conflicts().items()}
-        if not how or None in how.values() or (True in how.values() and not story.mends()):
+        if not how or None in how.values() or (any(how.values()) and not story.mends()):
             checkout.git("rebase", "--abort")
             found.stuck = at
             return found
-        found.settled += [path for path, itself in how.items() if itself and path not in found.settled]
+        found.settled.update({path: itself for path, itself in how.items()
+                              if itself and found.settled.get(path) != TRUNKS_KEPT})
         found.files += [path for path, itself in how.items() if not itself and path not in found.files]
-        if False in how.values():
+        if "" in how.values():
             found.theirs.append(at)
         ran = subprocess.run([*words, "--continue"], check=False, capture_output=True, text=True)
     return found
@@ -2363,14 +2395,12 @@ def ask_which_to_keep(trunk, theirs, versions):
             more = len(at[side]) - MOST_LINES
             shown += [f"  {whose}'s version of {path}:", *(f"    {line}" for line in at[side][:MOST_LINES] or ["(nothing here)"]),
                       *([f"    ... and {more} more lines"] if more > 0 else [])]
-    path, at = versions[0]
-    paths = list(dict.fromkeys(path for path, _ in versions))
-    others = f", and {len(paths) - 1} more conflict too" if len(paths) > 1 else ""
+    paths, at = list(dict.fromkeys(path for path, _ in versions)), versions[0][1]
     return Ask(f"Rebasing onto {trunk} conflicts, because trunk and the story changed the same lines. These are the "
                "commits it conflicts at:\n" + "\n".join(f"  {each[:12]}{each[40:]}" for each in theirs)
                + "\nThe checkout is as it was. Ask the developer which version to keep, and show them both:\n" + "\n".join(shown),
-               f"A rebase conflict is being settled in {few([path], 1)}{others}. Trunk has: {start(at[TRUNKS], at[STORYS])}. The story has: "
-               f"{start(at[STORYS], at[TRUNKS])}.",
+               f"A rebase conflict is being settled in {few(paths, 1)}. Trunk has: {start(at[TRUNKS], at[STORYS])}. "
+               f"The story has: {start(at[STORYS], at[TRUNKS])}.",
                "Which version should I keep?",
                [(f"Keep {whose} version", f"Run mainline-cycle keep {side}. It finishes the rebase and runs the linter and the "
                  "suite. When it passes, do what the play has before a push, and push, with no other question for them.")
@@ -2383,10 +2413,10 @@ def says_it_is_settling(story, found, picked):
     """Tells Mainline, for the story's history, that a rebase conflict is
     being settled and how, before the checks run, which can take minutes."""
     picks = {TRUNKS: "The developer picked trunk's version of", STORYS: "The developer picked the story's version of"}
-    did = ([f"The cycle kept trunk's version of {few(found.settled)}."] if found.settled else []) + \
+    did = ([f"The cycle kept {found.kept()}."] if found.settled else []) + \
           ([f"{picks.get(picked, 'Both versions come to the same in')} {few(found.files)}."] if found.files else [])
     story.mended("commits_moved", "A rebase conflict is being settled: trunk and the story both changed "
-                 f"{few([*found.settled, *found.files])}.", f"{' '.join(did)} The linter and the suite check the result.")
+                 f"{few(list(dict.fromkeys([*found.settled, *found.files])))}.", f"{' '.join(did)} The linter and the suite check the result.")
 
 
 def rebase(story, args):
@@ -2463,7 +2493,7 @@ def move_onto(story, doing, trunk, onto, picked=None):
     if failing:
         git("reset", "-q", "--hard", was)
         story.finished()
-        kept = f" A conflict had settled itself with trunk's version of {few(found.settled)}." if found.settled else ""
+        kept = f" A conflict had settled itself with {found.kept()}." if found.settled else ""
         raise Ask(f"The {failing} on the story's commits rebased onto {trunk}, so they can't be pushed.{kept} The "
                   "checkout is as it was. Ask the developer what to do.",
                   f"The {failing} on the story's commits once they are rebased onto {trunk}, so they aren't pushed.{kept} "
@@ -2548,10 +2578,11 @@ def rebased_fails(story):
 def rebased(git, commits, was, trunk):
     """The story's commits by their hashes since the rebase. Those already on
     trunk keep theirs; the rest take the hash of the commit in their place,
-    which was written when they were and says the same. One that trunk left
-    with nothing to change has none, and is no longer the story's."""
+    which was written when they were and has the same subject: git may tidy
+    the rest of a message after a conflict. One that trunk left with nothing
+    to change has none, and is no longer the story's."""
     def written(until):
-        return [(commit, git("log", "-1", "--format=%at %B", commit))
+        return [(commit, git("log", "-1", "--format=%at %s", commit))
                 for commit in git("rev-list", "--reverse", f"{trunk}..{until}").split()]
 
     before, after = written(was), written("HEAD")
