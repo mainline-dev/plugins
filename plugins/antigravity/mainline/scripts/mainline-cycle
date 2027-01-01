@@ -1800,18 +1800,20 @@ def for_mainlines_history(said):
     return KEY.sub("...", ADDRESS.sub("...", said))
 
 
-# In code: the value after a word that says it is a secret, what signs in to an address, and a key with the marks
-# base64 has in it.
+# In code: what follows a word that says it is a secret, to the end of the line, what signs in to an address, and a key
+# with the marks base64 has in it.
 SECRET = re.compile(r"""([\w-]*(?:passw(?:or)?d|passphrase|pwd|secret|token|credential|authorization|bearer|
-                        (?:api|access|private|signing|encryption)[\s_-]?key)[\w-]*["'`]?[\s:=>(,\[{]+)
-                        (?:(?:bearer|basic)\s+)?(?:\w{0,2}(?:"[^"]*(?:"|$)|'[^']*(?:'|$)|`[^`]*(?:`|$))|\S+)""", re.IGNORECASE | re.VERBOSE)
+                        (?:api|access|private|signing|encryption)[\s_-]?key)[\w-]*["'`]?[\s:=!>()\[\]{},|]+)
+                        (?:(?:bearer|basic)\s+)?(?:\w{0,2}(?:"[^"]*(?:"|$)|'[^']*(?:'|$)|`[^`]*(?:`|$))|\S+)[^\n]*""", re.IGNORECASE | re.VERBOSE)
 SIGNS_IN = re.compile(r"(?<=://)[^\s/@]+(?=@)")
 MARKED_KEY = re.compile(r"(?=[\w/+=-]*\d)(?=[\w/+=-]*[^\W\d_])[\w/+=-]{20,}")
 
 
 def without_named_secrets(said):
-    """What is said, without the value after any word that says it is a
-    secret. It has as many lines as before."""
+    """What is said, without what follows any word that says it is a secret,
+    on its line or, when nothing does, the next. All the rest of the line
+    goes, since code names and sets a secret in any number of ways. It has
+    as many lines as before."""
     return SECRET.sub(lambda found: f"{found[1]}..." + "\n" * (found[0].count("\n") - found[1].count("\n")), said)
 
 
@@ -1826,8 +1828,12 @@ def without_secrets(code):
 
 def few_files(paths, most=2):
     """A few of these files, as Mainline is told of them: a name can hold
-    anything."""
-    return few([without_named_secrets(path) for path in paths], most)
+    anything. What reads like a secret is left out of each part of a path
+    before a long one is shortened, or part of a key could be left."""
+    def told(path):
+        return "/".join(for_mainlines_history(MARKED_KEY.sub("...", part)) for part in without_named_secrets(path).split("/"))
+
+    return few([told(path) for path in paths], most)
 
 
 def newest_pass(known):
@@ -3401,7 +3407,7 @@ def question(step, asked, command):
                 + (f"\n\n{problem['heads_up']}\n{problem['reason']}" if problem else ""))
     if step == "keep":
         given = [word for word in step_run_by(words_of(command))[1:] if word != "--"]
-        whose = {("trunk",): "trunk's version", ("story",): "the story's version"}.get(tuple(given), f"a version with this command, {command},")
+        whose = {("trunk",): "trunk's version", ("story",): "the story's version"}.get(tuple(given), f"a version with this command, {one_line(command)},")
         covers = story.known["which_to_keep"]["covers"] if story and story.known and waits_for_a_version(story.known) else None
         return f"Keep {whose} and finish the rebase with it?" + (f"\n\n{covers}" if covers else "")
     if step == "wrong":

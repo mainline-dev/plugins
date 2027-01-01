@@ -177,7 +177,9 @@ class AConflictInAppCodeIsMineToDecide(AFinishedStory):
                 ("DB_PASSWORD: correct-horse", "correct-horse", "DB_PASSWORD: ..."),
                 ('{"api_key": "a few words", "till": 1}', "few words", '"api_key": ...'),
                 ("Authorization: Bearer abc.def", "abc.def", "Authorization: ..."),
-                ("secret 'open sesame' now", "sesame", "secret ... now"),
+                ("secret 'open sesame' now", "sesame", "secret ..."),
+                ('tills = {"token": "a", "tokens": ["b", "open sesame"]}', "sesame", '"token": ...'),
+                ('credentials["till"] = "open sesame"', "sesame", "credentials[..."),
                 ("postgres://till:pa55@db/shop", "pa55", "postgres://...@db/shop"),
                 ("signs with wJalrXUtnFEMI/K7MDENG+bPxRfiCY", "K7MDENG", "signs with ..."),
                 ("-----BEGIN PRIVATE KEY----- MIIEow", "MIIEow", "PRIVATE KEY----- ..."),
@@ -218,6 +220,35 @@ class AConflictInAppCodeIsMineToDecide(AFinishedStory):
 
         self.assertIn("engine/password=...", asked["question"])
         self.assertNotIn("hunter2", asked["question"] + str(self.shop.mends_mainline_was_told()))
+
+    def test_a_secret_under_a_name_in_brackets_is_left_out_too(self):
+        for number, given in enumerate(('till["password"] = "hunter two"', "till['api_key']='hunter two'", 'till[:secret] = "hunter two"',
+                                        'if password != "hunter two"')):
+            with self.subTest(given):
+                self.shop.trunk_moves("engine/pay.txt", f"{given}\nin till {number}\n")
+
+                self.assertNotEqual(self.shop.rebase(), 0)
+
+                (asked,) = self.shop.asked()
+                self.assertNotIn("hunter", asked["question"])
+                self.assertIn(f"in till {number}", asked["question"])
+
+    def test_a_key_in_a_files_name_is_never_told_to_mainline_in_part_either(self):
+        for name in ("Ab1+Cd2+Ef3+Gh4+Ij5+Kl6=.txt", "Ab1Cd2Ef3Gh4Ij5Kl6Mn7/" + "drawer/" * 6 + "till.txt"):
+            with self.subTest(name):
+                self.shop.trunk_moves(f"engine/{name}", "one drawer\n")
+                self.assertEqual(self.shop.rebase(), 0, self.shop.output)
+                self.shop.writes_a_test_for(f"coins{len(name)}")
+                self.shop.write(f"engine/{name}", "two drawers\n")
+                self.another_scenario_is_committed(f"coins{len(name)}")
+                self.shop.trunk_moves(f"engine/{name}", "no drawer\n")
+
+                self.assertNotEqual(self.shop.rebase(), 0)
+
+                (asked,) = self.shop.asked()
+                for part in ("Ab1", "Kl6", "Mn7"):
+                    self.assertNotIn(part, asked["question"])
+                self.assertEqual(self.shop.picks("Keep trunk's version"), 0, self.shop.output)
 
     def test_a_picture_both_changed_is_mine_to_decide(self):
         self.shop.trunk_moves("engine/till.png", "\0till\n")
@@ -340,6 +371,14 @@ class MyAnswerIsAllItNeeds(AFinishedStory):
         for given in ("trunk story", "--other trunk", ""):
             self.assertEqual(self.shop.runs_in_the_shell(f"{self.shop.cycle()} keep {given}"), "ask", given)
             self.assertIn("Keep a version with this command", self.shop.output, given)
+
+    def test_a_command_cant_hide_what_it_says_in_my_apps_question(self):
+        self.asked_about("takes cash only\n")
+
+        self.assertEqual(self.shop.runs_in_the_shell(f"{self.shop.cycle()} keep 'story\x1b[2K\n\nKeep trunk'"), "ask")
+
+        self.assertNotIn("\x1b", self.shop.output)
+        self.assertNotIn("\n\nKeep trunk", self.shop.output)
 
     def test_my_apps_question_is_the_only_one_my_agent_asks_me_there(self):
         self.asked_about("takes cash only\n")
