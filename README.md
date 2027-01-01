@@ -60,6 +60,16 @@ agy plugin install https://github.com/mainline-dev/plugins/tree/master/plugins/a
 
 Then sign in with OAuth: run `/mcp` in Antigravity CLI (or open **Plugins** > **Installed** > **MCP Servers** in Antigravity App, or **...** > **MCP Servers** in IDE extensions), choose Mainline and authenticate. Your browser opens Mainline. Tick the teams your agent may read and approve.
 
+## Slopbouncer for Claude Code
+
+A second, separate plugin sets up [Slopbouncer](https://slopbouncer.com), a commit hook that stops a commit when an existing Ruby or Python test checks less, until the commit message says why. It needs no Mainline account.
+
+```sh
+claude plugin install slopbouncer@mainline-dev
+```
+
+Then run `/slopbouncer:setup` in the repository you want checked. See [its README](plugins/claude/slopbouncer/README.md).
+
 ## Signing in
 
 The plugin brings the address of one server, `https://mainline.dev/mcp`, and no token. You sign in to Mainline in your browser and choose which of your teams the agent may read. The agent can read those teams' maps and stories. On a team that allows coding agents to write, and only if you tick write access when you sign in, it can also claim a story someone on the team handed to an agent. Nothing else in Mainline changes. End a sign-in at any time in Mainline, under Profile, then Coding agents.
@@ -76,6 +86,8 @@ The Mainline docs, including how coding agents fit in: https://mainline.dev/docs
 ## This repository
 
 `skills/` holds the skills, `assets/` holds the icon, and `bin/` holds the scripts that run the specialists and machine check. `scripts/sync` copies all three into `plugins/claude/mainline`, `plugins/codex/mainline`, `plugins/antigravity/mainline` and `plugins/grok/mainline` (with `bin/` copied as `scripts/`). CI fails if a copy differs. Edit `skills/`, `assets/` and `bin/`, never the copies.
+
+`plugins/claude/slopbouncer` is a plugin of its own. Nothing is copied into it, so edit it in place.
 
 Test the scripts with `python3 tests/suite.py`. It runs every test, and leaves JUnit reports in `tmp/junit/`. Run one file's tests with `python3 tests/suite.py tests/test_cycle_red.py`.
 
