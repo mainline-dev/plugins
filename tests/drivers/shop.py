@@ -937,6 +937,18 @@ sys.exit(bad)
         """The main agent rebases the story's commits onto trunk."""
         return self._run("rebase")
 
+    def keeps(self, side):
+        """The main agent has the cycle keep trunk's version or the story's,
+        once the developer picked it."""
+        return self._run("keep", side)
+
+    def picks(self, answer):
+        """The developer picks that answer to the cycle's last question, and
+        the main agent runs the step that follows it."""
+        then = next((each["then"] for asked in self.asked() for each in asked["answers"] if each["answer"] == answer), None)
+        assert then, f"The cycle offered no answer that says {answer}: {self.output}"
+        return self._run(*re.search(r"mainline-cycle ([a-z ]+)", then).group(1).split())
+
     def others_can_read_what_the_cycle_remembers(self):
         """Each file the cycle keeps of the story, the run pass among them,
         that somebody else on the machine could read."""

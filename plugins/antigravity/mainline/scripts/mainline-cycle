@@ -225,7 +225,7 @@ STEPS_AFTER_A_REFACTORING = ("tidy", "green", "drop", "abandon")
 # Where the main agent writes the tests itself, it puts its own right.
 OWN_STEPS_FROM = {**STEPS_FROM, "passes": ("red", "built", "drop", "abandon")}
 OWN_TESTS = ("ready", "unlinted", "broken", "passes")  # the steps in which it may write them, before one has failed
-STEPS = {"start", "status", "unasked", *(step for steps in STEPS_FROM.values() for step in steps)}
+STEPS = {"start", "status", "unasked", "keep", *(step for steps in STEPS_FROM.values() for step in steps)}
 AGENT = "claude-code"  # whose plugin this comes with, unless MAINLINE_AGENT, Codex, Antigravity or Grok names another
 TESTERS_RUN = re.compile(r"^Mainline-Tester-Run: (\S+)\s*$", re.MULTILINE)
 # Git's hooks. While a story is worked, git runs the cycle's own copy of each,
@@ -252,8 +252,8 @@ THEIRS = re.compile(r"mainline-cycle['\"]?\s+(start|built|agree|drop|stop|abando
 # The steps Codex runs outside its sandbox: those it asks the developer
 # about first, and the rest. Its hooks can't have it ask, but its rules can.
 CODEX_ASKS = ("start", "built", "agree", "drop", "stop", "abandon", "wrong", "unfixed")
-CODEX_RUNS = ("unasked", "red", "green", "commit", "rebase", "update", "review", "suggest", "tidy", "secure", "fix",
-              "status")
+CODEX_RUNS = ("unasked", "red", "green", "commit", "rebase", "keep", "update", "review", "suggest", "tidy", "secure",
+              "fix", "status")
 # A step of the cycle's as Codex's rules see it: one plain command, whose
 # program isn't quoted. Codex applies no rule to anything else.
 PLAIN = re.compile(r"[^\s'\";&|<>`$()]*mainline-cycle[ \t]+\w+([ \t][^;&|<>`$()\n]*)?")
@@ -2337,7 +2337,7 @@ def both_versions(checkout, trunks, storys):
     return found
 
 
-def ask_which_to_keep(story, trunk, theirs, versions):
+def ask_which_to_keep(trunk, theirs, versions):
     """The one question on a rebase conflict that is the developer's to
     decide, with both versions shown, and the main agent told to recommend
     one. Mainline shows only the question, so it has the start of each."""
@@ -2360,6 +2360,9 @@ def ask_which_to_keep(story, trunk, theirs, versions):
                f"A rebase conflict in {few([path], 1)}{others}. Trunk has: {start(at[TRUNKS], at[STORYS])}. The story has: "
                f"{start(at[STORYS], at[TRUNKS])}.",
                "Which version should I keep?",
+               [(f"Keep {whose} version", f"Run mainline-cycle keep {side}. It finishes the rebase and runs the linter and the "
+                 "suite. When it passes, do what the play has before a push, and push, with no other question for them.")
+                for side, whose in (("trunk", "trunk's"), ("story", "the story's"))],
                recommend="Before you ask, read both versions and what each commit set out to do, and choose the one you "
                          "recommend. Put (Recommended) after that answer, and say why in a sentence when you ask.")
 
@@ -2369,26 +2372,64 @@ def rebase(story, args):
     scenario is committed, and carries on from the rebased commits. One cut
     off part way begins again from the commits as they were."""
     git = story.checkout.git
+    doing = ready_to_rebase(story)
+    trunk = git("rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}").strip()
+    git("fetch", "-q", trunk.split("/", 1)[0])
+    onto = git("rev-parse", f"{trunk}^{{commit}}").strip()
+    doing = doing or story.begins(commits=story.known["commits"])
+    move_onto(story, doing, trunk, onto)
+
+
+def waits_for_a_version(known):
+    """Whether a rebase conflict waits for the developer to pick a version:
+    they were asked, and the story's commits are as they were then."""
+    asked = known.get("which_to_keep")
+    return bool(asked and known["step"] == "ready" and asked["head"] == known["head"])
+
+
+def keep(story, args):
+    """The developer picked the version to keep in the rebase conflict they
+    were asked about. Finishes that rebase with it, onto the very commit of
+    trunk's they were shown, so their answer covers nothing they didn't
+    see."""
+    doing = ready_to_rebase(story)
+    if not waits_for_a_version(story.known):
+        raise Stop("No rebase conflict waits for the developer to pick a version. When trunk has moved, run mainline-cycle "
+                   "rebase.")
+    asked = story.known["which_to_keep"]
+    doing = doing or story.begins(commits=story.known["commits"])
+    move_onto(story, doing, asked["trunk"], asked["onto"], {"trunk": TRUNKS, "story": STORYS}[args.version])
+
+
+def ready_to_rebase(story):
+    """The rebase that was cut off part way here, once it is undone, or None
+    when none was and the checkout is ready for one."""
     doing = story.cut_off()
     if doing:
         back_to_where_it_began(story, doing)
     else:
         story.ready()
-    trunk = git("rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}").strip()
-    git("fetch", "-q", trunk.split("/", 1)[0])
-    doing = doing or story.begins(commits=story.known["commits"])
-    was = doing["head"]
-    theirs, settled_all = put_onto(story, trunk, TRUNKS)
-    if theirs and settled_all:
+    return doing
+
+
+def move_onto(story, doing, trunk, onto, picked=None):
+    """Puts the story's commits onto this commit of trunk's, runs the linter
+    and the suite on them there, and carries on from them. Where trunk and
+    the story conflict in what is the developer's to decide, they are asked,
+    unless they picked a side already. Whatever stops it leaves the checkout
+    as it was."""
+    git, was = story.checkout.git, doing["head"]
+    theirs, settled_all = put_onto(story, onto, picked or TRUNKS)
+    if theirs and settled_all and not picked:
         trunks = git("rev-parse", "HEAD^{tree}").strip()
         git("reset", "-q", "--hard", was)
-        stopped, settled_all = put_onto(story, trunk, STORYS)
+        stopped, settled_all = put_onto(story, onto, STORYS)
         theirs = theirs if settled_all else stopped
         versions = both_versions(story.checkout, trunks, git("rev-parse", "HEAD^{tree}").strip()) if settled_all else []
         if versions:
             git("reset", "-q", "--hard", was)
-            story.finished()
-            raise ask_which_to_keep(story, trunk, theirs, versions)
+            story.note(doing=None, which_to_keep={"trunk": trunk, "onto": onto, "head": was})
+            raise ask_which_to_keep(trunk, theirs, versions)
     if not settled_all:
         stuck = theirs[-1]
         story.finished()
@@ -2404,7 +2445,7 @@ def rebase(story, args):
                   "checkout is as it was. Ask the developer what to do.",
                   f"The {failing} fails on the story's commits once they are rebased onto {trunk}, so they can't be "
                   "pushed. The checkout is as it was.")
-    story.committed(commits=rebased(git, doing["commits"], was, trunk), doing=None)
+    story.committed(commits=rebased(git, doing["commits"], was, onto), doing=None, which_to_keep=None)
     print(f"Rebased onto {trunk}. {next_test(story)}")
 
 
@@ -3633,7 +3674,8 @@ def steps_from(known):
     """The steps that can be taken from where the story is."""
     if suite_is_owed(known):
         return STEPS_AFTER_A_REFACTORING
-    return (OWN_STEPS_FROM if known.get("own_tests") else STEPS_FROM).get(known["step"], ())
+    steps = (OWN_STEPS_FROM if known.get("own_tests") else STEPS_FROM).get(known["step"], ())
+    return ("keep", *steps) if waits_for_a_version(known) else steps
 
 
 def main():
@@ -3651,6 +3693,9 @@ def main():
     step.set_defaults(do=commit)
     steps.add_parser("rebase", help="rebase the story's commits onto trunk, between scenarios").set_defaults(
         do=rebase)
+    step = steps.add_parser("keep", help="the developer's answer to a rebase conflict: the version to keep")
+    step.add_argument("version", choices=("trunk", "story"))
+    step.set_defaults(do=keep)
     step = steps.add_parser("update", help="the tester brings an older test in line with the scenario")
     step.add_argument("job")
     step.set_defaults(do=update)

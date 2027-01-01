@@ -163,5 +163,87 @@ class AConflictInAppCodeIsMineToDecide(AFinishedStory):
         self.assertIn("    > Recommend: trunk's (Recommended)\n", self.shop.output)
 
 
+class MyAnswerIsAllItNeeds(AFinishedStory):
+    def asked_about(self, trunk):
+        """Trunk's version of the till, which conflicts with the story's."""
+        self.shop.trunk_moves("engine/pay.txt", trunk)
+        self.assertNotEqual(self.shop.rebase(), 0)
+        self.assertEqual(len(self.shop.asked()), 1)
+
+    def test_my_answer_is_all_it_needs(self):
+        self.asked_about("takes cash only\n")
+
+        self.assertEqual(self.shop.picks("Keep the story's version"), 0, self.shop.output)
+
+        self.assertEqual(self.shop.asked(), [])
+        self.assertEqual(self.shop.holds("engine/pay.txt"), "takes cash\ntakes cards\n")
+        self.assertEqual(self.shop.order()[self.ran:], ["suite"])
+        self.assertEqual(self.shop.changed(), [])
+        self.assertEqual(list(self.shop.commits_not_on_trunk().values()), ["[ABC12345] take cards"])
+        self.assertTrue(self.shop.pushes_to_trunk(), self.shop.output)
+
+    def test_trunks_version_can_be_picked_too(self):
+        self.asked_about("takes cash and cards\n")
+
+        self.assertEqual(self.shop.picks("Keep trunk's version"), 0, self.shop.output)
+
+        self.assertEqual(self.shop.holds("engine/pay.txt"), "takes cash and cards\n")
+        self.assertTrue(self.shop.pushes_to_trunk(), self.shop.output)
+
+    def test_my_app_doesnt_ask_me_about_my_answer_again(self):
+        self.asked_about("takes cash only\n")
+
+        for side in ("trunk", "story"):
+            self.assertEqual(self.shop.runs_in_the_shell(f"{self.shop.cycle()} keep {side}"), "allow")
+
+    def test_codex_doesnt_ask_me_about_my_answer_again_either(self):
+        codexs = Shop()
+        self.addCleanup(codexs.close)
+        codexs.in_codex()
+        codexs.start()
+
+        self.assertIs(codexs.codex_asks_before(f"{codexs.cycle()} keep story"), False)
+
+    def test_a_version_can_be_kept_only_while_a_conflict_waits_for_my_answer(self):
+        self.shop.where()
+        self.assertNotIn("keep", self.shop.steps_it_can_take())
+        self.assertNotEqual(self.shop.keeps("story"), 0)
+
+        self.asked_about("takes cash only\n")
+        self.assertIn("keep", self.shop.steps_it_can_take())
+        self.assertEqual(self.shop.keeps("story"), 0, self.shop.output)
+
+        self.shop.where()
+        self.assertNotIn("keep", self.shop.steps_it_can_take())
+        self.assertNotEqual(self.shop.keeps("trunk"), 0)
+
+    def test_my_answer_covers_only_what_i_was_shown(self):
+        self.asked_about("takes cash only\n")
+        shown = self.shop.git("rev-parse", "@{upstream}")
+        self.shop.trunk_moves("engine/pay.txt", "takes nothing\n")
+
+        self.assertEqual(self.shop.keeps("story"), 0, self.shop.output)
+
+        self.assertEqual(self.shop.git("rev-parse", "HEAD~1"), shown)
+
+    def test_work_committed_since_i_was_asked_isnt_covered(self):
+        self.asked_about("takes cash only\n")
+        self.shop.writes_a_test_for("coins")
+        self.another_scenario_is_committed("coins")
+
+        self.assertNotIn("keep", self.shop.steps_it_can_take())
+        self.assertNotEqual(self.shop.keeps("story"), 0)
+
+    def test_an_answer_cut_off_part_way_finishes_when_it_is_run_again(self):
+        self.asked_about("takes cash only\n")
+        self.shop.next_rebase_cuts_the_cycle_off()
+        self.assertNotEqual(self.shop.keeps("story"), 0)
+
+        self.assertEqual(self.shop.keeps("story"), 0, self.shop.output)
+
+        self.assertEqual(self.shop.holds("engine/pay.txt"), "takes cash\ntakes cards\n")
+        self.assertEqual(self.shop.changed(), [])
+
+
 if __name__ == "__main__":
     unittest.main()
