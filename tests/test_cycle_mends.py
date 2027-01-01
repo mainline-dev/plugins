@@ -1025,3 +1025,35 @@ class AFileLeftApartThatIsStagedByHand(unittest.TestCase):
         self.shop.git("rm", "-q", "--cached", "--", "notes/seen.txt")
 
         self.assertEqual(self.shop.review(), 0, self.shop.output)
+
+
+class WhatTheQuestionSaysOfWhatCameFromOutside(unittest.TestCase):
+    """The main agent passes the cycle's question on to Mainline, which keeps
+    it. A file's name, or what a run calls itself, can hold anything."""
+
+    def setUp(self):
+        self.shop = Shop()
+        self.addCleanup(self.shop.close)
+        self.shop.suite_is_loud("junit")
+        self.shop.start(reports=True)
+
+    def test_an_address_or_a_key_in_a_changed_files_name_is_kept_from_the_question(self):
+        self.shop.scenario_is_committed("cards")
+        self.shop.write("engine/ada@example.com.txt", "by hand\n")
+        self.shop.write("engine/sk-live-9f8e7d6c5b4a3f2e1d0c.txt", "by hand\n")
+        self.shop.git("add", "-A")
+
+        self.assertNotEqual(self.shop.review(), 0)
+
+        (asked,) = self.shop.asked()
+        self.assertNotIn("ada@example.com", asked["question"])
+        self.assertNotIn("9f8e7d6c5b4a3f2e1d0c", asked["question"])
+
+    def test_a_run_is_named_only_as_a_specialist_the_cycle_knows(self):
+        self.shop.run_calls_itself("tester", "tester with the key sk-or-123")
+        self.shop.run_stops("tester", "stopped: no answer was handed in")
+
+        self.assertNotEqual(self.shop.red(), 0)
+
+        (asked,) = self.shop.asked()
+        self.assertNotIn("sk-or-123", asked["question"])

@@ -657,6 +657,11 @@ sys.exit(bad)
         """The hash of each commit since the start."""
         return self.git("rev-list", "--reverse", f"{self.first}..HEAD").split()
 
+    def run_calls_itself(self, capability, name):
+        """That specialist's runs answer under this name, whatever their job
+        is."""
+        (self.room / f"{capability}.json").write_text(json.dumps({"capability": name}))
+
     def reviewer_will_leave(self, *heads_ups):
         (self.room / "reviewer.json").write_text(json.dumps({"heads_ups": [
             {"heads_up": each, "reason": "It matters.", "source": {"kind": "code", "path": "engine/pay.txt", "line": 1}}

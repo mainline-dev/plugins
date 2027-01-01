@@ -322,10 +322,15 @@ def not_the_cycles_commit():
 TRY_AGAIN = ("Try it again", "Get that specialist's job from Mainline again, save it, and run the same step with it.")
 
 
+SPECIALISTS = ("tester", "specifier", "builder", "reviewer", "refactorer", "security")
+
+
 def who_ran(answer):
     """The specialist a run's answer is from, by its job, or a word for any
-    of them when the answer doesn't say."""
-    return one_line(answer.get("capability") or "") or "specialist"
+    of them when the answer names none the cycle knows. What a run calls
+    itself is its own to say, so nothing else of it is passed on."""
+    said = answer.get("capability")
+    return said if said in SPECIALISTS else "specialist"
 
 
 def not_the_cycles_own(said):
@@ -406,8 +411,9 @@ class Ask(Stop):
     agent to pass on to the developer, and the answers they pick from: each
     a few words, with what the main agent does once it is picked. The
     question is what the matter is, cut to what Mainline shows, and then
-    what is asked. Unless the answers given are all there are, the last two
-    are theirs whatever the fault."""
+    what is asked. It is passed on to Mainline, which keeps it, so what in
+    it reads like an email address or a key is left out. Unless the answers
+    given are all there are, the last two are theirs whatever the fault."""
 
     THEIRS = (("I'll put it right myself", "Do nothing more on the story until they tell you it is put right. Then "
                                            "run the same step again."),
@@ -415,7 +421,7 @@ class Ask(Stop):
 
     def __init__(self, why, about, ask="What should I do?", answers=(), theirs=True):
         super().__init__(why)
-        about, room = one_line(about), MOST_ASKED - len(ask) - 1
+        about, room = for_mainlines_history(one_line(about)), MOST_ASKED - len(ask) - 1
         self.question = f"{about if len(about) <= room else about[:room - 3].rstrip() + '...'} {ask}"
         self.answers = [*answers[:MOST_ANSWERS - 2], *self.THEIRS] if theirs else list(answers[:MOST_ANSWERS])
 
