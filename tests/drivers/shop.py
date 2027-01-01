@@ -958,15 +958,29 @@ sys.exit(bad)
         self.git("remote", "add", "origin", str(trunk))
         self.git("push", "-q", "-u", "origin", "master")
 
+    def commits_not_on_trunk(self):
+        """Each commit here that trunk hasn't got, oldest first: its hash,
+        and the first line of its message."""
+        return dict(line.split(" ", 1) for line in
+                    self.git("log", "--reverse", "--format=%H %s", "@{upstream}..HEAD").splitlines())
+
+    def trunk_takes_away(self, path):
+        """Someone else pushes a commit to trunk that deletes that file."""
+        self.trunk_moves(path, None)
+
     def trunk_moves(self, path, text):
-        """Someone else pushes a commit to trunk that writes that file."""
+        """Someone else pushes a commit to trunk that writes that file, or
+        deletes it when given nothing to write."""
         other = self.room / "other"
         if not other.exists():
             subprocess.run(["git", "clone", "-q", str(self.room / "trunk.git"), str(other)], check=True)
         mate = ["git", "-C", str(other), "-c", "user.email=mate@example.com", "-c", "user.name=Mate"]
         subprocess.run([*mate, "pull", "-q"], check=True)
         (other / path).parent.mkdir(parents=True, exist_ok=True)
-        (other / path).write_text(text)
+        if text is None:
+            (other / path).unlink()
+        else:
+            (other / path).write_text(text)
         subprocess.run([*mate, "add", "-A"], check=True)
         subprocess.run([*mate, "commit", "-q", "-m", f"trunk writes {path}"], check=True)
         subprocess.run([*mate, "push", "-q"], check=True)

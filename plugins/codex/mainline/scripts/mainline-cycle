@@ -662,6 +662,38 @@ class Checkout:
             return None
         return tips[0]
 
+    def rebasing(self):
+        """Whether git has a rebase here that it hasn't finished."""
+        return any((self.root / self.git("rev-parse", "--git-path", left).rstrip("\n")).exists()
+                   for left in ("rebase-merge", "rebase-apply"))
+
+    def conflicts(self):
+        """Each path git couldn't merge, with the file as each side has it,
+        by its mode and blob: 1 is what both began from, 2 is trunk's in a
+        rebase, and 3 the story's. A side without the file isn't there."""
+        found = {}
+        for each in filter(None, self.git("ls-files", "--unmerged", "-z").split("\0")):
+            at, path = each.split("\t", 1)
+            mode, blob, side = at.split()
+            found.setdefault(path, {})[int(side)] = mode, blob
+        return found
+
+    def holds_bytes(self, blob):
+        return subprocess.run(["git", "-C", str(self.root), "cat-file", "blob", blob], check=True, capture_output=True).stdout
+
+    def keeps(self, text):
+        """The blob git keeps these bytes as."""
+        return subprocess.run(["git", "-C", str(self.root), "hash-object", "-w", "--stdin"], input=text, check=True,
+                              capture_output=True).stdout.decode().strip()
+
+    def resolve(self, path, mode, blob):
+        """Settles a path git couldn't merge as this blob, or as no file."""
+        if blob is None:
+            self.git("rm", "-q", "-f", "--ignore-unmatch", "--", path)
+        else:
+            self.git("update-index", "--add", "--cacheinfo", f"{mode},{blob},{path}")
+            self.git("checkout-index", "-f", "--", path)
+
     def hooks_path(self):
         found = subprocess.run(["git", "-C", str(self.root), "config", "--local", "--get", "core.hooksPath"],
                                check=False, capture_output=True, text=True)
@@ -2192,8 +2224,7 @@ def back_to_where_it_began(story, doing):
     something written there since, is set aside first under a ref of its
     own, and nothing is lost."""
     git = story.checkout.git
-    half_made = any(pathlib.Path(story.checkout.root, git("rev-parse", "--git-path", left).rstrip("\n")).exists()
-                    for left in ("rebase-merge", "rebase-apply"))
+    half_made = story.checkout.rebasing()
     left = story.checkout.snapshot()
     if left != git("rev-parse", "HEAD^{tree}").strip():
         kept = story.set_aside(left, f"the checkout as {doing['step']} left it when it was cut off")
@@ -2203,6 +2234,70 @@ def back_to_where_it_began(story, doing):
     git("reset", "-q", "--hard", doing["head"])
     if doing.get("tree"):
         story.checkout.put_back(doing["tree"])
+
+
+def merged(checkout, sides):
+    """A file both sides changed, with the lines only one of them changed as
+    that side has them, and trunk's where both changed the same ones. None
+    when git can't merge it by its lines, such as a picture."""
+    texts = [checkout.holds_bytes(sides[side][1]) for side in (2, 1, 3)]
+    # Git marks where both changed the same lines. No line of the file's own may look like a mark.
+    longest = max((len(run) for text in texts for run in re.findall(rb"^(?:<+|\|+|=+|>+)", text, re.MULTILINE)), default=0)
+    size = max(longest, 31) + 1
+    with tempfile.TemporaryDirectory() as room:
+        files = [os.path.join(room, name) for name in ("trunk", "base", "story")]
+        for file, text in zip(files, texts):
+            pathlib.Path(file).write_bytes(text)
+        ran = subprocess.run(["git", "merge-file", "-p", "--diff3", f"--marker-size={size}", *files], check=False,
+                             capture_output=True)
+    if ran.returncode < 0 or ran.returncode > 127:
+        return None
+    kept, part = [], None
+    for line in ran.stdout.splitlines(keepends=True):
+        mark = line[:1] if line[:size] == line[:1] * size and line[:1] in b"<|=>" else None
+        if mark:
+            part = None if mark == b">" else mark
+        elif part in (None, b"<"):
+            kept.append(line)
+    return b"".join(kept)
+
+
+def settle_conflict(story, path, sides):
+    """Settles one path git couldn't merge as the story was put onto trunk,
+    when it is a helper of the tests: trunk's lines are kept wherever both
+    changed the same ones, and so is its file where there is no telling line
+    by line. Whether it did."""
+    checkout = story.checkout
+    if not inside(path, story.known["testers"][1]) or any(mode not in ("100644", "100755") for mode, _ in sides.values()):
+        return False
+    mode, blob = sides.get(2, (None, None))
+    text = merged(checkout, sides) if len(sides) == 3 else None
+    if text is not None:
+        blob = checkout.keeps(text)
+    checkout.resolve(path, mode, blob)
+    return True
+
+
+def put_onto(story, trunk):
+    """Rebases the story's commits onto trunk, settling each conflict the
+    cycle can. The commit that conflicts in a way it can't settle, by its
+    hash and subject, with the checkout as it was, or None when every commit
+    is on trunk."""
+    checkout = story.checkout
+    # The rebase is the same whatever the developer's own git settings are, and opens no editor.
+    words = ["git", "-C", str(checkout.root), "-c", "core.editor=true", "-c", "rerere.enabled=false",
+             "-c", "rebase.backend=merge", "rebase"]
+    ran = subprocess.run([*words, "-q", trunk], check=False, capture_output=True, text=True)
+    while ran.returncode:
+        if not checkout.rebasing():
+            raise Stop(f"git rebase failed: {ran.stderr.strip()}")
+        conflicts = checkout.conflicts() if story.mends() else {}
+        if not conflicts or not all([settle_conflict(story, path, sides) for path, sides in conflicts.items()]):
+            stuck = checkout.git("log", "-1", "--format=%H %s", "REBASE_HEAD").strip()
+            checkout.git("rebase", "--abort")
+            return stuck
+        ran = subprocess.run([*words, "--continue"], check=False, capture_output=True, text=True)
+    return None
 
 
 def rebase(story, args):
@@ -2219,10 +2314,8 @@ def rebase(story, args):
     git("fetch", "-q", trunk.split("/", 1)[0])
     doing = doing or story.begins(commits=story.known["commits"])
     was = doing["head"]
-    if subprocess.run(["git", "-C", str(story.checkout.root), "rebase", "-q", trunk], check=False,
-                      capture_output=True).returncode:
-        stuck = git("log", "-1", "--format=%H %s", "REBASE_HEAD").strip()
-        git("rebase", "--abort")
+    stuck = put_onto(story, trunk)
+    if stuck:
         story.finished()
         raise Ask(f"Rebasing onto {trunk} conflicts at this commit, and fixing it would change what the commit "
                   f"does:\n  {stuck[:12]}{stuck[40:]}\nThe checkout is as it was. Ask the developer what to do.",
@@ -2313,11 +2406,18 @@ def rebased_fails(story):
 
 def rebased(git, commits, was, trunk):
     """The story's commits by their hashes since the rebase. Those already on
-    trunk keep theirs; the rest take the hash of the commit in their place."""
-    before = git("rev-list", "--reverse", f"{trunk}..{was}").split()
-    after = git("rev-list", "--reverse", f"{trunk}..HEAD").split()
-    moved = dict(zip(before, after))
-    return [moved.get(commit, commit) for commit in commits]
+    trunk keep theirs; the rest take the hash of the commit in their place,
+    which was written when they were and says the same. One that trunk left
+    with nothing to change has none, and is no longer the story's."""
+    def written(until):
+        return [(commit, git("log", "-1", "--format=%at %B", commit))
+                for commit in git("rev-list", "--reverse", f"{trunk}..{until}").split()]
+
+    before, after = written(was), written("HEAD")
+    moved = {}
+    for commit, said in before:
+        moved[commit] = after.pop(0)[0] if after and after[0][1] == said else None
+    return [now for now in (moved.get(commit, commit) for commit in commits) if now]
 
 
 def whole_story(story, path, capability):
