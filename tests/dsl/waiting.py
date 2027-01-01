@@ -28,3 +28,8 @@ class WaitingDSL:
         """Whether the app has its agent carry on after its turn ended, told
         to read the answer on its story. Waits for the plugin to be done."""
         return self.driver.agent_carries_on(app)
+
+    def agent_stops(self, app=CLAUDE_CODE):
+        """Whether the plugin in the app lets its agent's turn end there and
+        then: it waits for nothing, and says nothing."""
+        return self.driver.agent_stops(app)

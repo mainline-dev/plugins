@@ -3584,10 +3584,10 @@ class Question:
         return self.known["key"]
 
     def stands(self):
-        """How Mainline says the question stands."""
+        """How Mainline says the question stands, and which question it is."""
         _, said = post_to_mainline({"url": MAINLINE_RUNS[0], "token": self.known["key"]}, "waits",
                                    {"story_id": self.known["story"]}, wait=10)
-        return said.get("wait")
+        return said.get("wait"), said.get("question")
 
 
 def with_wait_key(tool, arguments, session):
@@ -3612,8 +3612,15 @@ def wait(args):
     agent has open is answered, then has the app's agent carry on. What to
     exit with."""
     question = Question(json.load(sys.stdin)["session_id"])
-    while question.stands() != "answered":
+    if not question.known:
+        return 0
+    stands, which = question.stands()
+    while stands != "answered":
         time.sleep(args.every)
+        stands, which = question.stands()
+    if which == question.known.get("passed_on"):
+        return 0
+    question.note(passed_on=which)
     # Claude Code runs this in the background, and wakes its agent with what it says when it ends with 2.
     print(CARRY_ON.format(story=question.known["story"]), file=sys.stderr)
     return 2

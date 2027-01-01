@@ -32,6 +32,12 @@ print(200, end="")
 """.replace("STORY", OWN_STORY)
 
 
+def put(path, text):
+    new = path.with_suffix(".new")
+    new.write_text(text)
+    new.replace(path)
+
+
 class ClaudeCode:
     hooks = PLUGINS / "claude" / "mainline" / "hooks" / "hooks.json"
     root = "${CLAUDE_PLUGIN_ROOT}"
@@ -94,7 +100,8 @@ class WaitingDriver:
         if hook is None:
             return None
         command = hook["command"].replace(f"{app.root}/scripts/", f"{shop.room}/bin/")
-        command = re.sub(r"--for \d+", f"--for {seconds} --every 0.1", command)
+        if event == "Stop":
+            command = re.sub(r" --for \d+", f" --for {seconds}", command) + " --every 0.1"
         ran = subprocess.Popen(["sh", "-c", command], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                text=True, cwd=shop.checkout, env=shop.around(), start_new_session=True)
         ran.stdin.write(json.dumps({"cwd": str(shop.checkout), **given}))
@@ -104,7 +111,8 @@ class WaitingDriver:
 
     def _mainline_has(self, key, **said):
         questions = self._shop().room / "questions.json"
-        questions.write_text(json.dumps({**json.loads(questions.read_text()), key: said}))
+        # Whole or not at all, as the plugin may be asking as this is written.
+        put(questions, json.dumps({**json.loads(questions.read_text()), key: said}))
 
     def agent_asks(self, name):
         app = self._app(name)
@@ -145,3 +153,13 @@ class WaitingDriver:
         out, err = ran.communicate(timeout=LONGEST)
         told = self._app(name).carries_on_with(self._app(name).hook("Stop"), ran.returncode, out, err)
         return bool(told) and OWN_STORY in told and "get_story" in told
+
+    def agent_stops(self, name):
+        """A plugin with nothing to wait for is done well before it would
+        have asked Mainline again."""
+        ran = self._ended.get(name)
+        try:
+            out, err = ran.communicate(timeout=3) if ran else ("", "")
+        except subprocess.TimeoutExpired:
+            return False
+        return (ran.returncode if ran else 0, out, err) == (0, "", "")

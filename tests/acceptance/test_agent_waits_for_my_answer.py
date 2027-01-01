@@ -15,3 +15,18 @@ class MyAgentWaitsForMyAnswerAndCarriesOnByItself(WaitingDSL, Scenario):
         self.pick_an_answer()
 
         self.assertTrue(self.agent_carries_on())
+
+    def test_no_question_no_waiting(self):
+        self.agents_turn_ends()
+
+        self.assertTrue(self.agent_stops())
+
+        self.agent_asks()
+        self.pick_an_answer()
+        self.agents_turn_ends()
+
+        self.assertTrue(self.agent_carries_on())
+
+        self.agents_turn_ends()
+
+        self.assertTrue(self.agent_stops())
