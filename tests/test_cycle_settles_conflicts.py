@@ -273,5 +273,55 @@ class ASuiteThatFailsAfterAConflictStopsThePush(AFinishedStory):
         self.assertEqual(self.shop.keeps("story"), 0, self.shop.output)
 
 
+class TheStoryIsNeverShownAsGivenUp(AFinishedStory):
+    """What Mainline is told is what the story's history says."""
+
+    SETTLING = "rebase conflict is being settled"
+
+    def setUp(self):
+        super().setUp()
+        self.shop.mainline_will_answer(201, said="recorded")
+
+    def test_the_story_is_never_shown_as_given_up(self):
+        self.shop.trunk_moves(HELPER, "opens with a code\n")
+        self.shop.trunks_suite_needs_mainline_told(self.SETTLING)
+
+        self.assertEqual(self.shop.rebase(), 0, self.shop.output)
+
+        (told,) = self.shop.mends_mainline_was_told()
+        self.assertIn(self.SETTLING, told["what"])
+        self.assertIn(HELPER, told["what"])
+        self.assertIn("trunk's version", told["did"])
+        self.assertIsNone(self.shop.told_mainline_it_was_given_up())
+
+    def test_the_question_i_am_asked_says_so_too(self):
+        self.shop.trunk_moves("engine/pay.txt", "takes cash only\n")
+
+        self.assertNotEqual(self.shop.rebase(), 0)
+
+        (asked,) = self.shop.asked()
+        self.assertIn(self.SETTLING, asked["question"])
+        self.assertIsNone(self.shop.told_mainline_it_was_given_up())
+
+    def test_my_pick_is_told_as_the_conflict_being_settled(self):
+        self.shop.trunk_moves("engine/pay.txt", "takes cash only\n")
+        self.assertNotEqual(self.shop.rebase(), 0)
+        self.assertEqual(self.shop.mends_mainline_was_told(), [])
+
+        self.assertEqual(self.shop.picks("Keep the story's version"), 0, self.shop.output)
+
+        (told,) = self.shop.mends_mainline_was_told()
+        self.assertIn(self.SETTLING, told["what"])
+        self.assertIn("the story's version", told["did"])
+        self.assertIsNone(self.shop.told_mainline_it_was_given_up())
+
+    def test_a_rebase_with_no_conflict_says_nothing_of_one(self):
+        self.shop.trunk_moves("engine/refunds.txt", "refunds cash\n")
+
+        self.assertEqual(self.shop.rebase(), 0, self.shop.output)
+
+        self.assertEqual(self.shop.mends_mainline_was_told(), [])
+
+
 if __name__ == "__main__":
     unittest.main()

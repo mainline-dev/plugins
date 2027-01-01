@@ -976,6 +976,11 @@ sys.exit(bad)
         return dict(line.split(" ", 1) for line in
                     self.git("log", "--reverse", "--format=%H %s", "@{upstream}..HEAD").splitlines())
 
+    def trunks_suite_needs_mainline_told(self, words):
+        """Someone else pushes a check to trunk that passes only once the
+        cycle has told Mainline of a mend in these words."""
+        self.trunk_moves("checks/told.sh", f'grep -q "{words}" "$ROOM/mended.bodies"\n')
+
     def trunk_is_at(self):
         """The commit trunk is at on the remote."""
         return self.git("ls-remote", "origin", "refs/heads/master").split()[0]
