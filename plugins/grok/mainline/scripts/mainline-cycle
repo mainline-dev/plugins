@@ -2547,20 +2547,27 @@ def drop_one(story, doing, at, failed):
     if conflicts:
         git("rebase", "--abort")
     if conflicts or (later and rebased_fails(story)):
-        git("reset", "-q", "--hard", doing["head"])
-        story.checkout.put_back(doing["tree"])
-        story.note(needed=at, doing=None)
-        others = few(called(story, later))
-        raise Ask(f"{name} breaks the suite: {with_it(failed)}. Those made after it don't work without it: {others}. "
-                  "Nothing was dropped.",
-                  f"The refactoring {name} breaks the suite, and those made after it don't work without it: {others}.",
-                  answers=[("Drop it and those after it", "Run mainline-cycle drop, which they are asked to confirm.")])
+        raise needed_by_later(story, doing, at, failed)
     moved = dict(zip(after, git("rev-list", "--reverse", f"{commit}^..HEAD").split()))
     story.committed(commits=[moved.get(each, each) for each in story.known["commits"] if each != commit],
                     suggested=without_made(story.known["suggested"], [made[at]["number"]]), unchecked=[], needed=None,
                     doing=None)
     print(f"Dropped {name}, because {with_it(failed)}. Its commit was {commit}. Tell the developer which was dropped and "
           f"why.\n{SUITE_PASSES}")
+
+
+def needed_by_later(story, doing, at, failed):
+    """Puts back every commit, and the checkout, when those made after the
+    refactoring at that place don't work without it. The question for the
+    developer, who says whether they all go."""
+    story.checkout.git("reset", "-q", "--hard", doing["head"])
+    story.checkout.put_back(doing["tree"])
+    story.note(needed=at, doing=None)
+    name, *later = called(story, unchecked(story)[at:])
+    return Ask(f"{name} breaks the suite: {with_it(failed)}. Those made after it don't work without it: {few(later)}. "
+               "Nothing was dropped.",
+               f"The refactoring {name} breaks the suite, and those made after it don't work without it: {few(later)}.",
+               answers=[("Drop it and those after it", "Run mainline-cycle drop, which they are asked to confirm.")])
 
 
 def with_it(failed):
