@@ -1581,7 +1581,7 @@ def green(story, args):
         raise older_test_broken(story)
     if story.known["step"] in MAKING:
         return made(story)
-    if story.known["step"] == "ready" and unchecked(story):
+    if suite_is_owed(story.known):
         return check_together(story)
     if story.known["step"] not in BUILDING:
         raise Stop("No test is waiting to be built for. The tester goes first: mainline-cycle red.")
@@ -3432,19 +3432,25 @@ def take(story, args):
                          "tree": story.known["tree"]})
 
 
+def suite_is_owed(known):
+    """Whether the whole suite is the next thing to run: nothing is in hand,
+    and it hasn't passed on the refactorings made."""
+    return bool(known and known["step"] == "ready" and known.get("unchecked"))
+
+
 def waits_for_the_suite(known, args):
     """Whether this step waits until the whole suite has passed on the
     refactorings made: any that isn't another refactoring, that run or a way
     to give something up. A refactorer's own job runs the suite itself, so it
     waits too."""
-    if not (known or {}).get("unchecked") or known["step"] != "ready" or args.step == "stop":
+    if not suite_is_owed(known) or args.step == "stop":
         return False
     return args.step in STEPS_FROM["ready"] and (args.step not in steps_from(known) or bool(getattr(args, "job", None)))
 
 
 def steps_from(known):
     """The steps that can be taken from where the story is."""
-    if known["step"] == "ready" and known.get("unchecked"):
+    if suite_is_owed(known):
         return STEPS_AFTER_A_REFACTORING
     return (OWN_STEPS_FROM if known.get("own_tests") else STEPS_FROM).get(known["step"], ())
 
