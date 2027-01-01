@@ -55,7 +55,8 @@ them depends on what the main agent is told.
   mainline-cycle keep trunk|story
       once the developer has picked a version in answer to that question:
       finish the rebase with it, onto the same commit of trunk's, and run the
-      linter and the suite. They are asked nothing more. Never pick for them
+      linter and the suite. The app asks them to confirm it first, so the main
+      agent can't pick for them, and they are asked nothing more
   mainline-cycle review REVIEWER_JOB
   mainline-cycle suggest REFACTORER_JOB
       once every scenario is committed, run the reviewer, and the refactorer
@@ -93,6 +94,8 @@ and its migrations. Any other command is left to the app, and Mainline is told h
 ends. Some steps are the developer's to decide, and the app asks them first:
 
   mainline-cycle agree     run the migration the coding agent wrote, with the suite
+  mainline-cycle keep trunk|story
+                           finish a rebase that conflicts with the version they picked
   mainline-cycle unfixed NUMBER
                            ship a security problem that was found, unfixed
   mainline-cycle drop      throw away everything since the last commit
@@ -259,11 +262,11 @@ CLOSES = re.compile(r"(end|[\])}>]+)[\]\[)(}{>;,:\s]*\Z")
 BRINGS_IN = re.compile(r"(require(_relative)?|include|import|from\s+\S+\s+import|source|use|using|\.)\s")
 # A comment or a decorator, which belongs to the test it is straight above.
 ABOVE_A_TEST = re.compile(r"(#(?!!)|//|@)")
-THEIRS = re.compile(r"mainline-cycle['\"]?\s+(start|built|agree|drop|stop|abandon|wrong|unfixed)\b")
+THEIRS = re.compile(r"mainline-cycle['\"]?\s+(start|built|agree|drop|stop|abandon|wrong|unfixed|keep)\b")
 # The steps Codex runs outside its sandbox: those it asks the developer
 # about first, and the rest. Its hooks can't have it ask, but its rules can.
-CODEX_ASKS = ("start", "built", "agree", "drop", "stop", "abandon", "wrong", "unfixed")
-CODEX_RUNS = ("unasked", "red", "green", "commit", "rebase", "keep", "update", "review", "suggest", "tidy", "secure",
+CODEX_ASKS = ("start", "built", "agree", "drop", "stop", "abandon", "wrong", "unfixed", "keep")
+CODEX_RUNS = ("unasked", "red", "green", "commit", "rebase", "update", "review", "suggest", "tidy", "secure",
               "fix", "status")
 # A step of the cycle's as Codex's rules see it: one plain command, whose
 # program isn't quoted. Codex applies no rule to anything else.
@@ -2395,6 +2398,9 @@ def both_versions(checkout, trunks, storys):
     return found
 
 
+WHICH_VERSION = "Which version should I keep?"
+
+
 def ask_which_to_keep(trunk, undecided_commits, versions):
     """The one question on a rebase conflict that is the developer's to
     decide, with both versions shown, and the main agent told to recommend
@@ -2414,12 +2420,15 @@ def ask_which_to_keep(trunk, undecided_commits, versions):
                + "\nThe checkout is as it was. Ask the developer which version to keep, and show them both:\n" + "\n".join(shown),
                f"A rebase conflict is being settled in {few(paths, 1)}. Trunk has: {start(at[TRUNKS], at[STORYS])}. "
                f"The story has: {start(at[STORYS], at[TRUNKS])}.",
-               "Which version should I keep?",
-               [(f"Keep {whose} version", f"Run mainline-cycle keep {side}. It finishes the rebase and runs the linter and the "
-                 "suite. When it passes, do what the play has before a push, and push, with no other question for them.")
+               WHICH_VERSION,
+               [(f"Keep {whose} version", f"Run mainline-cycle keep {side}, which your app asks them to confirm. It finishes "
+                 "the rebase and runs the linter and the suite. When it passes, do what the play has before a push, and "
+                 "push, with no other question for them.")
                 for side, whose in (("trunk", "trunk's"), ("story", "the story's"))],
                recommend="Before you ask, read both versions and what each commit set out to do, and choose the one you "
-                         "recommend. Put (Recommended) after that answer, and say why in a sentence when you ask.")
+                         "recommend. Put (Recommended) after that answer in Mainline. Here, show them both versions and say "
+                         "why in a sentence, then run the step of the one you recommend: your app's question is theirs to "
+                         "answer, so don't ask here as well. If they say no, ask what they want instead.")
 
 
 def says_it_is_settling(story, found, picked):
@@ -2490,8 +2499,10 @@ def asks_if_the_sides_differ(story, was, trunk, onto, undecided_commits):
     versions = [] if found.stuck else both_versions(story.checkout, trunks, git("rev-parse", "HEAD^{tree}").strip())
     if versions:
         git("reset", "-q", "--hard", was)
-        story.note(doing=None, which_to_keep={"trunk": trunk, "onto": onto, "head": was})
-        raise ask_which_to_keep(trunk, undecided_commits, versions)
+        asks = ask_which_to_keep(trunk, undecided_commits, versions)
+        story.note(doing=None, which_to_keep={"trunk": trunk, "onto": onto, "head": was,
+                                              "about": asks.question.removesuffix(WHICH_VERSION).strip()})
+        raise asks
     return found
 
 
@@ -3336,6 +3347,10 @@ def question(step, asked, command):
         problem = unsettled(story).get(int(number.group(1))) if story and story.known and number else None
         return ("Ship this security problem unfixed? Mainline is told nothing about it."
                 + (f"\n\n{problem['heads_up']}\n{problem['reason']}" if problem else ""))
+    if step == "keep":
+        whose = "trunk's" if re.search(r"\bkeep\s+trunk\b", command) else "the story's"
+        about = story.known["which_to_keep"].get("about") if story and story.known and waits_for_a_version(story.known) else None
+        return f"Keep {whose} version, and finish the rebase with it?" + (f"\n\n{about}" if about else "")
     if step == "wrong":
         which = re.search(r"\bwrong\s+(\w+)", command)
         return {"test": "Say the older acceptance test is out of date? Mainline is told, and the tester is given a "

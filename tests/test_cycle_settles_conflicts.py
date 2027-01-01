@@ -217,19 +217,32 @@ class MyAnswerIsAllItNeeds(AFinishedStory):
         self.assertEqual(self.shop.holds("engine/pay.txt"), "takes cash and cards\n")
         self.assertTrue(self.shop.pushes_to_trunk(), self.shop.output)
 
-    def test_my_app_doesnt_ask_me_about_my_answer_again(self):
+    def test_my_agent_cant_pick_a_version_without_my_app_asking_me(self):
         self.asked_about("takes cash only\n")
 
-        for side in ("trunk", "story"):
-            self.assertEqual(self.shop.runs_in_the_shell(f"{self.shop.cycle()} keep {side}"), "allow")
+        for side, whose in (("trunk", "trunk's"), ("story", "the story's")):
+            self.assertEqual(self.shop.runs_in_the_shell(f"{self.shop.cycle()} keep {side}"), "ask")
+            self.assertIn(f"Keep {whose} version", self.shop.output)
+            self.assertIn("engine/pay.txt", self.shop.output)
+            self.assertIn("Trunk has: takes cash only. The story has: takes cash takes cards.", self.shop.output)
+        self.assertNotEqual(self.shop.runs_the_command(f"{self.shop.cycle()} unasked keep story"), 0)
+        self.assertEqual(self.shop.head(), self.was)
 
-    def test_codex_doesnt_ask_me_about_my_answer_again_either(self):
+    def test_my_apps_question_is_the_only_one_my_agent_asks_me_there(self):
+        self.asked_about("takes cash only\n")
+
+        (asked,) = self.shop.asked()
+        for each in asked["answers"][:2]:
+            self.assertIn("which your app asks them to confirm", each["then"])
+        self.assertIn("don't ask here as well", self.shop.output)
+
+    def test_codex_asks_me_before_a_version_is_kept_too(self):
         codexs = Shop()
         self.addCleanup(codexs.close)
         codexs.in_codex()
         codexs.start()
 
-        self.assertIs(codexs.codex_asks_before(f"{codexs.cycle()} keep story"), False)
+        self.assertIs(codexs.codex_asks_before(f"{codexs.cycle()} keep story"), True)
 
     def test_a_version_can_be_kept_only_while_a_conflict_waits_for_my_answer(self):
         self.shop.where()
