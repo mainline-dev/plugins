@@ -2464,6 +2464,24 @@ def ready_to_rebase(story):
     return doing
 
 
+def asks_if_the_sides_differ(story, was, trunk, onto, theirs):
+    """Once the story is on trunk with trunk's side of each conflict kept,
+    puts it there again with the story's side kept instead. Where the two
+    come to something else, the checkout goes back to the commit it was at
+    and the developer is asked which to keep, for these commits. Otherwise
+    there is nothing to ask, and this is what came of the conflicts."""
+    git = story.checkout.git
+    trunks = git("rev-parse", "HEAD^{tree}").strip()
+    git("reset", "-q", "--hard", was)
+    found = put_onto(story, onto, STORYS)
+    versions = [] if found.stuck else both_versions(story.checkout, trunks, git("rev-parse", "HEAD^{tree}").strip())
+    if versions:
+        git("reset", "-q", "--hard", was)
+        story.note(doing=None, which_to_keep={"trunk": trunk, "onto": onto, "head": was})
+        raise ask_which_to_keep(trunk, theirs, versions)
+    return found
+
+
 def move_onto(story, doing, trunk, onto, picked=None):
     """Puts the story's commits onto this commit of trunk's, runs the linter
     and the suite on them there, and carries on from them. Where trunk and
@@ -2473,14 +2491,7 @@ def move_onto(story, doing, trunk, onto, picked=None):
     git, was = story.checkout.git, doing["head"]
     found = put_onto(story, onto, picked or TRUNKS)
     if found.theirs and not found.stuck and not picked:
-        trunks, theirs = git("rev-parse", "HEAD^{tree}").strip(), found.theirs
-        git("reset", "-q", "--hard", was)
-        found = put_onto(story, onto, STORYS)
-        versions = [] if found.stuck else both_versions(story.checkout, trunks, git("rev-parse", "HEAD^{tree}").strip())
-        if versions:
-            git("reset", "-q", "--hard", was)
-            story.note(doing=None, which_to_keep={"trunk": trunk, "onto": onto, "head": was})
-            raise ask_which_to_keep(trunk, theirs, versions)
+        found = asks_if_the_sides_differ(story, was, trunk, onto, found.theirs)
     if found.stuck:
         story.finished()
         raise Ask(f"Rebasing onto {trunk} conflicts at this commit, and fixing it would change what the commit "
