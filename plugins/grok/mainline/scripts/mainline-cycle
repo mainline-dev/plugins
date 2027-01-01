@@ -201,6 +201,8 @@ MOST_ANSWERS = 4  # answers to one question, which is as many as Mainline shows
 MOST_ASKED = 300  # characters of one question, which is about what Mainline shows
 MOST_SAID = 300  # characters of what went wrong, or of what the cycle did, in what Mainline is told of a mend
 MOST_NAMED = 5  # files named in it
+MOST_QUOTED = 70  # characters of each version, in the question on a rebase conflict
+BASE, TRUNKS, STORYS = 1, 2, 3  # the sides of a rebase conflict, by git's numbers for them
 # The steps that can be taken from each step the cycle can be on. A refusal
 # names them, so the main agent is told what it can do and need not guess.
 STEPS_FROM = {
@@ -347,7 +349,7 @@ def not_the_cycles_own(said):
     quoted. A line ends wherever anything that reads it could end one, a
     newline or not, and nothing in it that can't be seen is passed on."""
     lines = ("".join(each if each.isprintable() or each == "\t" else " " for each in line) for line in said.splitlines())
-    return "\n".join(re.sub(r"^(\s*)(?=(?:Question|Answer|then):)", r"\1> ", line) for line in lines)
+    return "\n".join(re.sub(r"^(\s*)(?=(?:Question|Answer|then|Recommend):)", r"\1> ", line) for line in lines)
 
 
 class Quoting:
@@ -421,14 +423,16 @@ class Ask(Stop):
     question is what the matter is, cut to what Mainline shows, and then
     what is asked. It is passed on to Mainline, which keeps it, so what in
     it reads like an email address or a key is left out. Unless the answers
-    given are all there are, the last two are theirs whatever the fault."""
+    given are all there are, the last two are theirs whatever the fault. The
+    main agent may be told to recommend one, and how to choose it."""
 
     THEIRS = (("I'll put it right myself", "Do nothing more on the story until they tell you it is put right. Then "
                                            "run the same step again."),
               ("Give the story up", "Run mainline-cycle abandon, which they are asked to confirm."))
 
-    def __init__(self, why, about, ask="What should I do?", answers=(), theirs=True):
+    def __init__(self, why, about, ask="What should I do?", answers=(), theirs=True, recommend=None):
         super().__init__(why)
+        self.recommend = recommend
         about, room = for_mainlines_history(one_line(about)), MOST_ASKED - len(ask) - 1
         self.question = f"{about if len(about) <= room else about[:room - 3].rstrip() + '...'} {ask}"
         self.answers = [*answers[:MOST_ANSWERS - 2], *self.THEIRS] if theirs else list(answers[:MOST_ANSWERS])
@@ -437,7 +441,8 @@ class Ask(Stop):
         """The question and its answers, a line each, for the main agent to
         pass on as they are."""
         return "\n".join([f"Question: {self.question}",
-                          *(f"Answer: {answer}\n  then: {then}" for answer, then in self.answers)])
+                          *(f"Answer: {answer}\n  then: {then}" for answer, then in self.answers),
+                          *([f"Recommend: {self.recommend}"] if self.recommend else [])])
 
 
 def few(names, most=2, longest=60):
@@ -2236,10 +2241,11 @@ def back_to_where_it_began(story, doing):
         story.checkout.put_back(doing["tree"])
 
 
-def merged(checkout, sides):
+def merged(checkout, sides, keep):
     """A file both sides changed, with the lines only one of them changed as
-    that side has them, and trunk's where both changed the same ones. None
-    when git can't merge it by its lines, such as a picture."""
+    that side has them, and where both changed the same ones, those of the
+    side to keep. None when git can't merge it by its lines, such as a
+    picture."""
     texts = [checkout.holds_bytes(sides[side][1]) for side in (2, 1, 3)]
     # Git marks where both changed the same lines. No line of the file's own may look like a mark.
     longest = max((len(run) for text in texts for run in re.findall(rb"^(?:<+|\|+|=+|>+)", text, re.MULTILINE)), default=0)
@@ -2252,38 +2258,44 @@ def merged(checkout, sides):
                              capture_output=True)
     if ran.returncode < 0 or ran.returncode > 127:
         return None
-    kept, part = [], None
+    kept, part, whose = [], None, b"<" if keep == TRUNKS else b"="
     for line in ran.stdout.splitlines(keepends=True):
         mark = line[:1] if line[:size] == line[:1] * size and line[:1] in b"<|=>" else None
         if mark:
             part = None if mark == b">" else mark
-        elif part in (None, b"<"):
+        elif part in (None, whose):
             kept.append(line)
     return b"".join(kept)
 
 
-def settle_conflict(story, path, sides):
-    """Settles one path git couldn't merge as the story was put onto trunk,
-    when it is a helper of the tests: trunk's lines are kept wherever both
-    changed the same ones, and so is its file where there is no telling line
-    by line. Whether it did."""
+def settle_conflict(story, path, sides, keep):
+    """Settles one path git couldn't merge as the story was put onto trunk.
+    Where both changed the same lines, a helper of the tests keeps trunk's,
+    and any other file those of the side to keep. So does the whole file
+    where there is no telling line by line. Whether it settled itself, and
+    so is not the developer's to decide, or None when the cycle can't settle
+    it at all: it is a test only the tester may change, or no plain file."""
     checkout = story.checkout
-    if not inside(path, story.known["testers"][1]) or any(mode not in ("100644", "100755") for mode, _ in sides.values()):
-        return False
-    mode, blob = sides.get(2, (None, None))
-    text = merged(checkout, sides) if len(sides) == 3 else None
+    if story.off_limits([path]) or any(mode not in ("100644", "100755") for mode, _ in sides.values()):
+        return None
+    itself = inside(path, story.known["testers"][1])
+    keep = TRUNKS if itself else keep
+    mode, blob = sides.get(keep, (None, None))
+    text = merged(checkout, sides, keep) if len(sides) == 3 else None
     if text is not None:
         blob = checkout.keeps(text)
+        mode = sides[STORYS][0] if sides[TRUNKS][0] == sides[BASE][0] else sides[TRUNKS][0]
     checkout.resolve(path, mode, blob)
-    return True
+    return itself
 
 
-def put_onto(story, trunk):
-    """Rebases the story's commits onto trunk, settling each conflict the
-    cycle can. The commit that conflicts in a way it can't settle, by its
-    hash and subject, with the checkout as it was, or None when every commit
-    is on trunk."""
-    checkout = story.checkout
+def put_onto(story, trunk, keep):
+    """Rebases the story's commits onto trunk, settling each conflict, with
+    the lines of the side to keep where what is kept is the developer's to
+    decide. Each commit where it is, by its hash and subject, and whether
+    the cycle could settle them all. If not, the last of them is the one it
+    couldn't, and the checkout is as it was."""
+    checkout, theirs = story.checkout, []
     # The rebase is the same whatever the developer's own git settings are, and opens no editor.
     words = ["git", "-C", str(checkout.root), "-c", "core.editor=true", "-c", "rerere.enabled=false",
              "-c", "rebase.backend=merge", "rebase"]
@@ -2291,13 +2303,65 @@ def put_onto(story, trunk):
     while ran.returncode:
         if not checkout.rebasing():
             raise Stop(f"git rebase failed: {ran.stderr.strip()}")
-        conflicts = checkout.conflicts() if story.mends() else {}
-        if not conflicts or not all([settle_conflict(story, path, sides) for path, sides in conflicts.items()]):
-            stuck = checkout.git("log", "-1", "--format=%H %s", "REBASE_HEAD").strip()
+        at = checkout.git("log", "-1", "--format=%H %s", "REBASE_HEAD").strip()
+        how = [settle_conflict(story, path, sides, keep) for path, sides in checkout.conflicts().items()]
+        if not how or None in how or (True in how and not story.mends()):
             checkout.git("rebase", "--abort")
-            return stuck
+            return [*theirs, at], False
+        if False in how:
+            theirs.append(at)
         ran = subprocess.run([*words, "--continue"], check=False, capture_output=True, text=True)
-    return None
+    return theirs, True
+
+
+def both_versions(checkout, trunks, storys):
+    """What the two sides of a conflict come to, where they differ: each
+    path, and the lines there as trunk has them and as the story does, with
+    the few around them. They are read from the story put onto trunk once
+    with each side kept."""
+    found = []
+    for path in checkout.between(trunks, storys):
+        has = {side: checkout.holds(tree, path) for side, tree in ((TRUNKS, trunks), (STORYS, storys))}
+        patch = checkout.git("diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", trunks, storys, "--", path)
+        at = None
+        for line in patch.splitlines():
+            if line.startswith("@@ "):
+                at = {side: [] if has[side] else ["(no such file)"] for side in has}
+                found.append((path, at))
+            elif at:
+                for side, mark in ((TRUNKS, "-"), (STORYS, "+")):
+                    if line[:1] in (mark, " "):
+                        at[side].append(line[1:])
+        if not at:
+            found.append((path, {side: ["(no text to show)"] if has[side] else ["(no such file)"] for side in has}))
+    return found
+
+
+def ask_which_to_keep(story, trunk, theirs, versions):
+    """The one question on a rebase conflict that is the developer's to
+    decide, with both versions shown, and the main agent told to recommend
+    one. Mainline shows only the question, so it has the start of each."""
+    def start(lines, others):
+        own = " ".join(line.strip() for line in lines if line not in others) or "nothing"
+        return own if len(own) <= MOST_QUOTED else own[:MOST_QUOTED - 3].rstrip() + "..."
+
+    shown = []
+    for path, at in versions:
+        for side, whose in ((TRUNKS, "Trunk"), (STORYS, "The story")):
+            more = len(at[side]) - MOST_LINES
+            shown += [f"  {whose}'s version of {path}:", *(f"    {line}" for line in at[side][:MOST_LINES] or ["(nothing here)"]),
+                      *([f"    ... and {more} more lines"] if more > 0 else [])]
+    path, at = versions[0]
+    paths = list(dict.fromkeys(path for path, _ in versions))
+    others = f", and {len(paths) - 1} more conflict too" if len(paths) > 1 else ""
+    return Ask(f"Rebasing onto {trunk} conflicts, because trunk and the story changed the same lines. These are the "
+               "commits it conflicts at:\n" + "\n".join(f"  {each[:12]}{each[40:]}" for each in theirs)
+               + "\nThe checkout is as it was. Ask the developer which version to keep, and show them both:\n" + "\n".join(shown),
+               f"A rebase conflict in {few([path], 1)}{others}. Trunk has: {start(at[TRUNKS], at[STORYS])}. The story has: "
+               f"{start(at[STORYS], at[TRUNKS])}.",
+               "Which version should I keep?",
+               recommend="Before you ask, read both versions and what each commit set out to do, and choose the one you "
+                         "recommend. Put (Recommended) after that answer, and say why in a sentence when you ask.")
 
 
 def rebase(story, args):
@@ -2314,8 +2378,19 @@ def rebase(story, args):
     git("fetch", "-q", trunk.split("/", 1)[0])
     doing = doing or story.begins(commits=story.known["commits"])
     was = doing["head"]
-    stuck = put_onto(story, trunk)
-    if stuck:
+    theirs, settled_all = put_onto(story, trunk, TRUNKS)
+    if theirs and settled_all:
+        trunks = git("rev-parse", "HEAD^{tree}").strip()
+        git("reset", "-q", "--hard", was)
+        stopped, settled_all = put_onto(story, trunk, STORYS)
+        theirs = theirs if settled_all else stopped
+        versions = both_versions(story.checkout, trunks, git("rev-parse", "HEAD^{tree}").strip()) if settled_all else []
+        if versions:
+            git("reset", "-q", "--hard", was)
+            story.finished()
+            raise ask_which_to_keep(story, trunk, theirs, versions)
+    if not settled_all:
+        stuck = theirs[-1]
         story.finished()
         raise Ask(f"Rebasing onto {trunk} conflicts at this commit, and fixing it would change what the commit "
                   f"does:\n  {stuck[:12]}{stuck[40:]}\nThe checkout is as it was. Ask the developer what to do.",

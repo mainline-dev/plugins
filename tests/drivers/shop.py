@@ -1084,6 +1084,25 @@ sys.exit(bad)
                 questions[-1]["answers"][-1]["then"] = line.removeprefix("  then: ").strip()
         return questions
 
+    def versions_shown(self):
+        """Both versions the cycle last showed of each file in a rebase
+        conflict, trunk's and the story's, each by its lines."""
+        shown, lines = {}, None
+        for line in self.output.splitlines():
+            named = re.fullmatch(r"  (Trunk|The story)'s version of (.+):", line)
+            if named:
+                lines = shown.setdefault(named.group(2), {})[named.group(1).lower().split()[-1]] = []
+            elif lines is not None and line.startswith("    "):
+                lines.append(line[4:])
+            else:
+                lines = None
+        return shown
+
+    def has_the_agent_recommend_one(self):
+        """Whether the cycle last told the main agent to say, with the
+        question, which of the answers it recommends."""
+        return bool(re.search(r"^Recommend: .*\(Recommended\)", self.output, re.MULTILINE))
+
     def why_it_stopped(self):
         """What the cycle itself last said of why it stopped, with what it
         asks, apart from anything a run printed before that."""
