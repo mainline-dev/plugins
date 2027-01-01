@@ -264,15 +264,17 @@ BRINGS_IN = re.compile(r"(require(_relative)?|include|import|from\s+\S+\s+import
 # A comment or a decorator, which belongs to the test it is straight above.
 ABOVE_A_TEST = re.compile(r"(#(?!!)|//|@)")
 THEIRS = re.compile(r"mainline-cycle['\"]?\s+(start|built|agree|drop|stop|abandon|wrong|unfixed|keep)\b")
-# Programs that only read the words they are given, so they can't run a step those words name, and the parts of git that
-# are like them. An option that could run something, or write it where it could be run, is not for them.
-READERS = ("cat", "cd", "cut", "egrep", "fgrep", "grep", "head", "ls", "rg", "tail", "tr", "true", "wc")
-GIT_READERS = ("diff", "grep", "log", "show", "status")
+# Programs that only read or print the words they are given, so they can't run a step those words name, and the parts of
+# git that are like them. An option that could run something, or write it where it could be run, is not for them.
+READERS = ("cat", "cd", "cut", "echo", "egrep", "fgrep", "grep", "head", "ls", "printf", "rg", "tail", "tr", "true", "wc")
+GIT_READERS = ("add", "commit", "diff", "grep", "log", "show", "status")
 RUNS_MORE = re.compile(r"--(?:pre|hostname-bin|op|ou|ext).*|-\w*O.*", re.DOTALL)
 # What the shell takes as one: a character after a backslash, and what is in quotes. Inside double quotes it still works
 # some things out, and can run a command for them.
 QUOTED = re.compile(r"""\\.|'[^']*'|"(?:\\.|[^"\\])*\"""", re.DOTALL)
 WORKED_OUT = re.compile(r"`|\$[({\[]")
+# A text of several lines given as one word, the way a commit's message often is. Nothing in it is worked out.
+TEXT_GIVEN = re.compile(r"""\"\$\(cat <<'(\w+)'\n(.*?)\n\1\n\s*\)\"""", re.DOTALL)
 # Where errors go when nobody wants to see them apart. Nothing is kept there.
 ERRORS_ELSEWHERE = re.compile(r"(?<=\s)2>(?:&1|\s?/dev/null)(?=[\s|;&]|$)")
 # The steps Codex runs outside its sandbox: those it asks the developer
@@ -3161,11 +3163,22 @@ def only_reads(words):
     return bool(reads) and not any(map(RUNS_MORE.fullmatch, words))
 
 
+def without_text_given(command):
+    """The command with the first text of several lines it is given put as
+    one plain word, when it is sure where that text starts and ends: no
+    quotes come before it, and no shell could take it to end sooner."""
+    given = TEXT_GIVEN.search(command)
+    if not given or re.search(r"['\"\\#]", command[:given.start()]) or given[1] in given[2].split("\n") or \
+            re.search(r"\).*\"", given[2], re.DOTALL):
+        return command
+    return f"{command[:given.start()]}text{command[given.end():]}"
+
+
 def only_mentions(command):
     """Whether a shell command can't run a step of the cycle it names, as
     every program in it only reads what it is given. Anything this can't be
     sure of counts as running it, so the developer is asked."""
-    command = ERRORS_ELSEWHERE.sub(" ", command)
+    command = ERRORS_ELSEWHERE.sub(" ", without_text_given(command))
     if "#" in QUOTED.sub("", command) or any(each[0] == '"' and WORKED_OUT.search(re.sub(r"\\.", "", each, flags=re.DOTALL))
                                              for each in QUOTED.findall(command)):
         return False
@@ -3187,7 +3200,8 @@ def of_the_shell(cwd, command):
     # Read from the words themselves: a name with quotes in it is the same step to the shell.
     step = step_run_by(each[0]) if plain else []
     waits = waits_for_them({"cwd": cwd}, shlex.join(["mainline-cycle", *step]) if step else command)
-    if waits:
+    # What a step is given, such as a commit's message, only mentions another.
+    if waits and (not step or waits[0] == step[0]):
         return "ask", question(waits[0], {"cwd": cwd}, waits[1])
     if plain and names_a_step(each[0]) and os.path.isabs(each[0][0]) and \
             os.path.realpath(each[0][0]) == os.path.realpath(__file__):
@@ -3216,9 +3230,11 @@ def hook(asked, codex=False):
     if asked.get("tool_name") == "Bash" and only_mentions(wants.get("command", "")):
         return None
     if asked.get("tool_name") == "Bash":
-        step = THEIRS.search(wants.get("command", ""))
-        theirs = step or any(step_run_by(words_of(part))[:1] == [each] for part in segments(wants.get("command", ""))[0]
-                             for each in CODEX_ASKS)
+        parts, plain = segments(wants["command"])
+        runs = step_run_by(words_of(parts[0])) if plain else []
+        # What a step is given, such as a commit's message, only mentions another.
+        step = None if runs and runs[0] not in CODEX_ASKS else THEIRS.search(wants["command"])
+        theirs = step or any(step_run_by(words_of(part))[:1] == [each] for part in parts for each in CODEX_ASKS)
         if theirs and not PLAIN.fullmatch(wants["command"].strip()):
             return "deny", ("Codex asks the developer before this step only when it is run as a plain command: the "
                             "script's full path, not quoted, then the step and its arguments, with nothing before or "

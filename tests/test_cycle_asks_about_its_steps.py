@@ -57,6 +57,16 @@ class AStepThatIsOnlyMentioned(unittest.TestCase):
                           "cd engine && grep -c 'mainline-cycle abandon' pay.txt",
                           "sed -n 1,40p engine/pay.txt | grep 'mainline-cycle unfixed'")
 
+    def test_mentioning_a_step_in_text_asks_me_nothing(self):
+        several_lines = "\"$(cat <<'END'\nsay when mainline-cycle stop refuses\n\nIt's for the developer (only).\nEND\n)\""
+        self.asks_nothing("git commit -m 'say when mainline-cycle stop refuses'", "git commit -m 'ask before `mainline-cycle agree`'",
+                          f"git commit -m {several_lines}", f"git add -A && git commit -m {several_lines} && git status",
+                          "echo 'next: mainline-cycle agree'", "printf '%s\\n' 'mainline-cycle abandon'")
+        self.assertEqual(self.shop.runs_in_the_shell(
+            f"{self.shop.cycle()} commit --message 'say when mainline-cycle stop refuses'"), "allow")
+        self.assertIsNone(self.shop.codex_runs_in_the_shell(
+            f"{self.shop.cycle()} commit --message 'say when mainline-cycle stop refuses'"))
+
     def still_asks(self, *commands):
         """Or refuses, which lets no step by either."""
         for command in commands:
@@ -84,3 +94,15 @@ class AStepThatIsOnlyMentioned(unittest.TestCase):
                         'grep "${ mainline-cycle agree; }" notes.txt', "grep cash <(mainline-cycle agree)",
                         'grep "\\\\$(mainline-cycle agree)" notes.txt',
                         "grep cash notes.txt # '\nmainline-cycle agree # '")
+
+    def test_text_that_is_given_to_something_that_could_run_it_still_asks(self):
+        self.still_asks("echo 'mainline-cycle agree' | sh", "echo 'mainline-cycle agree' | tee run.sh",
+                        "echo 'mainline-cycle agree' > run.sh", "cat > run.sh <<'END'\nmainline-cycle agree\nEND",
+                        "printf -v step 'mainline-cycle agree'; $step", "GIT_EDITOR='mainline-cycle agree' git commit",
+                        'echo "$(mainline-cycle agree)"', "echo cash # '\nmainline-cycle agree # '")
+
+    def test_a_step_after_what_looks_like_the_end_of_a_text_still_asks(self):
+        self.still_asks("git commit -m \"$(cat <<'END'\ncash\nEND\nmainline-cycle agree\ncat <<'END'\ncoins\nEND\n)\"",
+                        "git commit -m \"$(cat <<'END'\ncash)\" ; mainline-cycle agree ; echo \"$(echo\nEND\n)\"",
+                        "git commit -m \"$(cat <<END\n$(mainline-cycle agree)\nEND\n)\"",
+                        "echo '\"$(cat <<' END'\n' ; mainline-cycle agree ; echo '\nEND\n)\"'")
