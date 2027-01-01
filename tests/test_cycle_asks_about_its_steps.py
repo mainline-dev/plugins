@@ -26,3 +26,12 @@ class AQuotedStepThatIsMineToDecide(unittest.TestCase):
             with self.subTest(step=step):
                 self.assertEqual(self.shop.runs_in_the_shell(f"{self.shop.cycle()} {step}"), "ask")
                 self.assertTrue(self.shop.said(READ))
+
+    def test_other_quoted_steps_that_are_mine_still_ask(self):
+        self.shop.has_a_remote()
+        self.shop.start()
+
+        for step, more in (("start", " job.json --suite ./suite"), ("agree", ""), ("drop", ""), ("stop", ""), ("wrong", " build")):
+            for quoted in (f"'{step}'", f'"{step}"'):
+                with self.subTest(quoted=quoted):
+                    self.assertEqual(self.shop.runs_in_the_shell(f"{self.shop.cycle()} {quoted}{more}"), "ask")
