@@ -746,8 +746,10 @@ class Story:
         self.taking = None  # the step being taken
         left = (self.known or {}).get("apart") or {}
         wrote = self.written_by_the_agent() if left else set()
+        # A file left apart that somebody staged since would go out with the next commit, so it is apart no longer.
         checkout.apart = sorted(path for path, seen in left.items()
-                                if path not in wrote and seen[-1] == checkout.blob(path))
+                                if path not in wrote and seen[-1] == checkout.blob(path)
+                                and not checkout.blob(path, staged=True))
 
     def keep(self, **known):
         """Remembers what a step came to, and the checkout as it is now."""

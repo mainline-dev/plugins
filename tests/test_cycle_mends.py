@@ -993,3 +993,35 @@ class WhatMainlineIsToldOfAFilesName(unittest.TestCase):
         self.assertIn("notes/seen.txt", told)
         self.assertNotIn("ada@example.com", told)
         self.assertNotIn("9f8e7d6c5b4a3f2e1d0c", told)
+
+
+class AFileLeftApartThatIsStagedByHand(unittest.TestCase):
+    """The cycle left a file as it is, and somebody stages it with git
+    itself, so the next commit would carry it."""
+
+    def setUp(self):
+        self.shop = Shop()
+        self.addCleanup(self.shop.close)
+        self.shop.suite_is_loud("junit")
+        self.shop.start(reports=True)
+        self.shop.scenario_is_committed("cards")
+        self.shop.write("notes/seen.txt", "left by something else\n")
+        assert self.shop.review() == 0, self.shop.output
+        self.shop.git("add", "--", "notes/seen.txt")
+
+    def test_it_is_left_apart_no_longer_and_stops_the_cycle(self):
+        self.assertNotEqual(self.shop.review(), 0)
+        self.assertEqual(len(self.shop.asked()), 1)
+
+    def test_one_staged_as_something_else_stops_the_cycle_too(self):
+        self.shop.write("notes/seen.txt", "and written to again\n")
+        self.shop.git("add", "--", "notes/seen.txt")
+        self.shop.write("notes/seen.txt", "left by something else\n")
+
+        self.assertNotEqual(self.shop.review(), 0)
+        self.assertEqual(len(self.shop.asked()), 1)
+
+    def test_it_is_left_as_it_is_again_once_it_is_staged_no_more(self):
+        self.shop.git("rm", "-q", "--cached", "--", "notes/seen.txt")
+
+        self.assertEqual(self.shop.review(), 0, self.shop.output)
