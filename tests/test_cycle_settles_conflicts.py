@@ -295,9 +295,41 @@ class MyAnswerIsAllItNeeds(AFinishedStory):
             self.assertEqual(self.shop.runs_in_the_shell(f"{self.shop.cycle()} keep {side}"), "ask")
             self.assertIn(f"Keep {whose} version", self.shop.output)
             self.assertIn("engine/pay.txt", self.shop.output)
-            self.assertIn("Trunk has: takes cash only. The story has: takes cash takes cards.", self.shop.output)
+            self.assertIn("    takes cash only\n", self.shop.output)
+            self.assertIn("    takes cash\n    takes cards", self.shop.output)
         self.assertNotEqual(self.shop.runs_the_command(f"{self.shop.cycle()} unasked keep story"), 0)
         self.assertEqual(self.shop.head(), self.was)
+
+    def test_my_app_shows_me_every_conflict_my_yes_covers(self):
+        self.shop.writes_a_test_for("coins")
+        self.shop.write("engine/till.txt", "one drawer\n")
+        self.another_scenario_is_committed("coins")
+        self.shop.trunk_moves("engine/till.txt", "two drawers\n")
+        self.asked_about("takes cash only\n")
+
+        self.assertEqual(self.shop.runs_in_the_shell(f"{self.shop.cycle()} keep story"), "ask")
+
+        self.assertIn("covers every conflict, in engine/pay.txt, engine/till.txt", self.shop.output)
+        for line in ("takes cash only", "takes coins", "one drawer", "two drawers"):
+            self.assertIn(f"    {line}", self.shop.output)
+        self.assertNotIn("There is more", self.shop.output)
+
+    def test_my_app_says_when_there_is_more_than_it_shows(self):
+        self.asked_about("takes cash" + " in many coins" * 400 + "\n")
+
+        self.assertEqual(self.shop.runs_in_the_shell(f"{self.shop.cycle()} keep trunk"), "ask")
+
+        self.assertIn("There is more. Read both versions whole before you agree.", self.shop.output)
+        self.assertLess(len(self.shop.output), 5000)
+
+    def test_a_version_cant_hide_what_it_says_in_my_apps_question(self):
+        self.asked_about("takes cash only\x1b[2K\x1b[1A\u202e\n")
+
+        self.assertEqual(self.shop.runs_in_the_shell(f"{self.shop.cycle()} keep trunk"), "ask")
+
+        self.assertIn("    takes cash only", self.shop.output)
+        self.assertNotIn("\x1b", self.shop.output)
+        self.assertNotIn("\u202e", self.shop.output)
 
     def test_my_app_names_the_version_that_would_be_kept_however_the_step_is_written(self):
         self.asked_about("takes cash only\n")

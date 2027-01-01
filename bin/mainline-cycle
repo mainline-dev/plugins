@@ -253,7 +253,7 @@ GIT_HOOKS = ("applypatch-msg", "pre-applypatch", "post-applypatch", "pre-commit"
 MOST_KEPT = 500  # characters of a shell command, in what is written down of the main agent's calls
 EDITS = ("Edit", "Write", "MultiEdit", "NotebookEdit")
 WRITES = (*EDITS, "edit_file", "write_file")  # the tools a call is written down under when it writes one file
-MOST_SHOWN = 4000  # characters of a migration in the question to the developer
+MOST_SHOWN = 4000  # characters of a migration, or of a conflict's two versions, in the question to the developer
 # Where Mainline takes a run, as a job's pass names it. The pass goes nowhere else.
 MAINLINE_RUNS = ("https://mainline.dev/api/runs", "https://dev.mainline.dev/api/runs")
 # A line that only closes what a test opened, such as end, }, }) or ):
@@ -2429,7 +2429,32 @@ def both_versions(checkout, trunks, storys):
     return found
 
 
-WHICH_VERSION = "Which version should I keep?"
+def lines_of_both(versions):
+    """Both versions at each place the two sides differ, as the developer is
+    shown them. One that is very long is cut, and says so."""
+    shown = []
+    for path, at in versions:
+        for side, whose in ((TRUNKS, "Trunk"), (STORYS, "The story")):
+            more = len(at[side]) - MOST_LINES
+            shown += [f"  {whose}'s version of {path}:", *(f"    {line}" for line in at[side][:MOST_LINES] or ["(nothing here)"]),
+                      *([f"    ... and {more} more lines"] if more > 0 else [])]
+    return shown
+
+
+def what_a_yes_covers(versions):
+    """What the developer's app shows them before a version is kept: each
+    file in conflict first, so none is missed when the rest is cut, and then
+    both versions. It stays on their computer, so nothing is left out of it
+    as it is for Mainline, but what can't be seen is."""
+    paths = list(dict.fromkeys(path for path, _ in versions))
+    said = "\n".join([f"Your yes covers every conflict, in {few(paths, 20, None)}.", *map(not_the_cycles_own, lines_of_both(versions))])
+    return what_fits(said, "There is more. Read both versions whole before you agree.")
+
+
+def what_fits(text, more):
+    """As much of this as the question in the developer's app has room for,
+    and this after it when there is more."""
+    return text if len(text) <= MOST_SHOWN else f"{text[:MOST_SHOWN]}\n\n{more}"
 
 
 def ask_which_to_keep(trunk, undecided_commits, versions):
@@ -2444,19 +2469,13 @@ def ask_which_to_keep(trunk, undecided_commits, versions):
         own = [said.strip() for said, line in zip(without_secrets(near), near) if line not in others]
         return cut(" ".join(own) or "nothing", MOST_QUOTED)
 
-    shown = []
-    for path, at in versions:
-        for side, whose in ((TRUNKS, "Trunk"), (STORYS, "The story")):
-            more = len(at[side]) - MOST_LINES
-            shown += [f"  {whose}'s version of {path}:", *(f"    {line}" for line in at[side][:MOST_LINES] or ["(nothing here)"]),
-                      *([f"    ... and {more} more lines"] if more > 0 else [])]
     paths, at = list(dict.fromkeys(path for path, _ in versions)), versions[0][1]
     return Ask(f"Rebasing onto {trunk} conflicts, because trunk and the story changed the same lines. These are the "
                "commits it conflicts at:\n" + "\n".join(f"  {each[:12]}{each[40:]}" for each in undecided_commits)
-               + "\nThe checkout is as it was. Ask the developer which version to keep, and show them both:\n" + "\n".join(shown),
+               + "\nThe checkout is as it was. Ask the developer which version to keep, and show them both:\n" + "\n".join(lines_of_both(versions)),
                f"A rebase conflict is being settled in {few_files(paths, 1)}. Trunk has: {start(at[TRUNKS], at[STORYS])}. "
                f"The story has: {start(at[STORYS], at[TRUNKS])}.",
-               WHICH_VERSION,
+               "Which version should I keep?",
                [(f"Keep {whose} version", f"Run mainline-cycle keep {side}, which your app asks them to confirm. It finishes "
                  "the rebase and runs the linter and the suite. When it passes, do what the play has before a push, and "
                  "push, with no other question for them.")
@@ -2535,10 +2554,8 @@ def asks_if_the_sides_differ(story, was, trunk, onto, undecided_commits):
     versions = [] if found.stuck else both_versions(story.checkout, trunks, git("rev-parse", "HEAD^{tree}").strip())
     if versions:
         git("reset", "-q", "--hard", was)
-        asks = ask_which_to_keep(trunk, undecided_commits, versions)
-        story.note(doing=None, which_to_keep={"trunk": trunk, "onto": onto, "head": was,
-                                              "about": asks.question.removesuffix(WHICH_VERSION).strip()})
-        raise asks
+        story.note(doing=None, which_to_keep={"trunk": trunk, "onto": onto, "head": was, "covers": what_a_yes_covers(versions)})
+        raise ask_which_to_keep(trunk, undecided_commits, versions)
     return found
 
 
@@ -3376,8 +3393,7 @@ def question(step, asked, command):
         text = ""
         if story and story.known and story.known["step"] == "migration":
             text = shown(story, story.migrations())
-        cut = "\n\nThere is more. Read the whole file before you agree." if len(text) > MOST_SHOWN else ""
-        return f"Run this migration, with the suite?\n{text[:MOST_SHOWN]}{cut}"
+        return f"Run this migration, with the suite?\n{what_fits(text, 'There is more. Read the whole file before you agree.')}"
     if step == "unfixed":
         number = re.search(r"\bunfixed\s+(\d+)", command)
         problem = unsettled(story).get(int(number.group(1))) if story and story.known and number else None
@@ -3386,8 +3402,8 @@ def question(step, asked, command):
     if step == "keep":
         given = [word for word in step_run_by(words_of(command))[1:] if word != "--"]
         whose = {("trunk",): "trunk's version", ("story",): "the story's version"}.get(tuple(given), f"a version with this command, {command},")
-        about = story.known["which_to_keep"].get("about") if story and story.known and waits_for_a_version(story.known) else None
-        return f"Keep {whose} and finish the rebase with it?" + (f"\n\n{about}" if about else "")
+        covers = story.known["which_to_keep"]["covers"] if story and story.known and waits_for_a_version(story.known) else None
+        return f"Keep {whose} and finish the rebase with it?" + (f"\n\n{covers}" if covers else "")
     if step == "wrong":
         which = re.search(r"\bwrong\s+(\w+)", command)
         return {"test": "Say the older acceptance test is out of date? Mainline is told, and the tester is given a "
