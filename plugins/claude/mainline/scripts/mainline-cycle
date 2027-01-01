@@ -2270,8 +2270,16 @@ def merged(checkout, sides, keep):
                              capture_output=True)
     if ran.returncode < 0 or ran.returncode > 127:
         return None
+    return lines_to_keep(ran.stdout, size, keep)
+
+
+def lines_to_keep(marked, size, keep):
+    """The text git marked both sides' changes in, with marks of this size,
+    once only the lines to keep are left, and whether both changed any of
+    the same lines. Lines both only added are all kept, trunk's first, and
+    of the same lines changed, those of the side to keep."""
     kept, part, same_changed = [], None, False
-    for line in ran.stdout.splitlines(keepends=True):
+    for line in marked.splitlines(keepends=True):
         mark = line[:1] if line[:size] == line[:1] * size and line[:1] in b"<|=>" else None
         if mark == b"<":
             at = {b"<": [], b"|": [], b"=": []}
