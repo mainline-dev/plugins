@@ -13,7 +13,7 @@ Work from the root of the person's repository. Change nothing but what the steps
 
 - Run `git rev-parse --show-toplevel`. If this is not a git repository, say so and stop.
 - Run `ruby -v`. Slopbouncer needs Ruby 3.2 or later, even in a Python project. If Ruby is missing or older, say so and stop. Don't install Ruby or change its version yourself.
-- Run `slopbouncer --version`. If it answers, go to step 3.
+- Run `slopbouncer --version`. If it prints 0.8.1 or later, go to step 3. If it prints an older version or anything else, such as a message asking for a range of commits, the gem is out of date: tell the person, and update it in step 2.
 
 ## 2. Install the gem
 
