@@ -54,6 +54,15 @@ class PushingAStory(unittest.TestCase):
         self.assertEqual(self.shop.trunk_is_at(), self.before)
         self.assertTrue(self.shop.said("half an idea"), self.shop.output)
 
+    def test_a_commit_the_cycle_did_not_make_is_not_pushed_for_naming_the_story(self):
+        self.shop.commits_by_hand("[ABC12345] half an idea", {"engine/notes.txt": "mine\n"})
+        self.works_a_story()
+
+        self.assertNotEqual(self.shop.push(), 0)
+
+        self.assertEqual(self.shop.trunk_is_at(), self.before)
+        self.assertTrue(self.shop.said("half an idea"), self.shop.output)
+
     def test_a_push_cut_off_as_it_rebased_finishes_when_it_is_run_again(self):
         self.works_a_story()
         self.shop.trunk_moves("engine/refunds.txt", "refunds cash\n")
