@@ -3750,25 +3750,35 @@ def waits_folder():
     return pathlib.Path(home) / "mainline" / "waits"
 
 
-class Question:
-    """The last question one session of an app asked its person with
-    wait_for_person, as the plugin remembers it on this machine: the key sent
-    with it, which tells Mainline whose wait it is, and its story. Kept out of
-    any checkout, since an agent can ask from anywhere."""
+class Remembered:
+    """What the plugin remembers of one session of an app, in a file of its
+    own on this machine. Each kind says which folder its files are in."""
 
     def __init__(self, session):
-        name = hashlib.sha256(session.encode()).hexdigest()
         self.session = session
-        self.file = waits_folder() / f"{name}.json"
+        self.file = self.folder() / f"{hashlib.sha256(session.encode()).hexdigest()}.json"
         try:
             self.known = json.loads(self.file.read_text())
         except (OSError, ValueError):
             self.known = {}
 
+    def folder(self):
+        raise NotImplementedError
+
     def note(self, **more):
         self.known = {**self.known, **more}
         self.file.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         put(self.file, json.dumps(self.known))
+
+
+class Question(Remembered):
+    """The last question one session of an app asked its person with
+    wait_for_person, as the plugin remembers it on this machine: the key sent
+    with it, which tells Mainline whose wait it is, and its story. Kept out of
+    any checkout, since an agent can ask from anywhere."""
+
+    def folder(self):
+        return waits_folder()
 
     def asked(self, story_id, agent=None):
         """The key to send with a question now asked on the story. A session
@@ -3808,22 +3818,13 @@ def turns_folder():
     return waits_folder().with_name("turns")
 
 
-class Turn:
+class Turn(Remembered):
     """The story one session of an app works, as the plugin saw its agent say
     to Mainline. Kept apart from its question, which the wait for an answer
     writes to at the same time."""
 
-    def __init__(self, session):
-        self.file = turns_folder() / f"{hashlib.sha256(session.encode()).hexdigest()}.json"
-        try:
-            self.known = json.loads(self.file.read_text())
-        except (OSError, ValueError):
-            self.known = {}
-
-    def note(self, **more):
-        self.known = {**self.known, **more}
-        self.file.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        put(self.file, json.dumps(self.known))
+    def folder(self):
+        return turns_folder()
 
     def works(self, story):
         self.note(story=story, at=time.time())
