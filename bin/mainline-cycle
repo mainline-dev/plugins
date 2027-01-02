@@ -2706,11 +2706,12 @@ def trunk_lets_it_push(story, tip):
 
 def stop_unless_the_story_broke_it(story, broken_by):
     """Stops a push onto a trunk that is red from these commits, and names
-    them, unless one is the story's own."""
+    them, unless the cycle made one of them for the story. Anybody can write
+    the story's ID in a commit, so one that only names it doesn't count."""
     known = [subprocess.run(["git", "-C", str(story.checkout.root), "log", "-1", "--format=%s", commit, "--"], check=False,
                             capture_output=True, text=True).stdout.strip() for commit in broken_by]
     named = [f"{commit[:12]} {subject}".rstrip() for commit, subject in zip(broken_by, known)]
-    own = [each for each, subject in zip(named, known) if names_the_story(story, subject)]
+    own = [each for each, commit in zip(named, broken_by) if commit in story.known["commits"]]
     if own:
         print(f"Trunk is red from the story's own commit, so push only what mends it: {own[0]}")
         return

@@ -1016,9 +1016,9 @@ sys.exit(bad)
         """Someone else pushes a commit to trunk that deletes that file."""
         self.trunk_moves(path, None)
 
-    def trunk_moves(self, path, text):
+    def trunk_moves(self, path, text, saying=None):
         """Someone else pushes a commit to trunk that writes that file, or
-        deletes it when given nothing to write."""
+        deletes it when given nothing to write, with that message."""
         other = self.room / "other"
         if not other.exists():
             subprocess.run(["git", "clone", "-q", str(self.room / "trunk.git"), str(other)], check=True)
@@ -1030,7 +1030,7 @@ sys.exit(bad)
         else:
             (other / path).write_text(text)
         subprocess.run([*mate, "add", "-A"], check=True)
-        subprocess.run([*mate, "commit", "-q", "-m", f"trunk writes {path}"], check=True)
+        subprocess.run([*mate, "commit", "-q", "-m", saying or f"trunk writes {path}"], check=True)
         subprocess.run([*mate, "push", "-q"], check=True)
 
     def trunk_will_move_while_the_suite_runs(self, path, text):

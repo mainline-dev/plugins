@@ -115,6 +115,18 @@ class PushingAStory(unittest.TestCase):
 
         self.assertEqual(self.shop.trunk_is_at(), self.shop.head())
 
+    def test_a_mates_commit_that_names_the_story_still_holds_the_push_when_it_broke_trunk(self):
+        self.works_a_story()
+        self.shop.trunk_moves("engine/refunds.txt", "refunds cash\n", saying="[ABC12345] refunds")
+        self.shop.git("fetch", "-q")
+        now = self.shop.trunk_is_at()
+        self.shop.trunk_is("red", broken_by=now)
+
+        self.assertNotEqual(self.shop.push(), 0)
+
+        self.assertEqual(self.shop.trunk_is_at(), now)
+        self.assertTrue(self.shop.said("Trunk is red"), self.shop.output)
+
     def test_a_trunk_that_turned_red_while_the_suite_ran_holds_the_push(self):
         self.works_a_story()
         self.shop.trunk_moves("engine/refunds.txt", "refunds cash\n")
