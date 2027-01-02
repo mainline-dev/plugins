@@ -58,6 +58,28 @@ class SaysReadyWithACycle(unittest.TestCase):
         self.assertTrue(self.driver.mainline_is_told_the_cycle_still_owes())
 
 
+class EndsWhileMainlineIsBusy(unittest.TestCase):
+    def setUp(self):
+        self.driver = Driver()
+        self.addCleanup(self.driver.close)
+        self.shop = self.driver._shop()
+
+    def test_mainline_is_told_again_that_the_cycle_has_ended(self):
+        self.shop.start()
+        before = self.shop.times_mainline_was_told()
+        self.shop.mainline_is_busy_once()
+
+        self.assertEqual(self.shop.stop(), 0, self.shop.output)
+        self.assertEqual(self.shop.step_mainline_was_told(), {"step": "ended"})
+        self.assertEqual(self.shop.times_mainline_was_told() - before, 2)
+
+    def test_a_step_that_another_will_follow_is_not_told_again(self):
+        self.shop.mainline_is_busy_once()
+        self.shop.start()
+
+        self.assertEqual(self.shop.times_mainline_was_told(), 1)
+
+
 class AsksWhileAProblemIsUnsettled(unittest.TestCase):
     SAID = {"story_id": OWN_STORY, "reason": "Anyone can skip the till's sign-in. Ship it?", "options": ["Ship the sign-in hole", "No"]}
 

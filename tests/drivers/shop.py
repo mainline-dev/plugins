@@ -860,6 +860,12 @@ sys.exit(bad)
         curl notes: its command line, the address, the headers and the body."""
         self._script(self.room / "bin" / "curl", CURL.replace("STATUS", str(status)).replace("SAID", json.dumps(said)))
 
+    def mainline_is_busy_once(self):
+        """Mainline has too much to do for the next step the cycle tells it,
+        and takes each one after that."""
+        taken = f'"$([ "$(wc -l < "$notes.log")" -gt {self.times_mainline_was_told() + 1} ] && echo 200 || echo 429)"'
+        self.mainline_will_answer(taken)
+
     def mainline_is_not_there(self):
         self._script(self.room / "bin" / "curl", f"#!/bin/sh\n{NOTES}exit 7\n")
 
