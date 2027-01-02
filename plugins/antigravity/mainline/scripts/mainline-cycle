@@ -3645,22 +3645,27 @@ WAITS_FOR = 3600  # seconds a wait lasts, where the app's hook doesn't say
 
 def wait(args):
     """Waits until the question the agent has open is settled, then has the
-    agent carry on, in the way its app has for that. An app's hook runs this
-    as its agent's turn ends. Grok has no hook that can have its agent carry
+    agent carry on. An app's hook runs this as its agent's turn ends. Grok has no hook that can have its agent carry
     on, so there the agent runs it. What to exit with."""
     asked = {} if args.agent == "grok" else json.load(sys.stdin)
     session = asked_from_here() if args.agent == "grok" else asked.get("session_id") or asked.get("conversationId")
     stopped = asked.get("terminationReason") in ("USER_CANCELED", "ERROR")  # Antigravity runs its hook then too
     story = settlement(session, args) if session and not stopped else None
-    if args.agent == "grok":
-        print(CARRY_ON.format(story=story) if story else NOTHING_YET)
-    elif not story:
-        return 0
-    elif args.agent:
-        print(json.dumps({"decision": {"codex": "block", "antigravity": "continue"}[args.agent], "reason": CARRY_ON.format(story=story)}))
-    else:
+    return has_it_carry_on(args.agent, story)
+
+
+def has_it_carry_on(agent, story):
+    """Has the agent carry on with the story its question was settled on, in
+    the way its app has for that. With no story its turn just ends. What to
+    exit with."""
+    says = CARRY_ON.format(story=story) if story else None
+    if agent == "grok":
+        print(says or NOTHING_YET)
+    elif says and agent:
+        print(json.dumps({"decision": {"codex": "block", "antigravity": "continue"}[agent], "reason": says}))
+    elif says:
         # Claude Code runs this in the background, and wakes its agent with what it says when it ends with 2.
-        print(CARRY_ON.format(story=story), file=sys.stderr)
+        print(says, file=sys.stderr)
         return 2
     return 0
 
