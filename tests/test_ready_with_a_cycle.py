@@ -1,5 +1,6 @@
 """Mainline story CA9EA6B2: what the plugin tells Mainline of the cycle as its
-agent says a story is ready for its walkthrough."""
+agent says a story is ready for its walkthrough, or asks its person
+something."""
 
 import json
 import shutil
@@ -7,8 +8,10 @@ import unittest
 
 from drivers import Driver
 from drivers.shop import OWN_STORY
+from dsl.waiting import EVERY_APP
 
 APP = "Claude Code"
+PROBLEM = "Anyone can skip the till's sign-in"
 
 
 class SaysReadyWithACycle(unittest.TestCase):
@@ -53,3 +56,37 @@ class SaysReadyWithACycle(unittest.TestCase):
         self.driver.agent_says_ready(APP, from_another_repo=True)
 
         self.assertTrue(self.driver.mainline_is_told_the_cycle_still_owes())
+
+
+class AsksWhileAProblemIsUnsettled(unittest.TestCase):
+    SAID = {"story_id": OWN_STORY, "reason": "Anyone can skip the till's sign-in. Ship it?", "options": ["Ship the sign-in hole", "No"]}
+
+    def setUp(self):
+        self.driver = Driver()
+        self.addCleanup(self.driver.close)
+        self.driver.cycle_cant_close()
+        self.shop = self.driver._shop()
+
+    def asked(self, name):
+        app = self.driver._app(name)
+        said, _ = self.driver._run_hook(app, "PreToolUse", app.about_to_call("wait_for_person", self.SAID)).communicate(timeout=5)
+        return app.sent_on(json.loads(said))
+
+    def test_mainline_is_told_only_that_a_problem_needs_a_decision(self):
+        self.shop.security_will_find(PROBLEM)
+        self.assertEqual(self.shop.secure(), 0, self.shop.output)
+
+        for name in EVERY_APP:
+            with self.subTest(app=name):
+                sent = self.asked(name)
+
+                self.assertIn("needs your decision", sent["reason"])
+                self.assertNotIn("sign-in", json.dumps(sent))
+                self.assertEqual(sent["story_id"], OWN_STORY)
+
+    def test_a_question_is_sent_as_it_was_asked_when_no_problem_is_unsettled(self):
+        for name in EVERY_APP:
+            with self.subTest(app=name):
+                sent = self.asked(name)
+
+                self.assertEqual((sent["reason"], sent["options"]), (self.SAID["reason"], self.SAID["options"]))

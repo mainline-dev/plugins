@@ -3891,25 +3891,37 @@ def checkouts_worked_in():
             yield json.loads(note.read_text())["folder"]
 
 
-def cycle_owes(story_id):
-    """Whether a cycle on the story, in any checkout on this machine, still
-    owes something, so it can't close."""
+def a_cycle_has(what, story_id):
+    """Whether a cycle on the story, in any checkout on this machine, has
+    any of these: what it owes, so it can't close, or problems unsettled."""
     for folder in checkouts_worked_in():
         with contextlib.suppress(Stop, OSError, ValueError, KeyError):
             story = Story(Checkout(folder))
-            if story.known and story.known["story"] == story_id[:8].upper() and owed_here(story):
+            if story.known and story.known["story"] == story_id[:8].upper() and what(story):
                 return True
     return False
+
+
+# All Mainline is told of a question while a security problem is unsettled, as it keeps what it is told.
+ABOUT_A_PROBLEM = {"reason": "A security check found something that needs your decision before I push. The details are in my "
+                             "session, not here, because Mainline keeps what's written here.",
+                   "options": ["I'll decide in my agent's app", "Don't push yet"]}
 
 
 def with_cycle(tool, arguments):
     """The arguments of a word that a story is ready, saying so when its
     cycle can't close yet. Mainline refuses it then. What is owed is not sent,
     as it may be about a security problem. What the agent says of its cycle
-    itself is taken out."""
+    itself is taken out. A question asked while its cycle has such a problem
+    unsettled goes without the agent's own words, as they may say what it is."""
     given = {name: value for name, value in arguments.items() if name != "agent_cycle"}
-    if tool == "ready_for_walkthrough" and isinstance(given.get("story_id"), str) and cycle_owes(given["story_id"]):
-        given["agent_cycle"] = "owes"
+    story_id = given.get("story_id")
+    if not isinstance(story_id, str):
+        return given
+    if tool == "ready_for_walkthrough" and a_cycle_has(owed_here, story_id):
+        return {**given, "agent_cycle": "owes"}
+    if tool == "wait_for_person" and a_cycle_has(unsettled, story_id):
+        return {**given, **ABOUT_A_PROBLEM}
     return given
 
 
