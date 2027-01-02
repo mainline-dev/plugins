@@ -3,6 +3,8 @@
 # so each plugin is complete on its own. Scripts go in each plugin's scripts/
 # folder, because claude.ai won't install a plugin with a bin/ of its own. Edit
 # the folders at the top of the repository, never the copies under plugins/.
+# Only what git tracks is copied, so a draft stays out of every plugin until it
+# is added with git add.
 #
 #   scripts/sync          replace each plugin's copies
 #   scripts/sync --check  change nothing; exit 1 if any copy differs
@@ -21,20 +23,42 @@ bin:plugins/antigravity/mainline/scripts
 skills:plugins/grok/mainline/skills assets:plugins/grok/mainline/assets
 bin:plugins/grok/mainline/scripts"
 
+# Copies what git tracks in a folder, as it is now, to a new folder.
+copy_tracked() {
+  mkdir -p "$2"
+  git -c core.quotePath=false ls-files -- "$1" | while IFS= read -r file; do
+    [ -e "$file" ] || continue
+    to="$2/${file#"$1"/}"
+    mkdir -p "$(dirname "$to")"
+    cp "$file" "$to"
+  done
+}
+
+# Without git there is no telling what to copy, so nothing is changed.
+git ls-files -- scripts/sync >/dev/null
+drafts="$(git -c core.quotePath=false ls-files --others --exclude-standard -- skills assets bin)"
+if [ -n "$drafts" ]; then
+  printf 'Left out, as git does not track them. To copy one, git add it:\n%s\n' "$drafts" >&2
+fi
+
 case "${1:-}" in
   "")
     for each in $copies; do
       dir="${each%%:*}" copy="${each#*:}"
       rm -rf "$copy"
-      cp -R "$dir" "$copy"
+      copy_tracked "$dir" "$copy"
       echo "Copied $dir/ to $copy"
     done
     ;;
   --check)
     status=0
+    room="$(mktemp -d)"
+    trap 'rm -rf "$room"' EXIT
     for each in $copies; do
       dir="${each%%:*}" copy="${each#*:}"
-      if diff -r "$dir" "$copy"; then
+      rm -rf "${room:?}/$dir"
+      copy_tracked "$dir" "$room/$dir"
+      if diff -r "$room/$dir" "$copy"; then
         echo "$copy matches $dir/"
       else
         echo "$copy differs from $dir/. Edit $dir/, then run scripts/sync." >&2
