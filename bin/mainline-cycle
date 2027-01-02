@@ -3940,6 +3940,14 @@ def without_a_problem(tool, arguments):
     return arguments
 
 
+def as_sent(tool, arguments, session, agent=None):
+    """The arguments a call to one of Mainline's own tools goes with, from
+    any app, alongside the hook's reason."""
+    updated, reason = with_session_and_machine(arguments, session)
+    updated = with_wait_key(tool, updated, session, agent)
+    return without_a_problem(tool, with_cycle(tool, updated)), reason
+
+
 def asked_from_here(story=None):
     """The sessions of Grok that asked a question from the app this runs in,
     or when that can't be told, from this folder, the last to ask first.
@@ -4122,10 +4130,8 @@ def named_session(asked, codex=False):
         return None
     if not asked.get("session_id"):
         return {"hookEventName": "PreToolUse", "permissionDecision": "ask", "permissionDecisionReason": asks} if asks else None
-    updated, reason = with_session_and_machine(asked.get("tool_input"), asked["session_id"])
+    updated, reason = as_sent(name, asked.get("tool_input"), asked["session_id"], asked.get("agent"))
     notes_the_story(name, updated, asked["session_id"])
-    updated = with_wait_key(name, updated, asked["session_id"], asked.get("agent"))
-    updated = without_a_problem(name, with_cycle(name, updated))
     return {"hookEventName": "PreToolUse", "permissionDecision": "ask" if asks else "allow",
             "permissionDecisionReason": asks or reason, "updatedInput": updated}
 
@@ -4149,9 +4155,7 @@ def antigravity_hook(asked):
             asks = passes_on_a_yes(args.get("ToolName", ""), args.get("Arguments") or {})
             if not session:
                 return {"decision": "ask", "reason": asks} if asks else None
-            updated, reason = with_session_and_machine(args.get("Arguments"), session)
-            updated = with_cycle(args.get("ToolName", ""), with_wait_key(args.get("ToolName", ""), updated, session))
-            updated = without_a_problem(args.get("ToolName", ""), updated)
+            updated, reason = as_sent(args.get("ToolName", ""), args.get("Arguments"), session)
             return {"decision": "ask" if asks else "allow", "reason": asks or reason, "overwrite": {"Arguments": updated}}
     return None
 
