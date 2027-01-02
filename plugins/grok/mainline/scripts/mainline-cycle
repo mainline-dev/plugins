@@ -712,12 +712,13 @@ class Checkout:
 
     def push(self, commit):
         """Pushes this commit to the trunk the branch follows, and never
-        forces it. Whether git took it, and what git said."""
+        forces it. Whether git took it, and what git said, without what signs
+        in to the remote, as git can name it by its whole address."""
         remote, ref = self.trunks_remote()
         ran = subprocess.run(["git", "-C", str(self.root), "push", "-q", remote, f"{commit}:{ref}"], check=False,
                              stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                              errors="replace", env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
-        return ran.returncode == 0, ran.stdout.strip()
+        return ran.returncode == 0, SIGNS_IN.sub("...", ran.stdout).strip()
 
     def trunk_on_its_remote(self):
         """The commit that the trunk the branch follows is at on its remote,

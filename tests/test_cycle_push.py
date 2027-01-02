@@ -38,6 +38,15 @@ class PushingAStory(unittest.TestCase):
         self.assertEqual(self.shop.trunk_is_at(), self.before)
         self.assertEqual(self.shop.output.count("trunk is frozen for the release"), 1)
 
+    def test_why_git_refused_a_push_is_said_without_what_signs_in_to_the_remote(self):
+        self.works_a_story()
+        self.shop.trunk_refuses_pushes(saying="unable to access https://mate:letmein@example.com/shop.git")
+
+        self.assertNotEqual(self.shop.push(), 0)
+
+        self.assertTrue(self.shop.said("example.com/shop.git"), self.shop.output)
+        self.assertNotIn("letmein", self.shop.output)
+
     def test_a_remote_that_does_not_answer_gets_no_push(self):
         self.works_a_story()
         self.shop.remote_is_out_of_reach()
