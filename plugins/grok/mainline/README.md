@@ -63,6 +63,7 @@ The plugin contains six skills, one hook, three scripts and the address of one s
 - work-a-story: "Work on ABC12345"
 - work-with-specialists: "Work on ABC12345 with the specialists"
 - check-machine: "Check this machine for Mainline"
+- check-coordinator: "Run the coordinator check"
 - prepare-walkthrough: "Prepare the walkthrough for ABC12345"
 - propose-stories: "Propose stories from spec.md"
 - next: "Claim the next story"
