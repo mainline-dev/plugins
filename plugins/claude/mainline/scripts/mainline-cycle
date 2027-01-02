@@ -1509,7 +1509,7 @@ def start(story, args):
                had_remote=bool(story.checkout.git("remote").strip()),
                testers=[job.get("tests", []), job.get("test_drivers", [])] if own else
                [job.get("may_edit", []), job.get("may_not_read", [])],
-               own_tests=own, passing=sorted(map(unnumbered, story.reported)), began=now(), record=job.get("record"),
+               locked=job.get("locked", []), own_tests=own, passing=sorted(map(unnumbered, story.reported)), began=now(), record=job.get("record"),
                session=this_session())
     hook_in(story.checkout)
     story.committed()
@@ -3482,6 +3482,8 @@ def edit(asked, path):
     name = path.relative_to(os.path.realpath(story.checkout.root)).as_posix()
     if name.split("/")[0] != ".git" and story.checkout.ignores(name):
         return None
+    if name in story.known.get("locked", []):
+        return "deny", f"{name} is locked: it is somebody else's, and nobody changes it in this story."
     tests, hidden = story.known["testers"]
     own = story.known.get("own_tests")
     testers = inside(name, tests) and not inside(name, hidden) and not (own and story.known["step"] not in MAKING)
