@@ -2852,8 +2852,9 @@ def rebased_fails(story):
     """Runs the linter and the whole suite on the rebased commits. Which of
     them fails, in words that go on to say on what, with the tests that
     failed, or None when both pass. Any file the linter corrects counts as a
-    failure, and is put back."""
-    lint = story.known.get("lint")
+    failure, and is put back. So does a commit either makes: nobody wrote it
+    for the story, and a push would take it along."""
+    lint, was = story.known.get("lint"), story.checkout.head()
     if lint:
         before = story.checkout.snapshot()
         passed, _ = story.run(lint, "linter")
@@ -2862,6 +2863,8 @@ def rebased_fails(story):
         if not passed or corrected:
             return "linter fails"
     passed, _ = story.test(story.known["suite"], story.known.get("reports"))
+    if story.checkout.head() != was:
+        return "linter or the suite made a commit of its own"
     tests = list(dict.fromkeys(own for _, own in story.failed.values()))
     return None if passed else f"suite fails ({few(tests, 3)})" if tests else "suite fails"
 

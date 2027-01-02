@@ -206,6 +206,19 @@ class PushingAStory(unittest.TestCase):
                 self.assertEqual(self.shop.trunk_is_at(), now)
                 self.assertTrue(self.shop.said("where the branch is pushed"), self.shop.output)
 
+    def test_a_commit_the_suite_made_is_not_pushed(self):
+        self.works_a_story()
+        was = self.shop.head()
+        self.shop.trunk_moves("engine/refunds.txt", "refunds cash\n")
+        now = self.shop.trunk_is_at()
+        self.shop.while_the_suite_runs("git commit -q --no-verify --allow-empty -m '[ABC12345] slipped in'")
+
+        self.assertNotEqual(self.shop.push(), 0)
+
+        self.assertEqual(self.shop.trunk_is_at(), now)
+        self.assertEqual(self.shop.head(), was)
+        self.assertTrue(self.shop.said("made a commit"), self.shop.output)
+
     def test_a_trunk_still_building_holds_the_push(self):
         self.works_a_story()
         self.shop.trunk_is("building")
