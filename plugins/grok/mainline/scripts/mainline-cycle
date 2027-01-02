@@ -1835,6 +1835,11 @@ def post_to_mainline(record, what, tells, wait=30):
     return ran.stdout.strip() if ran.returncode == 0 else None, said if isinstance(said, dict) else {}
 
 
+def too_busy(status):
+    """Whether a status Mainline answered with means to try again later."""
+    return status == "429" or status.startswith("5")
+
+
 def tell_mainline_what_was_mended(story):
     """Tells Mainline each fault the cycle mended that it hasn't been told
     of, with the story's newest pass. One Mainline answered about, whether
@@ -3828,7 +3833,7 @@ class Question(Remembered):
         """How Mainline says the question stands, and which question it is.
         While Mainline gives no answer, the question still waits."""
         status, said = self.told()
-        if status is None or status == "429" or status.startswith("5"):
+        if status is None or too_busy(status):
             return "waiting", None
         return said.get("wait"), said.get("question")
 
@@ -4413,7 +4418,7 @@ def tell_mainline_it_has_ended(record):
     for pause in (0, *WHILE_BUSY):
         time.sleep(pause)
         answer = post_to_mainline(record, "cycle-steps", {"step": "ended"}, wait=5)
-        if not (answer and answer[0] and (answer[0] == "429" or answer[0].startswith("5"))):
+        if not (answer and answer[0] and too_busy(answer[0])):
             return
 
 
