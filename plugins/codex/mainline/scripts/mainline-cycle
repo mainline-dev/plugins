@@ -4021,9 +4021,8 @@ CANT_ASK = ("This story has a security problem that wasn't fixed, and Mainline k
 def held_back(tool, arguments, session, can_ask=True):
     """Why a call isn't sent, as what it says could be about a security
     problem that isn't fixed, or None to send it or ask first. A question is
-    sent without its words instead, except from an app that names no session,
-    whose calls go as they are."""
-    writes = tool in KEEPS_ITS_WORDS or (tool == "wait_for_person" and not session)
+    sent without its words instead."""
+    writes = tool in KEEPS_ITS_WORDS
     if writes and knows_of_a_problem(arguments or {}, session):
         return HELD_BACK
     return CANT_ASK if writes and not can_ask and is_left_unfixed(arguments or {}, session) else None
@@ -4045,7 +4044,24 @@ def as_sent(tool, arguments, session, agent=None):
     any app, alongside the hook's reason."""
     updated, reason = with_session_and_machine(arguments, session)
     updated = with_wait_key(tool, updated, session, agent)
-    return without_a_problem(tool, with_cycle(tool, updated), session), reason
+    return as_it_may_be_said(tool, updated, session), reason
+
+
+def as_it_may_be_said(tool, arguments, session):
+    """A call's arguments with what the plugin knows of the story's cycle,
+    and without what Mainline shouldn't be told. The same whether or not the
+    app names its session."""
+    return without_a_problem(tool, with_cycle(tool, arguments), session)
+
+
+def sent_with_no_session(tool, arguments):
+    """The arguments a call goes with from an app that names no session, or
+    None when it can go as it is."""
+    updated = as_it_may_be_said(tool, arguments or {}, None)
+    return updated if updated != (arguments or {}) else None
+
+
+NO_SESSION = "One of Mainline's own tools, with what the plugin knows of the story's cycle."
 
 
 def asked_from_here(story=None):
@@ -4232,6 +4248,10 @@ def named_session(asked, codex=False):
     if asks and codex:
         return None
     if not asked.get("session_id"):
+        changed = sent_with_no_session(name, asked.get("tool_input"))
+        if changed is not None:
+            return {"hookEventName": "PreToolUse", "permissionDecision": "ask" if asks else "allow",
+                    "permissionDecisionReason": asks or NO_SESSION, "updatedInput": changed}
         return {"hookEventName": "PreToolUse", "permissionDecision": "ask", "permissionDecisionReason": asks} if asks else None
     updated, reason = as_sent(name, asked.get("tool_input"), asked["session_id"], asked.get("agent"))
     notes_the_story(name, updated, asked["session_id"])
@@ -4261,6 +4281,9 @@ def antigravity_hook(asked):
                 return {"decision": "deny", "reason": held}
             asks = asks_first(name, arguments or {}, session)
             if not session:
+                changed = sent_with_no_session(name, arguments)
+                if changed is not None:
+                    return {"decision": "ask" if asks else "allow", "reason": asks or NO_SESSION, "overwrite": {"Arguments": changed}}
                 return {"decision": "ask", "reason": asks} if asks else None
             updated, reason = as_sent(name, arguments, session)
             notes_the_story(name, updated, session)

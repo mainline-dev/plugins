@@ -252,3 +252,55 @@ class WritesOnAStoryShippedWithAProblem(Writes):
                 note = self.calls(name, "leave_note", {**self.WRITES["leave_note"], "story_id": self.OTHER})
 
                 self.assertFalse(self.refused(note) or self.asked_first(note), note)
+
+
+class NamesNoSession(unittest.TestCase):
+    """An app whose hook says nothing of whose session it is."""
+
+    def setUp(self):
+        self.driver = Driver()
+        self.addCleanup(self.driver.close)
+        self.driver.cycle_cant_close()
+        self.shop = self.driver._shop()
+
+    def sent(self, name, tool, arguments):
+        """What the call goes with, as the plugin changed it, or None when
+        the plugin leaves it as it is."""
+        app = self.driver._app(name)
+        says = {key: value for key, value in app.about_to_call(tool, arguments).items()
+                if key not in ("session_id", "sessionId", "conversationId")}
+        said, _ = self.driver._run_hook(app, "PreToolUse", says).communicate(timeout=5)
+        return app.sent_on(json.loads(said)) if said else None
+
+    def test_mainline_is_told_the_cycle_still_owes(self):
+        for name in EVERY_APP:
+            with self.subTest(app=name):
+                sent = self.sent(name, "ready_for_walkthrough", {"story_id": OWN_STORY, "agent_cycle": "nothing"})
+
+                self.assertEqual(sent, {"story_id": OWN_STORY, "agent_cycle": "owes"})
+
+    def test_its_question_says_nothing_of_a_problem(self):
+        self.shop.security_will_find(PROBLEM)
+        self.assertEqual(self.shop.secure(), 0, self.shop.output)
+        for name in EVERY_APP:
+            with self.subTest(app=name):
+                sent = self.sent(name, "wait_for_person", {"story_id": OWN_STORY, "reason": PROBLEM, "options": [PROBLEM, "No"]})
+
+                self.assertIn("needs your decision", sent["reason"])
+                self.assertNotIn("sign-in", json.dumps(sent))
+
+    def test_any_other_call_is_left_as_it_is(self):
+        for name in EVERY_APP:
+            with self.subTest(app=name):
+                self.assertIsNone(self.sent(name, "get_story", {"story_id": OWN_STORY}))
+
+    def test_a_call_that_takes_its_persons_yes_is_still_asked_about(self):
+        for name in ("Claude Code", "Antigravity", "Grok"):
+            with self.subTest(app=name):
+                app = self.driver._app(name)
+                says = {key: value for key, value in app.about_to_call("agree_suite_command", {
+                    "command": "make", "agent_cycle": "nothing"}).items() if key not in ("session_id", "sessionId", "conversationId")}
+                said, _ = self.driver._run_hook(app, "PreToolUse", says).communicate(timeout=5)
+                said = json.loads(said)
+
+                self.assertIn("ask", (said.get("decision"), said.get("hookSpecificOutput", {}).get("permissionDecision")))
