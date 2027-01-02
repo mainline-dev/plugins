@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "mainline": {
+      "type": "http",
+      "url": "https://mainline.dev/mcp"
+    }
+  }
+}

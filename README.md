@@ -98,7 +98,7 @@ Mainline's blind tester writes the acceptance tests, so the tests are in folders
 - `tests/drivers/` does the work behind each step. The tester can't read it.
 - The other files in `tests/` are unit tests, for whoever writes the code.
 
-Each plugin folder also holds its own server settings, which are not shared: `.mcp.json` for Claude Code and Grok, `mcp.json` for Codex and `mcp_config.json` for Antigravity.
+Each plugin folder also holds its own server settings, which are not shared: `.mcp.json` for Claude Code, Codex and Grok, and `mcp_config.json` for Antigravity.
 
 ## Licence
 

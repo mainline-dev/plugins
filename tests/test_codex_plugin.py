@@ -26,6 +26,13 @@ class TheCodexPluginCarriesTheScripts(unittest.TestCase):
         self.assertEqual([each["matcher"] for each in hooks["PreToolUse"]], ["*"])
         self.assertIn("${PLUGIN_ROOT}/scripts/mainline-cycle", hooks["PreToolUse"][0]["hooks"][0]["command"])
 
+    def test_codex_finds_its_hooks_beside_its_tools(self):
+        # Codex 0.172 loads no hooks from a plugin described by a plugin.json at its top, and finds its tools' server in
+        # .mcp.json only when .codex-plugin describes it. Seen with Codex's own hooks/list and mcp list.
+        self.assertFalse((CODEX / "plugin.json").exists())
+        self.assertEqual("mainline", json.loads((CODEX / ".codex-plugin" / "plugin.json").read_text())["name"])
+        self.assertEqual("https://mainline.dev/mcp", json.loads((CODEX / ".mcp.json").read_text())["mcpServers"]["mainline"]["url"])
+
 
 if __name__ == "__main__":
     unittest.main()
