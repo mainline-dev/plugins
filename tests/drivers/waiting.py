@@ -154,7 +154,6 @@ class WaitingDriver:
             self.to_close.append(shop)
             shop._script(shop.room / "bin" / "curl", MAINLINE)
             (shop.room / "questions.json").write_text("{}")
-            shop.surroundings["XDG_STATE_HOME"] = str(shop.room / "state")
             self._apps, self._keys, self._ended, self._asked = {}, {}, {}, 0
             self._said, self._checks = {}, {}
             self.to_close.insert(0, type("Waits", (), {"close": staticmethod(self._end_waits)})())
@@ -187,11 +186,11 @@ class WaitingDriver:
             return None
         return self._start(self._as_run(app, event, seconds), given)
 
-    def _start(self, command, given):
+    def _start(self, command, given, inside=None):
         shop = self._shop()
         ran = subprocess.Popen(["sh", "-c", command], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                               stderr=subprocess.PIPE, text=True, cwd=shop.checkout, env=shop.around(), start_new_session=True)
-        ran.stdin.write(json.dumps({"cwd": str(shop.checkout), **given}))
+                               stderr=subprocess.PIPE, text=True, cwd=inside or shop.checkout, env=shop.around(), start_new_session=True)
+        ran.stdin.write(json.dumps({"cwd": str(inside or shop.checkout), **given}))
         ran.stdin.close()
         ran.stdin = None
         return ran
@@ -216,6 +215,28 @@ class WaitingDriver:
 
     def mainline_goes_away(self):
         self._shop().mainline_is_not_there()
+
+    def cycle_cant_close(self):
+        shop = self._shop()
+        shop.suite_is_loud("junit")
+        shop.play_has("security")
+        shop.start(reports=True)
+        shop.scenario_is_committed("cards")
+
+    def gives_the_cycle_up(self):
+        assert self._shop()._run("abandon") == 0, self._shop().output
+
+    def agent_says_ready(self, name, from_another_repo):
+        app, other = self._app(name), self._shop().room / "another-repo"
+        if not other.exists():
+            subprocess.run(["git", "init", "-q", str(other)], check=True)
+        says = app.about_to_call("ready_for_walkthrough", {"story_id": OWN_STORY})
+        said, _ = self._start(self._as_run(app, "PreToolUse", LONGEST), says,
+                              inside=other if from_another_repo else None).communicate(timeout=LONGEST)
+        self._told = app.sent_on(json.loads(said))
+
+    def mainline_is_told_the_cycle_still_owes(self):
+        return self._told.get("agent_cycle") == "owes"
 
     def _now(self, name, wait):
         asked = json.loads((self._shop().room / "questions.json").read_text())[self._keys[name]]

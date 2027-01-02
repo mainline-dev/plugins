@@ -3856,6 +3856,58 @@ def notes_the_story(tool, arguments, session):
             Turn(session).works(arguments["story_id"])
 
 
+def cycles_folder():
+    """Where each checkout with a story being worked in it is kept on this
+    machine, so a cycle is found from any other folder."""
+    return waits_folder().with_name("cycles")
+
+
+def notes_the_checkout():
+    """Remembers this checkout while a story is being worked in it, and
+    forgets it once none is. A cycle goes on whether it can or not."""
+    try:
+        checkout = Checkout()
+        note = cycles_folder() / f"{hashlib.sha256(str(checkout.root).encode()).hexdigest()}.json"
+        if not (checkout.kept / "story.json").exists():
+            note.unlink(missing_ok=True)
+        elif not note.exists():
+            note.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+            put(note, json.dumps({"folder": str(checkout.root)}))
+    except (Stop, OSError):
+        return
+
+
+def checkouts_worked_in():
+    """The folders a cycle on this machine may be in: this one, and each
+    that was remembered."""
+    yield "."
+    for note in cycles_folder().glob("*.json"):
+        with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
+            yield json.loads(note.read_text())["folder"]
+
+
+def cycle_owes(story_id):
+    """Whether a cycle on the story, in any checkout on this machine, still
+    owes something, so it can't close."""
+    for folder in checkouts_worked_in():
+        with contextlib.suppress(Stop, OSError, ValueError, KeyError):
+            story = Story(Checkout(folder))
+            if story.known and story.known["story"] == story_id[:8].upper() and owed_here(story):
+                return True
+    return False
+
+
+def with_cycle(tool, arguments):
+    """The arguments of a word that a story is ready, saying so when its
+    cycle can't close yet. Mainline refuses it then. What is owed is not sent,
+    as it may be about a security problem. What the agent says of its cycle
+    itself is taken out."""
+    given = {name: value for name, value in arguments.items() if name != "agent_cycle"}
+    if tool == "ready_for_walkthrough" and isinstance(given.get("story_id"), str) and cycle_owes(given["story_id"]):
+        given["agent_cycle"] = "owes"
+    return given
+
+
 def asked_from_here(story=None):
     """The sessions of Grok that asked a question from the app this runs in,
     or when that can't be told, from this folder, the last to ask first.
@@ -4037,6 +4089,7 @@ def named_session(asked, codex=False):
     updated, reason = with_session_and_machine(asked.get("tool_input"), asked["session_id"])
     notes_the_story(tool.rpartition("__")[2], updated, asked["session_id"])
     updated = with_wait_key(tool.rpartition("__")[2], updated, asked["session_id"], asked.get("agent"))
+    updated = with_cycle(tool.rpartition("__")[2], updated)
     return {"hookEventName": "PreToolUse", "permissionDecision": "ask" if asks else "allow",
             "permissionDecisionReason": asks or reason, "updatedInput": updated}
 
@@ -4061,7 +4114,7 @@ def antigravity_hook(asked):
             if not session:
                 return {"decision": "ask", "reason": asks} if asks else None
             updated, reason = with_session_and_machine(args.get("Arguments"), session)
-            updated = with_wait_key(args.get("ToolName", ""), updated, session)
+            updated = with_cycle(args.get("ToolName", ""), with_wait_key(args.get("ToolName", ""), updated, session))
             return {"decision": "ask" if asks else "allow", "reason": asks or reason, "overwrite": {"Arguments": updated}}
     return None
 
@@ -4476,6 +4529,7 @@ def stepped(parser, args):
             print(said_steps(steps), file=sys.stderr)
         return 1
     finally:
+        notes_the_checkout()
         if args.step != "abandon":
             tell_mainline_the_step(was)
             told_later()

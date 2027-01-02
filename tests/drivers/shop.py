@@ -212,6 +212,8 @@ class Shop:
                              if name not in ("MAINLINE_AGENT", MACHINE_NAME)
                              and not name.startswith(("CODEX_", "ANTIGRAVITY_", "GROK_"))}
         self.surroundings["CODEX_HOME"] = str(self.room / "codex")
+        # What the plugin keeps on this machine is the shop's own too.
+        self.surroundings["XDG_STATE_HOME"] = str(self.room / "state")
         # No test reaches the real Mainline.
         self.mainline_is_not_there()
 

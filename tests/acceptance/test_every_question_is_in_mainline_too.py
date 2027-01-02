@@ -2,7 +2,7 @@
 Mainline too."""
 
 from dsl.scenario import Scenario
-from dsl.waiting import HELD_IN, WaitingDSL
+from dsl.waiting import EVERY_APP, HELD_IN, WaitingDSL
 
 
 class EveryQuestionMyAgentAsksMeAboutAStoryIsInMainlineToo(WaitingDSL, Scenario):
@@ -61,3 +61,26 @@ class EveryQuestionMyAgentAsksMeAboutAStoryIsInMainlineToo(WaitingDSL, Scenario)
         self.agents_turn_ends(app)
 
         self.assertEqual((self.agent_stops(app), self.agents_turn_is_held(app)), (True, False))
+
+    def test_ready_waits_for_my_decision(self):
+        for app in EVERY_APP:
+            with self.subTest(app=app):
+                self.agent_says_ready(app)
+
+                self.assertFalse(self.mainline_is_told_the_cycle_still_owes())
+
+        self.cycle_cant_close_without_my_decision()
+        for app in EVERY_APP:
+            with self.subTest(app=app):
+                self.agent_says_ready(app)
+
+                self.assertTrue(self.mainline_is_told_the_cycle_still_owes())
+
+                self.agent_says_ready(app, from_another_repo=True)
+
+                self.assertTrue(self.mainline_is_told_the_cycle_still_owes())
+
+        self.i_decide_to_give_the_story_up()
+        self.agent_says_ready(from_another_repo=True)
+
+        self.assertFalse(self.mainline_is_told_the_cycle_still_owes())

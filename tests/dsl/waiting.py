@@ -38,6 +38,26 @@ class WaitingDSL:
         and told it to say in the app why its question isn't in Mainline."""
         return self.driver.agent_is_sent_to_say_why_not(app)
 
+    def cycle_cant_close_without_my_decision(self):
+        """The agent's story has a scenario committed, and its cycle there
+        owes a security check nobody can run any more."""
+        self.driver.cycle_cant_close()
+
+    def i_decide_to_give_the_story_up(self):
+        """The person has the agent end the cycle with what it owes undone."""
+        self.driver.gives_the_cycle_up()
+
+    def agent_says_ready(self, app=CLAUDE_CODE, from_another_repo=False):
+        """The coding agent in the app says its story is ready for its
+        walkthrough, from the checkout the story is worked in, or from that
+        of another repo."""
+        self.driver.agent_says_ready(app, from_another_repo)
+
+    def mainline_is_told_the_cycle_still_owes(self):
+        """Whether the plugin told Mainline, as the agent last said its story
+        is ready, that its cycle still owes something."""
+        return self.driver.mainline_is_told_the_cycle_still_owes()
+
     def agents_turn_is_held(self, app=CLAUDE_CODE):
         """Whether the plugin in the app kept the agent's turn from ending,
         for whatever reason."""
