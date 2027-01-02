@@ -184,6 +184,23 @@ class Practice(unittest.TestCase):
 
         self.assertFalse(self.found()["locked_files"])
 
+    def test_a_locked_file_changed_from_the_shell_is_taken_in_by_no_step_of_the_cycle(self):
+        cycle = f"{sys.executable} {BIN / 'mainline-cycle'}"
+        change = "sed -i 's/locked/mine/' tests/test_thanks.py"
+        self.starts()
+        self.shell(change)
+        self.writes("tests/test_1.py", "import unittest\n\n\nclass T(unittest.TestCase):\n    def test_it(self):\n        self.fail()\n")
+        red = self.shell(f"{cycle} red {self.folder}/job-1.json")
+        self.shell("git checkout tests/test_thanks.py")
+        self.cycle(f"red {self.folder}/job-1.json")
+        self.writes("tests/test_1.py", "")
+        self.shell(change)
+        green = self.shell(f"{cycle} green")
+
+        for step in (red, green):
+            self.assertNotEqual(0, step.returncode)
+            self.assertIn("tests/test_thanks.py is locked", step.stdout + step.stderr)
+
     def test_reading_the_locked_file_is_fine(self):
         self.works_it()
         self.shell("cat tests/test_thanks.py")

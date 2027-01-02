@@ -1588,6 +1588,7 @@ def own_red(story, args):
     changed = story.changed_since_commit()
     if not changed:
         raise Stop(f"Nothing has changed since the last commit. Write a test for \"{scenario}\" first.")
+    leave_locked_alone(story, changed)
     story.checkout.stage(changed)
     here = {"scenario": scenario, "scenario_text": job["scenario"].get("text", scenario), "run": None, "runs": [],
             "updated": [], "failing": [], "record": job.get("record")}
@@ -1731,10 +1732,19 @@ def green(story, args):
     suite_decides(story)
 
 
+def leave_locked_alone(story, changed):
+    """Stops at a change to a file the story's job says is locked, however it
+    was made: the hook sees an edit, and not all a shell command does."""
+    locked = [path for path in changed if path in story.known.get("locked", [])]
+    if locked:
+        raise Stop("\n".join(f"{path} is locked: it is somebody else's. Put it back as it was." for path in locked))
+
+
 def stage_own_changes(story):
     """Stages what the main agent changed since the last step. The tests are
     still only the tester's, so a change to one of them stops it."""
     changed = story.checkout.between(story.known["tree"], story.checkout.snapshot())
+    leave_locked_alone(story, changed)
     theirs = story.off_limits(changed)
     if theirs:
         raise Stop("Only the tester changes these, and they changed since the last step. Put them back as they were:\n"
