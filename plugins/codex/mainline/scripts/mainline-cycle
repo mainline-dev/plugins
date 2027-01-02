@@ -4398,19 +4398,23 @@ WHILE_BUSY = (2, 20)
 def tell_mainline_the_step(was):
     """Tells Mainline the step the cycle has moved to, so it shows the same
     one. A step that stayed where it was is not told again. Mainline is not
-    waited for long, and the cycle goes on whatever it answers. That it has
-    ended is told again if Mainline is too busy to take it: no step comes
-    after it, and the story isn't ready in Mainline until it is heard."""
+    waited for long, and the cycle goes on whatever it answers."""
     now = where_now()
     if now and now[0] != (was or ({}, {}))[0]:
         post_to_mainline(now[1], "cycle-steps", now[0], wait=5)
     elif was and not now:
-        for pause in (*WHILE_BUSY, None):
-            answer = post_to_mainline(was[1], "cycle-steps", {"step": "ended"}, wait=5)
-            busy = answer and answer[0] and (answer[0] == "429" or answer[0].startswith("5"))
-            if pause is None or not busy:
-                break
-            time.sleep(pause)
+        tell_mainline_it_has_ended(was[1])
+
+
+def tell_mainline_it_has_ended(record):
+    """Tells Mainline the cycle has ended, and again after each pause while
+    Mainline is too busy to take it: no step comes after it, and the story
+    isn't ready in Mainline until it is heard."""
+    for pause in (0, *WHILE_BUSY):
+        time.sleep(pause)
+        answer = post_to_mainline(record, "cycle-steps", {"step": "ended"}, wait=5)
+        if not (answer and answer[0] and (answer[0] == "429" or answer[0].startswith("5"))):
+            return
 
 
 def told_later():
