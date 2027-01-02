@@ -38,3 +38,26 @@ class EveryQuestionMyAgentAsksMeAboutAStoryIsInMainlineToo(WaitingDSL, Scenario)
                 self.agents_turn_ends(app)
 
                 self.assertEqual((self.agent_stops(app), self.agents_turn_is_held(app)), (True, False))
+
+    def test_mainline_cant_take_the_question(self):
+        for app in HELD_IN:
+            with self.subTest(app=app, mainline="refuses"):
+                self.agent_works_a_story(app)
+                self.agent_asks_but_mainline_refuses(app)
+                self.agents_question_ends_its_turn_only_with_why_not(app)
+        self.mainline_goes_away()
+        for app in HELD_IN:
+            with self.subTest(app=app, mainline="is away"):
+                self.agent_asks_with_mainline_away(app)
+                self.agents_question_ends_its_turn_only_with_why_not(app)
+
+    def agents_question_ends_its_turn_only_with_why_not(self, app):
+        self.agent_says("Shall I give the cycle up?", app)
+        self.agents_turn_ends(app)
+
+        self.assertTrue(self.agent_is_sent_to_say_why_not(app))
+
+        self.agent_says("Shall I give the cycle up?\n\n**Not in Mainline:** it didn't take the question.", app)
+        self.agents_turn_ends(app)
+
+        self.assertEqual((self.agent_stops(app), self.agents_turn_is_held(app)), (True, False))

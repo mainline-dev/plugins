@@ -1,6 +1,7 @@
 """Mainline story CA9EA6B2: when a plugin keeps its agent's turn from ending,
 and when it lets it end."""
 
+import json
 import unittest
 
 from drivers import Driver
@@ -24,7 +25,7 @@ class EndsATurn(unittest.TestCase):
         for words in ("Shall I push?", "Shall I push? I recommend it.", "**Shall I push?**", "Two ways:\n\n- Keep it?\n- Drop it?",
                       "It's done.\n\nShall I push (to trunk)?\n\nNothing waits on it.", "プッシュしますか？"):
             with self.subTest(words=words):
-                self.assertTrue(self.held(words))
+                self.assertEqual((self.held(words), self.held("Done.")), (True, False))
 
     def test_a_question_mark_that_asks_the_person_nothing_holds_no_turn(self):
         for words in ("It opens /orders?page=2 now.", "The card says \"Shall I push?\" now.", "The card says “Shall I push?” now.",
@@ -61,3 +62,39 @@ class EndsATurn(unittest.TestCase):
         self.assertTrue(self.driver.agent_carries_on(APP))
 
         self.assertTrue(self.held("Shall I push?"))
+
+    def test_why_not_ends_no_turn_before_the_agent_has_tried_or_been_told_to(self):
+        why_not = "Shall I push?\n\nNot in Mainline: I didn't try."
+
+        self.assertTrue(self.held(why_not))
+        self.assertFalse(self.held(why_not))
+        self.assertTrue(self.held(why_not))
+
+    def test_why_not_can_be_what_mainline_said_word_for_word(self):
+        for why in ('"Story write access has ended."', "`Story write access has ended.`"):
+            with self.subTest(why=why):
+                self.driver.agent_asks_in_vain(APP)
+
+                self.assertFalse(self.held(f"Shall I push?\n\nNot in Mainline: {why}"))
+
+    def test_why_not_has_to_say_why_on_a_line_of_its_own(self):
+        self.driver.agent_asks_in_vain(APP)
+        for words in ("Shall I push? Not in Mainline: no.", "Shall I push?\n\nNot in Mainline:", "Shall I push?\n\n`Not in Mainline: no`"):
+            with self.subTest(words=words):
+                self.assertTrue(self.held(words))
+
+    def test_an_agent_that_neither_asks_nor_says_why_is_let_go_and_its_person_told(self):
+        self.assertEqual([self.held("Shall I push?") for _ in range(4)], [True, True, True, False])
+
+        said = json.loads(self.driver._checks[APP][0].communicate()[0])
+
+        self.assertIn("isn't in Mainline", said["systemMessage"])
+        self.assertTrue(self.held("Shall I push?"))
+
+    def test_the_agent_sent_to_mainline_is_told_to_say_nothing_there_of_a_security_problem(self):
+        self.driver.agent_says("The security check found a way past sign-in. Shall I push anyway?", APP)
+        self.driver.agents_turn_ends(APP, None)
+        told = self.driver._held_with(APP)
+
+        self.assertIn("security problem", told)
+        self.assertNotIn("past sign-in", told)

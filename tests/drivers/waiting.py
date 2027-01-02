@@ -209,6 +209,14 @@ class WaitingDriver:
         self._asked += 1
         self._mainline_has(self._keys[name], wait="waiting", question=f"question-{self._asked}")
 
+    def agent_asks_in_vain(self, name):
+        """The plugin sends the question on, and Mainline keeps none of it."""
+        app = self._app(name)
+        self._run_hook(app, "PreToolUse", app.about_to_call("wait_for_person", {"story_id": OWN_STORY, "reason": "Which?"})).communicate(timeout=LONGEST)
+
+    def mainline_goes_away(self):
+        self._shop().mainline_is_not_there()
+
     def _now(self, name, wait):
         asked = json.loads((self._shop().room / "questions.json").read_text())[self._keys[name]]
         self._mainline_has(self._keys[name], **{**asked, "wait": wait})
@@ -249,6 +257,9 @@ class WaitingDriver:
 
     def agents_turn_is_held(self, name):
         return self._held_with(name) is not None
+
+    def agent_is_sent_to_say_why_not(self, name):
+        return "Not in Mainline:" in (self._held_with(name) or "")
 
     def agent_is_sent_to_ask_in_mainline(self, name):
         told = self._held_with(name) or ""

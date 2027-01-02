@@ -19,6 +19,25 @@ class WaitingDSL:
         before its turn ends, from here on."""
         self.driver.agent_says(words, app)
 
+    def agent_asks_but_mainline_refuses(self, app=CLAUDE_CODE):
+        """The coding agent in the app asks its person a question on its
+        story, and Mainline refuses it."""
+        self.driver.agent_asks_in_vain(app)
+
+    def mainline_goes_away(self):
+        """Mainline can't be reached from here on."""
+        self.driver.mainline_goes_away()
+
+    def agent_asks_with_mainline_away(self, app=CLAUDE_CODE):
+        """The coding agent in the app asks its person a question on its
+        story, and gets no answer from Mainline."""
+        self.driver.agent_asks_in_vain(app)
+
+    def agent_is_sent_to_say_why_not(self, app=CLAUDE_CODE):
+        """Whether the plugin in the app kept the agent's turn from ending,
+        and told it to say in the app why its question isn't in Mainline."""
+        return self.driver.agent_is_sent_to_say_why_not(app)
+
     def agents_turn_is_held(self, app=CLAUDE_CODE):
         """Whether the plugin in the app kept the agent's turn from ending,
         for whatever reason."""
