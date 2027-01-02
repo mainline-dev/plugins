@@ -3794,14 +3794,18 @@ class Question(Remembered):
         return post_to_mainline({"url": MAINLINE_RUNS[0], "token": self.known["key"]}, "waits",
                                 {"story_id": self.known["story"]}, wait=10)
 
-    def is_in_mainline(self, story):
+    def is_in_mainline(self, story, last_over):
         """Whether Mainline says it has the question, asked on this story,
         and the agent has yet to carry on from it: it still waits, or was
-        settled before the agent's turn was over."""
+        settled before the agent's turn was over. Or it was asked this turn,
+        and its answer has reached the agent: what waits for one runs as the
+        turn ends too, and may be done first."""
         if self.known.get("story") != story:
             return False
         status, said = self.told()
-        return status == "200" and (said.get("wait") == "waiting" or self.has_news(said.get("wait"), said.get("question")))
+        reached = self.known.get("passed_at", 0) > self.known.get("at", 0) > last_over
+        return status == "200" and (reached or said.get("wait") == "waiting" or
+                                    self.has_news(said.get("wait"), said.get("question")))
 
     def has_news(self, stands, which):
         """Whether the question is settled, in a way its agent has yet to be
@@ -4026,7 +4030,7 @@ def answers_the_turns_end(asked):
     if not story:
         return False
     said, question = asked.get("last_assistant_message"), Question(session)
-    if not asks_something(said) or question.is_in_mainline(story):
+    if not asks_something(said) or question.is_in_mainline(story, turn.known.get("over", 0)):
         turn.over()
         return False
     held, tried, says_why = turn.known.get("held", 0), turn.tried(question), WHY_NOT.search(own_words(said))
@@ -4092,7 +4096,7 @@ def settlement(session, args):
         stands, which = question.stands()
     if not question.has_news(stands, which):
         return None
-    question.note(passed_on=which)
+    question.note(passed_on=which, passed_at=time.time())
     return question.known["story"]
 
 

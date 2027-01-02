@@ -55,13 +55,29 @@ class EndsATurn(unittest.TestCase):
 
         self.assertFalse(self.held("Shall I push?"))
 
+    def test_an_answer_that_reaches_the_agent_as_its_turn_ends_doesnt_have_it_sent_to_ask_again(self):
+        self.driver.agent_asks(APP)
+        self.driver.pick_an_answer(APP)
+        app = self.driver._app(APP)
+        self.driver._run_hook(app, "Stop", app.turn_over()).communicate(timeout=5)
+
+        self.assertFalse(self.held("Shall I push?"))
+
+    def test_a_question_refused_since_the_last_answer_holds_the_turn(self):
+        self.driver.agent_asks(APP)
+        self.driver.pick_an_answer(APP)
+        self.held("Shall I push?")
+        self.driver.agent_asks_in_vain(APP)
+
+        self.assertTrue(self.held("Shall I tag it too?"))
+
     def test_a_question_since_the_last_answer_holds_the_turn(self):
         self.driver.agent_asks(APP)
         self.driver.pick_an_answer(APP)
-        self.driver.agents_turn_ends(APP, None)
+        self.held("Shall I push?")
         self.assertTrue(self.driver.agent_carries_on(APP))
 
-        self.assertTrue(self.held("Shall I push?"))
+        self.assertTrue(self.held("Shall I tag it too?"))
 
     def test_why_not_ends_no_turn_before_the_agent_has_tried_or_been_told_to(self):
         why_not = "Shall I push?\n\nNot in Mainline: I didn't try."
