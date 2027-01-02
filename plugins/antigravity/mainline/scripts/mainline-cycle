@@ -3970,7 +3970,7 @@ def wait(args):
     if args.agent == "grok":
         return waits_in_grok(args)
     asked = json.load(sys.stdin)
-    if args.agent == "codex" and turn_is_held(asked):
+    if args.agent == "codex" and answers_the_turns_end(asked):
         return 0
     session = asked.get("session_id") or asked.get("conversationId")
     stopped = asked.get("terminationReason") in ("USER_CANCELED", "ERROR")  # Antigravity runs its hook then too
@@ -3991,7 +3991,7 @@ def asks_something(said):
     return isinstance(said, str) and bool(ASKS.search(own_words(said)))
 
 
-def turn_is_held(asked):
+def answers_the_turns_end(asked):
     """Keeps the turn of Claude Code's or Codex's agent from ending while the
     question it asks its person isn't in Mainline, and tells it to ask there,
     or to tell its person why it can't. One that does neither is let go in
@@ -4497,7 +4497,7 @@ def main():
     if args.step == "wait":
         return wait(args)
     if args.step == "turn-over":
-        turn_is_held(json.load(sys.stdin))
+        answers_the_turns_end(json.load(sys.stdin))
         return 0
     sys.stdout, sys.stderr = Quoting(sys.stdout), Quoting(sys.stderr)
     try:
