@@ -80,6 +80,11 @@ import os, pathlib, subprocess, sys
 from xml.sax.saxutils import quoteattr, escape
 room = pathlib.Path(os.environ["ROOM"])
 open(room / "order", "a").write("suite\\n")
+meanwhile = room / "while the suite runs"
+if meanwhile.exists():
+    happens = meanwhile.read_text()
+    meanwhile.unlink()
+    subprocess.run(["sh", "-c", happens], check=True, capture_output=True)
 failed = []
 if (room / "database is down").exists():
     sys.exit("no database")
@@ -112,6 +117,9 @@ if "RUNNER" == "junit" and not (room / "no report").exists():
     (room / "reports").mkdir(exist_ok=True)
     (room / "reports" / "till.xml").write_text(
         f"<testsuites><testsuite><testcase classname='Till' name='fine'/>{cases}</testsuite></testsuites>")
+if not failed:
+    at = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout
+    (room / "suite passed on").write_text(at)
 for number in range(400):
     print(f"worker 2 passed test {number}")
 sys.exit(bool(failed))
@@ -937,6 +945,10 @@ sys.exit(bad)
         """The main agent rebases the story's commits onto trunk."""
         return self._run("rebase")
 
+    def push(self):
+        """The main agent has the cycle push the story's commits to trunk."""
+        return self._run("push")
+
     def keeps(self, side):
         """The main agent has the cycle keep trunk's version or the story's,
         once the developer picked it."""
@@ -1006,6 +1018,24 @@ sys.exit(bad)
         subprocess.run([*mate, "commit", "-q", "-m", f"trunk writes {path}"], check=True)
         subprocess.run([*mate, "push", "-q"], check=True)
 
+    def trunk_will_move_while_the_suite_runs(self, path, text):
+        """Someone else pushes a commit to trunk that writes that file, once,
+        while the loud suite next runs."""
+        other = self.room / "other"
+        mate = f"git -C {shlex.quote(str(other))} -c user.email=mate@example.com -c user.name=Mate"
+        (self.room / "while the suite runs").write_text(
+            f"set -e\n{mate} pull -q\necho {shlex.quote(text)} > {shlex.quote(str(other / path))}\n{mate} add -A\n"
+            f"{mate} commit -q -m {shlex.quote(f'trunk writes {path}')}\n{mate} push -q\n")
+
+    def trunks_commits(self):
+        """The first line of each commit trunk has on the remote, oldest first."""
+        return subprocess.run(["git", "-C", str(self.room / "trunk.git"), "log", "--reverse", "--format=%s", "master"],
+                              check=True, capture_output=True, text=True).stdout.splitlines()
+
+    def suite_last_passed_on(self):
+        """The commit the checkout was at when the loud suite last passed."""
+        return (self.room / "suite passed on").read_text().strip()
+
     # What a person, or the main agent, does with git itself.
 
     def rebases_by_hand(self):
@@ -1040,6 +1070,10 @@ sys.exit(bad)
         commits onto it with git itself."""
         self.git("update-ref", "refs/remotes/origin/master", self._commit_made_here_under_the_shops(path, text))
         self.git("rebase", "-q", "origin/master")
+
+    def trunk_refuses_pushes(self, saying):
+        """The remote turns every push to trunk away, and says why."""
+        self._script(self.room / "trunk.git" / "hooks" / "pre-receive", f"#!/bin/sh\necho {shlex.quote(saying)} >&2\nexit 1\n")
 
     def remote_is_out_of_reach(self):
         """The remote the shop's branch follows stops answering."""

@@ -57,6 +57,13 @@ them depends on what the main agent is told.
       finish the rebase with it, onto the same commit of trunk's, and run the
       linter and the suite. The app asks them to confirm it first, so the main
       agent can't pick for them, and they are asked nothing more
+  mainline-cycle push
+      push the story's commits to the trunk the branch follows, once nothing
+      of it is in hand and the play's security check has read it. When trunk
+      has moved, the commits are rebased onto it first, as mainline-cycle
+      rebase does, and the linter and the whole suite run on them there. When
+      it moves again meanwhile, that is done again, and nobody is asked. It
+      never forces a push, and pushes no commit that isn't the story's
   mainline-cycle review REVIEWER_JOB
   mainline-cycle suggest REFACTORER_JOB
       once every scenario is committed, run the reviewer, and the refactorer
@@ -228,11 +235,12 @@ MOST_SAID = 300  # characters of what went wrong, or of what the cycle did, in w
 MOST_NAMED = 5  # files named in it
 MOST_QUOTED = 70  # characters of each version, in the question on a rebase conflict
 MOST_READ = 300  # characters of each line of it that are read for secrets
+PUSHES = 5  # how many times one push is tried, each on a newer trunk than the one before
 BASE, TRUNKS, STORYS = 1, 2, 3  # the sides of a rebase conflict, by git's numbers for them
 # The steps that can be taken from each step the cycle can be on. A refusal
 # names them, so the main agent is told what it can do and need not guess.
 STEPS_FROM = {
-    "ready": ("red", "review", "suggest", "tidy", "secure", "fix", "unfixed", "rebase", "drop", "stop", "abandon"),
+    "ready": ("red", "review", "suggest", "tidy", "secure", "fix", "unfixed", "rebase", "push", "drop", "stop", "abandon"),
     "unlinted": ("red", "drop", "abandon"),
     "broken": ("red", "drop", "abandon"),
     "passes": ("built", "retest", "drop", "abandon"),
@@ -293,7 +301,7 @@ ERRORS_ELSEWHERE = re.compile(r"(?<=\s)2>(?:&1|\s?/dev/null)(?=[\s|;&]|$)")
 # The steps Codex runs outside its sandbox: those it asks the developer
 # about first, which are above, and the rest. Its hooks can't have it ask,
 # but its rules can.
-CODEX_RUNS = ("unasked", "red", "green", "commit", "rebase", "update", "review", "suggest", "tidy", "secure",
+CODEX_RUNS = ("unasked", "red", "green", "commit", "rebase", "push", "update", "review", "suggest", "tidy", "secure",
               "fix", "status")
 # A step of the cycle's as Codex's rules see it: one plain command, whose
 # program isn't quoted. Codex applies no rule to anything else.
@@ -685,19 +693,34 @@ class Checkout:
                                 "@{upstream}"], check=False, capture_output=True, text=True)
         return found.stdout.strip() or None if found.returncode == 0 else None
 
+    def trunks_remote(self):
+        """The remote that has the trunk the branch follows, and the branch
+        it is there, or None for each when it follows none of a remote's."""
+        try:
+            branch = self.git("symbolic-ref", "-q", "HEAD").strip()
+            remote, _, ref = self.git("for-each-ref", "--format=%(upstream:remotename) %(upstream:remoteref)",
+                                      branch).strip().partition(" ")
+        except Stop:
+            return None, None
+        return (remote, ref) if ref and remote not in ("", ".") else (None, None)
+
+    def push(self, commit):
+        """Pushes this commit to the trunk the branch follows, and never
+        forces it. Whether git took it, and what git said."""
+        remote, ref = self.trunks_remote()
+        ran = subprocess.run(["git", "-C", str(self.root), "push", "-q", remote, f"{commit}:{ref}"], check=False,
+                             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                             errors="replace", env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
+        return ran.returncode == 0, ran.stdout.strip()
+
     def trunk_on_its_remote(self):
         """The commit that the trunk the branch follows is at on its remote,
         as the remote itself says now, or None when the branch follows no
         branch of a remote's or the remote doesn't say. What git keeps here
         of a remote's branch is a ref anything in the checkout can move, so
         it is no word on what trunk has."""
-        try:
-            branch = self.git("symbolic-ref", "-q", "HEAD").strip()
-            remote, _, ref = self.git("for-each-ref", "--format=%(upstream:remotename) %(upstream:remoteref)",
-                                      branch).strip().partition(" ")
-        except Stop:
-            return None
-        if not ref or remote in ("", "."):
+        remote, ref = self.trunks_remote()
+        if not ref:
             return None
         asked = {"check": False, "capture_output": True, "text": True, "stdin": subprocess.DEVNULL,
                  "env": {**os.environ, "GIT_TERMINAL_PROMPT": "0"}}
@@ -2539,6 +2562,7 @@ def rebase(story, args):
     onto = git("rev-parse", f"{trunk}^{{commit}}").strip()
     doing = doing or story.begins(commits=story.known["commits"])
     move_onto(story, doing, trunk, onto)
+    print(next_test(story))
 
 
 def waits_for_a_version(known):
@@ -2560,6 +2584,7 @@ def keep(story, args):
     asked = story.known["which_to_keep"]
     doing = doing or story.begins(commits=story.known["commits"])
     move_onto(story, doing, asked["trunk"], asked["onto"], {"trunk": TRUNKS, "story": STORYS}[args.version])
+    print(next_test(story))
 
 
 def ready_to_rebase(story):
@@ -2618,8 +2643,53 @@ def move_onto(story, doing, trunk, onto, picked=None):
                   "checkout is as it was. Ask the developer what to do.",
                   f"The {failing} on the story's commits once they are rebased onto {trunk}, so they aren't pushed.{kept} "
                   "The checkout is as it was.")
-    story.committed(commits=rebased(git, doing["commits"], was, onto), doing=None, which_to_keep=None)
-    print(f"Rebased onto {trunk}. {next_test(story)}")
+    commits, secured = rebased(git, doing["commits"], was, onto), story.known.get("secured_for")
+    # What the security check read is still what would be pushed, as long as no conflict changed it.
+    if secured and secured == doing["commits"][-1] and commits and not (found.settled or found.undecided_commits):
+        story.note(secured_for=commits[-1])
+    story.committed(commits=commits, doing=None, which_to_keep=None)
+    print(f"Rebased onto {trunk}.")
+
+
+def not_the_storys_own(story, tip):
+    """The commits here that trunk hasn't got and that don't name the story,
+    so no push of the story's takes them along, each as git lists it."""
+    listed = story.checkout.git("log", "--reverse", "--format=%h %s", f"{tip}..HEAD").splitlines()
+    return [each for each in listed if f"[{story.known['story']}]" not in each]
+
+
+def push(story, args):
+    """Pushes the story's commits to the trunk the branch follows. When trunk
+    has moved, they are put onto it first and checked there, as rebase does,
+    and again when it moves before the push lands. Nobody is asked, but at
+    what stops a rebase. One cut off part way begins again."""
+    checkout = story.checkout
+    if ready_to_rebase(story):
+        story.finished()
+    if not story.known.get("commits"):
+        raise Stop("The story has no commit to push yet.")
+    owes = [what for kind, what in owed_here(story) if kind == "security"]
+    if owes:
+        raise Stop(f"Before the push, {owes[0]}, so nothing was pushed.")
+    for _ in range(PUSHES):
+        tip = checkout.trunk_on_its_remote()
+        if not tip:
+            raise Stop("The branch follows no trunk on a remote, or the remote doesn't say where its trunk is, so "
+                       "nothing was pushed.")
+        others = not_the_storys_own(story, tip)
+        if others:
+            raise Stop("These commits aren't the story's and trunk hasn't got them, so nothing was pushed. Ask the developer "
+                       "what to do with them:\n" + "\n".join(f"  {each}" for each in others))
+        if not checkout.has("merge-base", "--is-ancestor", tip, "HEAD"):
+            move_onto(story, story.begins(commits=story.known["commits"]), checkout.trunk(), tip)
+        took, said = checkout.push(story.known["head"])
+        if took:
+            print(f"Pushed to {checkout.trunk()}, which is at {story.known['head'][:12]} now.")
+            return
+        if checkout.trunk_on_its_remote() == tip:
+            raise Stop(f"Git didn't push the story, and trunk hasn't moved:\n{said}")
+        print("Trunk moved before the push landed.")
+    raise Stop(f"Trunk moved before each of {PUSHES} pushes landed, so nothing was pushed. Run mainline-cycle push again.")
 
 
 def same_changes(checkout, was, now):
@@ -3979,7 +4049,7 @@ def steps_now(story):
 
 
 # Taken whenever asked: status changes nothing, and trunk may have moved since the last rebase.
-TAKEN_EVERY_TIME = ("status", "rebase")
+TAKEN_EVERY_TIME = ("status", "rebase", "push")
 
 
 def cut_off_part_way(doing):
@@ -4082,6 +4152,8 @@ def main():
     step.set_defaults(do=commit)
     steps.add_parser("rebase", help="rebase the story's commits onto trunk, between scenarios").set_defaults(
         do=rebase)
+    steps.add_parser("push", help="push the story's commits to trunk, rebased onto it first when it has moved").set_defaults(
+        do=push)
     step = steps.add_parser("keep", help="the developer's answer to a rebase conflict: the version to keep")
     step.add_argument("version", choices=("trunk", "story"))
     step.set_defaults(do=keep)

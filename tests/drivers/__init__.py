@@ -5,6 +5,7 @@ from drivers.antigravity import AntigravityDriver
 from drivers.cycle import CycleDriver
 from drivers.grok import GrokDriver
 from drivers.plugins_repo import PluginsRepoDriver
+from drivers.pushing import PushingDriver
 from drivers.waiting import WaitingDriver
 
 
@@ -12,7 +13,7 @@ class NotBuilt(AssertionError, AttributeError):
     """A test that meets this fails, and hasattr takes it for a no."""
 
 
-class Driver(AntigravityDriver, CycleDriver, GrokDriver, PluginsRepoDriver, WaitingDriver):
+class Driver(AntigravityDriver, CycleDriver, GrokDriver, PluginsRepoDriver, PushingDriver, WaitingDriver):
     def __init__(self):
         self.to_close = []
 

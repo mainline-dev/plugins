@@ -113,6 +113,11 @@ class CodexStopsToAskWhatClaudeCodeStopsToAsk(unittest.TestCase):
 
         self.assertIs(self.shop.codex_asks_before(f"{self.shop.cycle()} rebase"), False)
 
+    def test_codex_pushes_the_story_outside_its_sandbox_without_asking(self):
+        self.shop.start()
+
+        self.assertIs(self.shop.codex_asks_before(f"{self.shop.cycle()} push"), False)
+
     def test_codex_asks_before_the_migration_once_the_build_needs_one(self):
         self.shop.start()
         self.shop.suite_is_loud("junit")
