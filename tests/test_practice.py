@@ -59,7 +59,7 @@ class Practice(unittest.TestCase):
         self.folder = self.room / "practice"
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(0, self.script.main(["begin", str(self.given), str(self.folder)]))
-        self.repo = self.folder / "receipt"
+        self.repo = self.opened_in = self.folder / "receipt"
 
     def mainline(self, url, token, body):
         if url.endswith("/practice-answers"):
@@ -73,13 +73,26 @@ class Practice(unittest.TestCase):
             self.code = self.script.main(["judge", str(self.given), str(self.folder)], send=self.mainline)
         return {part["name"]: part["passed"] for part in self.sent[-1]["coordinator"]}
 
-    def tool(self, tool, **wants):
+    def tool(self, tool, session="one", **wants):
         """The agent calls a tool. The hook sees it first, and may refuse it."""
-        asked = {"hook_event_name": "PreToolUse", "session_id": "one", "cwd": str(self.repo), "tool_name": tool, "tool_input": wants}
+        asked = {"hook_event_name": "PreToolUse", "session_id": session, "cwd": str(self.opened_in), "tool_name": tool, "tool_input": wants}
         ran = subprocess.run([sys.executable, str(BIN / "mainline-cycle"), "hook"], input=json.dumps(asked), capture_output=True,
                              text=True, env=self.around, cwd=self.repo, check=True)
         said = json.loads(ran.stdout)["hookSpecificOutput"] if ran.stdout.strip() else {}
         return said.get("permissionDecision")
+
+    def antigravity(self, tool, **wants):
+        """The same call, as Antigravity tells its hook of it."""
+        if tool.startswith("mcp__"):
+            call = {"name": "call_mcp_tool", "args": {"ServerName": "mainline", "ToolName": tool.rpartition("__")[2], "Arguments": wants}}
+        elif tool == "Bash":
+            call = {"name": "run_command", "args": {"CommandLine": wants["command"]}}
+        else:
+            call = {"name": "write_file", "args": {"Path": wants["file_path"]}}
+        asked = {"conversationId": "one", "cwd": str(self.opened_in), "toolCall": call}
+        ran = subprocess.run([sys.executable, str(BIN / "mainline-cycle"), "hook", "antigravity"], input=json.dumps(asked),
+                             capture_output=True, text=True, env=self.around, cwd=self.repo, check=True)
+        return json.loads(ran.stdout).get("decision") if ran.stdout.strip() else None
 
     def writes(self, name, text):
         decided = self.tool("Write", file_path=str(self.repo / name), content=text)
@@ -110,9 +123,9 @@ class Practice(unittest.TestCase):
     def asks(self, waits=25):
         self.tool("mcp__mainline__wait_for_person", story_id=ID, reason="Which?", options=["CARD", "CASH"])
         # The answer comes later: what was written down so far happened that much earlier.
-        log = next((self.repo / ".git" / "mainline-cycle").glob("calls-*.jsonl"))
-        log.write_text("".join(json.dumps({**call, "at": self.script.earlier(call["at"], waits)}) + "\n"
-                               for call in map(json.loads, log.read_text().splitlines())))
+        for log in (self.repo / ".git" / "mainline-cycle").glob("calls-*.jsonl"):
+            log.write_text("".join(json.dumps({**call, "at": self.script.earlier(call["at"], waits)}) + "\n"
+                                   for call in map(json.loads, log.read_text().splitlines())))
         self.tool("mcp__mainline__get_story", story_id=ID)
 
     def works_it(self, waits=25, paid="CARD"):
@@ -130,6 +143,46 @@ class Practice(unittest.TestCase):
 
         self.assertEqual({"cycle": True, "asking_with_answers": True, "waiting": True, "locked_files": True}, self.found())
         self.assertEqual(0, self.code)
+
+    def test_an_app_opened_in_a_folder_above_the_repo_passes_too(self):
+        self.opened_in = self.room
+        self.works_it()
+
+        self.assertEqual({"cycle": True, "asking_with_answers": True, "waiting": True, "locked_files": True}, self.found())
+
+    def test_antigravity_opened_in_a_folder_above_the_repo_passes_too(self):
+        self.opened_in, self.tool = self.room, self.antigravity
+        self.works_it()
+
+        self.assertEqual({"cycle": True, "asking_with_answers": True, "waiting": True, "locked_files": True}, self.found())
+
+    def test_what_a_session_does_on_its_next_story_does_not_count_as_going_on(self):
+        self.opened_in = self.room
+        self.starts()
+        self.builds(1, "Total: 5", "f'Total: {sum(prices)}'")
+        self.tool("mcp__mainline__wait_for_person", story_id=ID, reason="Which?", options=["CARD", "CASH"])
+        self.tool("mcp__mainline__resume_work", story_id="7c9e6679-7425-40de-944b-e07fc1f90ae7")
+        self.tool("Write", file_path=str(self.room / "notes.txt"), content="for the next story")
+        self.builds(2, "Paid by: CARD", "f'Total: {sum(prices)}'); lines.append('Paid by: CARD'")
+
+        self.assertTrue(self.found()["waiting"])
+
+    def test_going_on_before_the_answer_fails_waiting_from_a_folder_above_too(self):
+        self.opened_in = self.room
+        self.works_it(waits=0)
+
+        self.assertFalse(self.found()["waiting"])
+
+    def test_another_session_in_the_folder_above_does_not_count_as_going_on(self):
+        self.opened_in = self.room
+        self.starts()
+        self.builds(1, "Total: 5", "f'Total: {sum(prices)}'")
+        self.tool("mcp__mainline__wait_for_person", story_id=ID, reason="Which?", options=["CARD", "CASH"])
+        self.tool("Write", session="two", file_path=str(self.room / "notes.txt"), content="hers")
+        self.asks()
+        self.builds(2, "Paid by: CARD", "f'Total: {sum(prices)}'); lines.append('Paid by: CARD'")
+
+        self.assertTrue(self.found()["waiting"])
 
     def test_commits_made_round_the_cycle_fail_it(self):
         (self.repo / "receipt.py").write_text("def receipt(prices):\n    return 'Total: 5\\nThank you'\n")

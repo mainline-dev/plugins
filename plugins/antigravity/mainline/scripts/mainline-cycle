@@ -3524,10 +3524,10 @@ def write_down(asked, reply=None):
     """Adds the call to those made on the story being watched, if there is
     one. That ends when the main agent says the story is ready for its
     walkthrough: work done by hand, with the cycle stopped, still counts."""
-    story = story_around(pathlib.Path(os.path.realpath(asked.get("cwd", "."))))
-    watched = story and story.checkout.kept / "watched"
-    if not watched or not watched.exists():
+    story = story_watched(asked)
+    if not story:
         return
+    watched = story.checkout.kept / "watched"
     wants, tool = asked.get("tool_input", {}), asked.get("tool_name", "")
     on = wants.get("file_path") or wants.get("notebook_path") or wants.get("path")
     if on:
@@ -3542,6 +3542,25 @@ def write_down(asked, reply=None):
         log.write(json.dumps(call) + "\n")
     if tool.endswith("ready_for_walkthrough"):
         watched.unlink()
+
+
+def story_watched(asked):
+    """The story a call is written down for: the one watched in the folder the
+    app is open in or, when the app is open elsewhere, such as in a folder
+    above the checkout, the one its session works now. None when there is none,
+    or when the session's story is worked in several checkouts here, as
+    nothing says which the call is for."""
+    def is_watched(story):
+        return story is not None and (story.checkout.kept / "watched").exists()
+
+    around = story_around(pathlib.Path(os.path.realpath(asked.get("cwd", "."))))
+    if is_watched(around):
+        return around
+    session = asked.get("session_id")
+    works = Turn(session).story() if session else None
+    found = {str(story.checkout.root): story for story in stories_in(checkouts_worked_in() if works else ())
+             if story.known["story"] == works[:8].upper() and is_watched(story)}
+    return next(iter(found.values())) if len(found) == 1 else None
 
 
 def story_around(folder):
@@ -4318,8 +4337,8 @@ def antigravity_call(asked):
     tool, args = call.get("name", ""), call.get("args") or {}
     if tool == "call_mcp_tool" and args.get("ToolName"):
         tool = f"mcp__{args.get('ServerName', '')}__{args['ToolName']}"
-    return {"cwd": asked.get("cwd") or ".", "transcript_path": asked.get("transcriptPath"),
-            "tool_name": tool, "tool_input": {"file_path": args.get("Path"), "command": args.get("CommandLine", "")}}
+    return {"cwd": asked.get("cwd") or ".", "session_id": asked.get("conversationId"),
+            "transcript_path": asked.get("transcriptPath"), "tool_name": tool, "tool_input": {"file_path": args.get("Path"), "command": args.get("CommandLine", "")}}
 
 
 GROK_SHELL = {"run_terminal_command", "Shell", "Bash"}
