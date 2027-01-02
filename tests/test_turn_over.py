@@ -98,3 +98,28 @@ class EndsATurn(unittest.TestCase):
 
         self.assertIn("security problem", told)
         self.assertNotIn("past sign-in", told)
+
+    def told_the_person(self):
+        said = self.driver._checks[APP][0].communicate()[0]
+        return json.loads(said).get("systemMessage") if said else None
+
+    def test_an_agent_that_says_why_not_and_never_tried_is_told_on_to_its_person(self):
+        self.held("Shall I push?")
+        self.assertFalse(self.held("Shall I push?\n\nNot in Mainline: it refused."))
+
+        self.assertIn("didn't try", self.told_the_person() or "")
+
+        self.driver.agent_asks_in_vain(APP)
+        self.assertFalse(self.held("Shall I push?\n\nNot in Mainline: it refused."))
+
+        self.assertIsNone(self.told_the_person())
+
+    def test_a_question_open_on_another_story_is_still_waited_for_once_this_one_cant_be_asked(self):
+        self.driver.agent_asks(APP)
+        app = self.driver._app(APP)
+        other = {"story_id": "ffffffff-0000-4000-8000-000000000000", "capability": "builder"}
+        self.driver._run_hook(app, "PreToolUse", app.about_to_call("record_run_start", other)).communicate(timeout=5)
+        self.held("Shall I push?")
+        self.assertFalse(self.held("Shall I push?\n\nNot in Mainline: it refused."))
+
+        self.assertTrue(self.driver.agent_is_waiting(APP))

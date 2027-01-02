@@ -3842,15 +3842,21 @@ class Turn(Remembered):
         """Lets the turn end, so the next begins with nothing held."""
         self.note(over=time.time(), held=0, **more)
 
-    def was_told_or_tried(self, question):
-        """Whether the agent was sent to ask in Mainline this turn, or its
-        question was sent there by itself."""
-        return bool(self.known.get("held")) or question.known.get("at", 0) > self.known.get("over", 0)
+    def tried(self, question):
+        """Whether the plugin saw the agent ask in Mainline this turn, on the
+        story it works."""
+        return question.known.get("story") == self.story() and question.known.get("at", 0) > self.known.get("over", 0)
+
+    def over_without_mainline(self):
+        """Lets the turn end with a question that isn't in Mainline."""
+        self.over(left_out=time.time(), left_out_on=self.story())
 
     def left_out(self, question):
         """Whether the agent has since told its person that this question
-        isn't in Mainline, so there is no answer to wait for there."""
-        return question.known.get("at", 0) <= self.known.get("left_out", -1)
+        isn't in Mainline, so there is no answer to wait for there. One it
+        asked on another story may well be."""
+        return question.known.get("story") == self.known.get("left_out_on") and \
+            question.known.get("at", 0) <= self.known.get("left_out", -1)
 
 
 def notes_the_story(tool, arguments, session):
@@ -3965,6 +3971,7 @@ ASK_IN_MAINLINE = ("Mainline: your turn isn't over, as what you ask your person 
                    "that begins \"Not in Mainline:\" and says why. Never tell Mainline what an unfixed security problem is: ask there "
                    "with the question and options the story's steps_that_wait gives for one.")
 NOT_TOLD_WHY = "Mainline: what your agent asks you here isn't in Mainline, and it didn't say why. Answer it here."
+NOT_TRIED = "Mainline: your agent didn't try to ask this in Mainline, whatever it says of why. Answer it here."
 WHY_NOT = re.compile(r"^[\s*_-]*not in mainline:[\s*_]*[^\s*_]", re.IGNORECASE | re.MULTILINE)
 MOST_HELD = 3  # times in a row a turn is kept from ending, so an agent that can't do as it is told isn't kept at it for ever
 # What an agent's message holds besides its own sentences: code, quotations and headings.
@@ -4010,8 +4017,9 @@ def asks_something(said):
 def answers_the_turns_end(asked):
     """Keeps the turn of Claude Code's or Codex's agent from ending while the
     question it asks its person isn't in Mainline, and tells it to ask there,
-    or to tell its person why it can't. One that does neither is let go in
-    the end, and its person is told instead. Whether it said anything."""
+    or to tell its person why it can't. One that says why and never tried is
+    let go, as the question may be about something else, and its person is
+    told. So is one that does neither, in the end. Whether it said anything."""
     session = asked.get("session_id")
     turn = Turn(session) if session else None
     story = turn.story() if turn else None
@@ -4021,14 +4029,15 @@ def answers_the_turns_end(asked):
     if not asks_something(said) or question.is_in_mainline(story):
         turn.over()
         return False
-    if turn.was_told_or_tried(question) and WHY_NOT.search(own_words(said)):
-        turn.over(left_out=time.time())
+    held, tried, says_why = turn.known.get("held", 0), turn.tried(question), WHY_NOT.search(own_words(said))
+    if says_why and tried:
+        turn.over_without_mainline()
         return False
-    if turn.known.get("held", 0) >= MOST_HELD:
-        turn.over(left_out=time.time())
-        print(json.dumps({"systemMessage": NOT_TOLD_WHY}))
+    if (says_why and held) or held >= MOST_HELD:
+        turn.over_without_mainline()
+        print(json.dumps({"systemMessage": NOT_TRIED if says_why else NOT_TOLD_WHY}))
         return True
-    turn.note(held=turn.known.get("held", 0) + 1)
+    turn.note(held=held + 1)
     print(json.dumps({"decision": "block", "reason": ASK_IN_MAINLINE.format(story=story)}))
     return True
 
