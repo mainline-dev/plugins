@@ -3797,6 +3797,8 @@ class Question(Remembered):
     with it, which tells Mainline whose wait it is, and its story. Kept out of
     any checkout, since an agent can ask from anywhere."""
 
+    mainline_answered = False  # the last time is_in_mainline asked
+
     def folder(self):
         return waits_folder()
 
@@ -3823,6 +3825,7 @@ class Question(Remembered):
         if self.known.get("story") != story:
             return False
         status, said = self.told()
+        self.mainline_answered = status == "200"
         reached = self.known.get("passed_at", 0) > self.known.get("at", 0) > last_over
         return status == "200" and (reached or said.get("wait") == "waiting" or
                                     self.has_news(said.get("wait"), said.get("question")))
@@ -4104,6 +4107,7 @@ ASK_IN_MAINLINE = ("Mainline: your turn isn't over, as what you ask your person 
                    "that begins \"Not in Mainline:\" and says why. Never tell Mainline what an unfixed security problem is: ask there "
                    "with the question and options the story's steps_that_wait gives for one.")
 NOT_TOLD_WHY = "Mainline: what your agent asks you here isn't in Mainline, and it didn't say why. Answer it here."
+ITS_WORD = ("Mainline: the plugin reached Mainline, and this question isn't there. Why not is only your agent's word. Answer it here.")
 NOT_TRIED = "Mainline: your agent didn't try to ask this in Mainline, whatever it says of why. Answer it here."
 WHY_NOT = re.compile(r"^[\s*_-]*not in mainline:[\s*_]*[^\s*_]", re.IGNORECASE | re.MULTILINE)
 MOST_HELD = 3  # times in a row a turn is kept from ending, so an agent that can't do as it is told isn't kept at it for ever
@@ -4150,7 +4154,9 @@ def asks_something(said):
 def answers_the_turns_end(asked):
     """Keeps the turn of Claude Code's or Codex's agent from ending while the
     question it asks its person isn't in Mainline, and tells it to ask there,
-    or to tell its person why it can't. One that says why and never tried is
+    or to tell its person why it can't. Its person is told when Mainline can
+    be reached all the same, as nothing but the agent says it refused. One
+    that says why and never tried is
     let go, as the question may be about something else, and its person is
     told. So is one that does neither, in the end. Whether it said anything."""
     session = asked.get("session_id")
@@ -4165,7 +4171,10 @@ def answers_the_turns_end(asked):
     held, tried, says_why = turn.known.get("held", 0), turn.tried(question), WHY_NOT.search(own_words(said))
     if says_why and tried:
         turn.over_without_mainline()
-        return False
+        if not question.mainline_answered:
+            return False
+        print(json.dumps({"systemMessage": ITS_WORD}))
+        return True
     if (says_why and held) or held >= MOST_HELD:
         turn.over_without_mainline()
         print(json.dumps({"systemMessage": NOT_TRIED if says_why else NOT_TOLD_WHY}))

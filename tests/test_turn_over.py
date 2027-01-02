@@ -128,6 +128,19 @@ class EndsATurn(unittest.TestCase):
         self.driver.agent_asks_in_vain(APP)
         self.assertFalse(self.held("Shall I push?\n\nNot in Mainline: it refused."))
 
+        self.assertNotIn("didn't try", self.told_the_person() or "")
+
+    def test_why_not_is_said_to_be_the_agents_word_when_mainline_can_be_reached(self):
+        self.driver.agent_asks_in_vain(APP)
+        self.assertFalse(self.held("Shall I push?\n\nNot in Mainline: it refused."))
+
+        self.assertIn("only your agent's word", self.told_the_person() or "")
+
+    def test_nothing_is_added_to_why_not_when_mainline_is_away(self):
+        self.driver.mainline_goes_away()
+        self.driver.agent_asks_in_vain(APP)
+        self.assertFalse(self.held("Shall I push?\n\nNot in Mainline: it can't be reached."))
+
         self.assertIsNone(self.told_the_person())
 
     def test_a_question_open_on_another_story_is_still_waited_for_once_this_one_cant_be_asked(self):

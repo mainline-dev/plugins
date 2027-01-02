@@ -310,13 +310,14 @@ class WaitingDriver:
 
     def agent_stops(self, name):
         """A plugin with nothing to wait for is done well before it would
-        have asked Mainline again."""
+        have asked Mainline again. A line for the person alone holds nothing."""
         ran = self._ended.get(name)
         try:
             out, err = ran.communicate(timeout=3) if ran else ("", "")
         except subprocess.TimeoutExpired:
             return False
-        return (ran.returncode if ran else 0, out, err) == (0, "", "")
+        says_only_to_the_person = not out or set(json.loads(out)) == {"systemMessage"}
+        return (ran.returncode if ran else 0, says_only_to_the_person, err) == (0, True, "")
 
     def can_type_while_it_waits(self, name):
         """An app holds what is typed until its hooks are done, but for one it
