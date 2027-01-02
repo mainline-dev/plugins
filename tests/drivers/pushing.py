@@ -1,6 +1,8 @@
 """How a story is pushed to a trunk that others push to, in the made-up
 shop."""
 
+import re
+
 from drivers.cycle import LINE
 from drivers.shop import Shop
 
@@ -14,6 +16,9 @@ class PushingDriver:
         self.shop.start(reports=True, lint=self.shop.linter_wants(allowed=LINE))
         assert self.cycle_went_on(), self.shop.output
 
+    def agent_also_writes(self, path):
+        self.shop.write(path, "written by the agent\n")
+
     def trunk_moves(self, writing):
         self.shop.trunk_moves(writing, "written by a mate\n")
 
@@ -25,6 +30,9 @@ class PushingDriver:
 
     def cycle_asked_the_developer(self):
         return bool(self.shop.asked())
+
+    def files_the_question_names(self):
+        return sorted({path for asked in self.shop.asked() for path in re.findall(r"engine/\w+\.txt", asked["question"])})
 
     def commits_on_trunk(self):
         return self.shop.trunks_commits()

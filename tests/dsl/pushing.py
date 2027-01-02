@@ -8,6 +8,11 @@ class PushingDSL:
         on a branch that follows a trunk others push to."""
         self._driver_step("start_story_on_a_trunk")()
 
+    def agent_also_writes(self, path):
+        """The coding agent writes that file too, as part of the code the
+        scenario needs."""
+        self._driver_step("agent_also_writes")(path)
+
     def trunk_moves(self, writing):
         """Somebody else pushes a commit to trunk that writes that file, and
         is called 'trunk writes' and the file's path."""
@@ -27,6 +32,12 @@ class PushingDSL:
         """Whether the cycle, the last time it was run, left a question for
         the developer."""
         return self._driver_step("cycle_asked_the_developer")()
+
+    def files_the_question_names(self):
+        """The files of the shop's code named in the question the cycle last
+        left for the developer, as they see it in Mainline, in order of name.
+        Empty when it left none."""
+        return self._driver_step("files_the_question_names")()
 
     def commits_on_trunk(self):
         """The first line of each commit trunk has, oldest first."""

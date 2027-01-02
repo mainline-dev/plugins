@@ -22,3 +22,18 @@ class MyAgentPushesAsAStepOfItsCycle(CycleDSL, PushingDSL, Scenario):
         self.assertEqual(self.commits_on_trunk()[-4:], ["trunk writes engine/refunds.txt", "trunk writes engine/tips.txt",
                                                         "[ABC12345] test for take cards", "[ABC12345] take cards"])
         self.assertTrue(self.suite_passed_on_what_trunk_has())
+
+    def test_a_conflict_stops_for_me(self):
+        self.start_story_on_a_trunk()
+        self.run_tester(writing="a good test")
+        self.agent_also_writes("engine/receipts.txt")
+        self.build_scenario()
+        self.commit_scenario("take cards")
+        self.trunk_moves(writing="engine/pay.txt")
+        self.trunk_moves(writing="engine/receipts.txt")
+
+        self.push_story()
+
+        self.assertFalse(self.cycle_went_on())
+        self.assertEqual(self.files_the_question_names(), ["engine/pay.txt", "engine/receipts.txt"])
+        self.assertEqual(self.commits_on_trunk()[-2:], ["trunk writes engine/pay.txt", "trunk writes engine/receipts.txt"])

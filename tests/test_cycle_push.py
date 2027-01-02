@@ -85,6 +85,16 @@ class PushingAStory(unittest.TestCase):
 
         self.assertEqual(self.shop.runs_in_the_shell(f"{self.shop.cycle()} push"), "allow")
 
+    def test_a_conflict_the_cycle_cant_settle_names_the_files_too(self):
+        self.works_a_story()
+        self.shop.trunk_moves("checks/cards.sh", "grep -q visa engine/pay.txt\n")
+
+        self.assertNotEqual(self.shop.push(), 0)
+
+        self.assertEqual(self.shop.trunk_is_at(), self.shop.git("rev-parse", "origin/master").strip())
+        self.assertIn("checks/cards.sh", self.shop.asked()[0]["question"])
+        self.assertIn("checks/cards.sh", self.shop.why_it_stopped().partition("Question:")[0])
+
 
 if __name__ == "__main__":
     unittest.main()

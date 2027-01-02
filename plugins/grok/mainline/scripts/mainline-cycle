@@ -233,6 +233,7 @@ MOST_ANSWERS = 4  # answers to one question, which is as many as Mainline shows
 MOST_ASKED = 300  # characters of one question, which is about what Mainline shows
 MOST_SAID = 300  # characters of what went wrong, or of what the cycle did, in what Mainline is told of a mend
 MOST_NAMED = 5  # files named in it
+MOST_IN_CONFLICT = 3  # files named in the question on a rebase conflict. What the agent shows with it names them all
 MOST_QUOTED = 70  # characters of each version, in the question on a rebase conflict
 MOST_READ = 300  # characters of each line of it that are read for secrets
 PUSHES = 5  # how many times one push is tried, each on a newer trunk than the one before
@@ -2420,11 +2421,12 @@ class Conflicts:
     """What came of each conflict as the story was put onto trunk: the files
     that settled themselves, with how, the commits that conflict where what
     to keep is the developer's to decide, with their files, and the commit
-    the cycle couldn't settle, if any. Each commit is its hash and
-    subject."""
+    the cycle couldn't settle, if any, with its files in conflict. Each
+    commit is its hash and subject."""
 
     def __init__(self):
-        self.settled, self.undecided_commits, self.undecided_files, self.stuck = {}, [], [], None
+        self.settled, self.undecided_commits, self.undecided_files = {}, [], []
+        self.stuck, self.stuck_files = None, []
 
     def kept(self):
         """What was kept in the files that settled themselves, in words."""
@@ -2450,7 +2452,7 @@ def put_onto(story, trunk, keep):
         settled = {path: itself for path, itself in how.items() if itself != DEVELOPERS}
         if not how or None in how.values() or (settled and not story.mends()):
             checkout.git("rebase", "--abort")
-            found.stuck = at
+            found.stuck, found.stuck_files = at, list(how)
             return found
         found.settled.update({path: itself for path, itself in settled.items() if found.settled.get(path) != TRUNKS_KEPT})
         found.undecided_files += [path for path, itself in how.items()
@@ -2528,7 +2530,7 @@ def ask_which_to_keep(trunk, undecided_commits, versions):
     return Ask(f"Rebasing onto {trunk} conflicts, because trunk and the story changed the same lines. These are the "
                "commits it conflicts at:\n" + "\n".join(f"  {each[:12]}{each[40:]}" for each in undecided_commits)
                + "\nThe checkout is as it was. Ask the developer which version to keep, and show them both:\n" + "\n".join(lines_of_both(versions)),
-               f"A rebase conflict is being settled in {few_files(paths, 1)}. Trunk has: {start(at[TRUNKS], at[STORYS])}. "
+               f"A rebase conflict is being settled in {few_files(paths, MOST_IN_CONFLICT)}. Trunk has: {start(at[TRUNKS], at[STORYS])}. "
                f"The story has: {start(at[STORYS], at[TRUNKS])}.",
                "Which version should I keep?",
                [(f"Keep {whose} version", f"Run mainline-cycle keep {side}, which your app asks them to confirm. It finishes "
@@ -2629,9 +2631,10 @@ def move_onto(story, doing, trunk, onto, picked=None):
     if found.stuck:
         story.finished()
         raise Ask(f"Rebasing onto {trunk} conflicts at this commit, and fixing it would change what the commit "
-                  f"does:\n  {found.stuck[:12]}{found.stuck[40:]}\nThe checkout is as it was. Ask the developer what to do.",
-                  f"Rebasing the story onto {trunk} conflicts at the commit \"{few([found.stuck[41:]], 1)}\", and fixing "
-                  "it would change what that commit does. The checkout is as it was.")
+                  f"does:\n  {found.stuck[:12]}{found.stuck[40:]}\nThe files in conflict:\n"
+                  + "\n".join(f"  {path}" for path in found.stuck_files) + "\nThe checkout is as it was. Ask the developer what to do.",
+                  f"Rebasing the story onto {trunk} conflicts in {few_files(found.stuck_files, MOST_IN_CONFLICT)}, at the "
+                  f"commit \"{few([found.stuck[41:]], 1)}\", and fixing it would change what that commit does. The checkout is as it was.")
     if found.settled or found.undecided_commits:
         says_it_is_settling(story, found, picked)
     failing = rebased_fails(story)
