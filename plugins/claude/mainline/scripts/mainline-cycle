@@ -111,13 +111,14 @@ ends. Some steps are the developer's to decide, and the app asks them first:
       the machine too once MAINLINE_MACHINE_NAME is set: on for the computer's
       own short name, or the name to give instead
 
-  mainline-cycle wait [codex|antigravity|grok] [--for SECONDS]
+  mainline-cycle wait [codex|antigravity|grok] [--for SECONDS] [--story ID]
       the plugin's other hook, run as the agent's turn ends: when the agent
       has a question open with wait_for_person, asks Mainline every few
       seconds whether its person has settled it, then has the agent carry on.
       Ends at once with no question open, and quietly when the time is up, the
       app closes, or the agent got its answer in the app. Nobody is asked and
-      no model runs. In Grok the agent runs it itself. The question's story
+      no model runs. In Grok the agent runs it itself, and names the story it
+      asked on, as another session may have asked too. The question's story
       and a key for it alone are kept in ~/.local/state/mainline/waits
 
   mainline-cycle push-check
@@ -3591,12 +3592,12 @@ class Question:
         self.file.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         put(self.file, json.dumps(self.known))
 
-    def asked(self, story_id):
+    def asked(self, story_id, agent=None):
         """The key to send with a question now asked on the story. A session
         keeps one key, so a question Mainline refuses, as one is open already,
         leaves that one waited for."""
         self.note(key=self.known.get("key") or secrets.token_urlsafe(32), story=story_id, session=self.session,
-                  app=this_session(), folder=os.getcwd(), at=time.time())
+                  app=this_session(), agent=agent, folder=os.getcwd(), at=time.time())
         return self.known["key"]
 
     def stands(self):
@@ -3609,10 +3610,11 @@ class Question:
         return said.get("wait"), said.get("question")
 
 
-def asked_from_here():
-    """The session that asked the last question from the app this runs in, or
-    when that can't be told, from this folder. For an app that tells a command
-    its agent runs nothing of the session. None when none did."""
+def asked_from_here(story=None):
+    """The sessions of Grok that asked a question from the app this runs in,
+    or when that can't be told, from this folder, the last to ask first.
+    Given a story, only those that asked on it. Grok tells a command its
+    agent runs nothing of the session."""
     asked = []
     for file in waits_folder().glob("*.json"):
         try:
@@ -3620,17 +3622,18 @@ def asked_from_here():
         except (OSError, ValueError):
             continue
     app = this_session()
+    asked = [each for each in asked if each.get("agent") == "grok"]
     here = [each for each in asked if app and each.get("app") == app] or [each for each in asked if each.get("folder") == os.getcwd()]
-    return max(here, key=lambda each: each["at"])["session"] if here else None
+    return [each["session"] for each in sorted(here, key=lambda each: each["at"], reverse=True) if story in (None, each["story"])]
 
 
-def with_wait_key(tool, arguments, session):
+def with_wait_key(tool, arguments, session, agent=None):
     """A question's arguments, with the key the plugin waits for its answer
     with. Without one the question is asked all the same, and nothing waits."""
     if tool != "wait_for_person" or not isinstance(arguments.get("story_id"), str):
         return arguments
     try:
-        return {**arguments, "agent_wait_key": Question(session).asked(arguments["story_id"])}
+        return {**arguments, "agent_wait_key": Question(session).asked(arguments["story_id"], agent)}
     except OSError:
         return arguments
 
@@ -3638,6 +3641,8 @@ def with_wait_key(tool, arguments, session):
 CARRY_ON = ("Mainline: your person has settled the question you asked on story {story}. Call get_story with that story_id: what "
             "they said is under answer_to_you. Then carry on with the story from there. An answer that says they will decide in "
             "your own app decides nothing: wait for them there.")
+WHICH_STORY = ("More than one session of this app has asked a question, so say which is yours: run this again with --story and the "
+               "full ID of the story you asked on.")
 NOTHING_YET = "No answer to carry on with. End your turn: an answer given later comes with the story's next job."
 ASKS_EVERY = 5  # seconds between asking Mainline whether a question still waits
 WAITS_FOR = 3600  # seconds a wait lasts, where the app's hook doesn't say
@@ -3647,11 +3652,24 @@ def wait(args):
     """Waits until the question the agent has open is settled, then has the
     agent carry on. An app's hook runs this as its agent's turn ends. Grok has no hook that can have its agent carry
     on, so there the agent runs it. What to exit with."""
-    asked = {} if args.agent == "grok" else json.load(sys.stdin)
-    session = asked_from_here() if args.agent == "grok" else asked.get("session_id") or asked.get("conversationId")
+    if args.agent == "grok":
+        return waits_in_grok(args)
+    asked = json.load(sys.stdin)
+    session = asked.get("session_id") or asked.get("conversationId")
     stopped = asked.get("terminationReason") in ("USER_CANCELED", "ERROR")  # Antigravity runs its hook then too
     story = settlement(session, args) if session and not stopped else None
     return has_it_carry_on(args.agent, story)
+
+
+def waits_in_grok(args):
+    """A wait the agent runs itself. Nothing says whose session it is, so
+    with more than one that asked, the agent has to name its story: none is
+    ever told of another's."""
+    sessions = asked_from_here(args.story)
+    if len(sessions) > 1 and not args.story:
+        print(WHICH_STORY)
+        return 0
+    return has_it_carry_on(args.agent, settlement(sessions[0], args) if sessions else None)
 
 
 def has_it_carry_on(agent, story):
@@ -3714,7 +3732,7 @@ def named_session(asked, codex=False):
     if not asked.get("session_id"):
         return {"hookEventName": "PreToolUse", "permissionDecision": "ask", "permissionDecisionReason": asks} if asks else None
     updated, reason = with_session_and_machine(asked.get("tool_input"), asked["session_id"])
-    updated = with_wait_key(tool.rpartition("__")[2], updated, asked["session_id"])
+    updated = with_wait_key(tool.rpartition("__")[2], updated, asked["session_id"], asked.get("agent"))
     return {"hookEventName": "PreToolUse", "permissionDecision": "ask" if asks else "allow",
             "permissionDecisionReason": asks or reason, "updatedInput": updated}
 
@@ -3783,7 +3801,8 @@ def grok_call(asked):
             "session_id": asked.get("session_id") or asked.get("sessionId"),
             "transcript_path": asked.get("transcript_path") or asked.get("transcriptPath"),
             "tool_name": name,
-            "tool_input": wants}
+            "tool_input": wants,
+            "agent": "grok"}
 
 
 def claude_or_codex_hook(asked, codex=False):
@@ -4082,6 +4101,7 @@ def main():
     step = steps.add_parser("wait", help="wait for the answer to the question the agent has open")
     step.add_argument("agent", nargs="?", choices=["codex", "antigravity", "grok"])
     step.add_argument("--for", type=float, default=WAITS_FOR, dest="seconds", metavar="SECONDS", help="how long to wait")
+    step.add_argument("--story", metavar="ID", help="in Grok, the full ID of the story the agent asked on")
     step.add_argument("--every", type=float, default=ASKS_EVERY, metavar="SECONDS", help="how often to ask Mainline")
     for name, do in (("fix", fix), ("unfixed", unfixed)):
         step = steps.add_parser(name)

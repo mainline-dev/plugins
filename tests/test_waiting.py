@@ -9,6 +9,7 @@ import time
 import unittest
 
 from drivers import Driver
+from drivers.shop import OWN_STORY
 
 APP = "Claude Code"
 # An app, which runs its hook and goes on running.
@@ -95,6 +96,38 @@ class WaitsForAnAnswer(unittest.TestCase):
                              env=self.shop.around())
 
         self.assertIn("End your turn", ran.stdout)
+
+    def another_grok_session_asks(self, story):
+        asks = {**self.driver._app("Grok").about_to_call("wait_for_person", {"story_id": story, "reason": "Which?"}), "sessionId": "another"}
+        self.driver._run_hook(self.driver._app("Grok"), "PreToolUse", asks).communicate(timeout=5)
+
+    def grok_waits(self, more=""):
+        command = self.driver._as_run(self.driver._app("Grok"), "Stop", 1) + f" --for 0.3{more}"
+        return subprocess.run(["sh", "-c", command], check=False, capture_output=True, text=True, cwd=self.shop.checkout,
+                              env=self.shop.around())
+
+    def test_grok_waits_on_the_story_its_agent_names_whatever_another_session_asked_since(self):
+        self.driver.agent_asks("Grok")
+        self.another_grok_session_asks("another-story")
+        self.driver.pick_an_answer("Grok")
+
+        self.assertIn(f"on story {OWN_STORY}", self.grok_waits(f" --story {OWN_STORY}").stdout)
+
+    def test_grok_never_guesses_between_two_sessions_questions(self):
+        self.driver.agent_asks("Grok")
+        self.another_grok_session_asks("another-story")
+        self.driver.pick_an_answer("Grok")
+        said = self.grok_waits().stdout
+
+        self.assertIn("--story", said)
+        self.assertNotIn("get_story", said)
+        self.assertNotIn("another-story", said)
+
+    def test_grok_waits_for_nothing_on_a_story_nobody_asked_about(self):
+        self.driver.agent_asks("Grok")
+        self.driver.pick_an_answer("Grok")
+
+        self.assertIn("End your turn", self.grok_waits(" --story another-story").stdout)
 
     def test_a_turn_the_person_cancels_in_antigravity_is_not_held(self):
         self.driver.agent_asks("Antigravity")
