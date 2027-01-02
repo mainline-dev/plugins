@@ -2659,11 +2659,17 @@ def move_onto(story, doing, trunk, onto, picked=None):
     print(f"Rebased onto {trunk}.")
 
 
+def names_the_story(story, subject):
+    """Whether a commit is the story's own, by the first line of its
+    message, where the cycle puts the story's ID."""
+    return f"[{story.known['story']}]" in subject
+
+
 def not_the_storys_own(story, tip):
     """The commits here that trunk hasn't got and that don't name the story,
     so no push of the story's takes them along, each as git lists it."""
     listed = story.checkout.git("log", "--reverse", "--format=%h %s", f"{tip}..HEAD").splitlines()
-    return [each for each in listed if f"[{story.known['story']}]" not in each]
+    return [each for each in listed if not names_the_story(story, each)]
 
 
 def trunk_lets_it_push(story, tip):
@@ -2691,7 +2697,7 @@ def red_from(story, broken_by):
     known = [subprocess.run(["git", "-C", str(story.checkout.root), "log", "-1", "--format=%s", commit, "--"], check=False,
                             capture_output=True, text=True).stdout.strip() for commit in broken_by]
     named = [f"{commit[:12]} {subject}".rstrip() for commit, subject in zip(broken_by, known)]
-    own = [each for each, subject in zip(named, known) if f"[{story.known['story']}]" in subject]
+    own = [each for each, subject in zip(named, known) if names_the_story(story, subject)]
     if own:
         print(f"Trunk is red from the story's own commit, so push only what mends it: {own[0]}")
         return
