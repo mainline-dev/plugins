@@ -2548,6 +2548,16 @@ def ask_which_to_keep(trunk, undecided_commits, versions):
                          "answer, so don't ask here as well. If they say no, ask what they want instead.")
 
 
+def ask_about_the_stuck_commit(trunk, found):
+    """The question on a rebase conflict the cycle can't settle, whichever
+    version was kept, naming the commit and the files in conflict."""
+    return Ask(f"Rebasing onto {trunk} conflicts at this commit, and fixing it would change what the commit "
+              f"does:\n  {found.stuck[:12]}{found.stuck[40:]}\nThe files in conflict:\n"
+              + "\n".join(f"  {path}" for path in found.stuck_files) + "\nThe checkout is as it was. Ask the developer what to do.",
+              f"Rebasing the story onto {trunk} conflicts in {few_files(found.stuck_files, MOST_IN_CONFLICT)}, at the "
+              f"commit \"{few([found.stuck[41:]], 1)}\", and fixing it would change what that commit does. The checkout is as it was.")
+
+
 def says_it_is_settling(story, found, picked):
     """Tells Mainline, for the story's history, that a rebase conflict is
     being settled and how, before the checks run, which can take minutes."""
@@ -2635,11 +2645,7 @@ def move_onto(story, doing, trunk, onto, picked=None):
         found = asks_if_the_sides_differ(story, was, trunk, onto, found.undecided_commits)
     if found.stuck:
         story.finished()
-        raise Ask(f"Rebasing onto {trunk} conflicts at this commit, and fixing it would change what the commit "
-                  f"does:\n  {found.stuck[:12]}{found.stuck[40:]}\nThe files in conflict:\n"
-                  + "\n".join(f"  {path}" for path in found.stuck_files) + "\nThe checkout is as it was. Ask the developer what to do.",
-                  f"Rebasing the story onto {trunk} conflicts in {few_files(found.stuck_files, MOST_IN_CONFLICT)}, at the "
-                  f"commit \"{few([found.stuck[41:]], 1)}\", and fixing it would change what that commit does. The checkout is as it was.")
+        raise ask_about_the_stuck_commit(trunk, found)
     if found.settled or found.undecided_commits:
         says_it_is_settling(story, found, picked)
     failing = rebased_fails(story)
