@@ -25,6 +25,22 @@ class EachSessionIsItsOwnAgent(unittest.TestCase):
 
         self.assertEqual(self.shop.sent_on, {"story_id": "1", "outcome": "green", "agent_session": "s-2"})
 
+    def test_mainline_connected_on_claude_ai_is_named_too(self):
+        said = self.shop.main_agent_tries("mcp__Mainline__get_story", session="s-1", story_id="1")
+
+        self.assertEqual(said, "allow")
+        self.assertEqual(self.shop.sent_on, {"story_id": "1", "agent_session": "s-1"})
+
+    def test_a_question_asked_through_the_connector_can_be_waited_on(self):
+        self.shop.main_agent_tries("mcp__Mainline__wait_for_person", session="s-1", story_id="1", reason="Which?")
+
+        self.assertIn("agent_wait_key", self.shop.sent_on or {})
+
+    def test_a_server_whose_name_only_holds_mainlines_is_left_as_it_is(self):
+        for server in ("Mainline_Tools", "notMainline", "MAINLINE"):
+            with self.subTest(server):
+                self.assertIsNone(self.shop.main_agent_tries(f"mcp__{server}__get_story", session="s-1", story_id="1"))
+
     def test_two_sessions_name_themselves_apart(self):
         self.shop.main_agent_tries("mcp__plugin_mainline_mainline__get_map", session="s-1", map_id="m")
         first = self.shop.sent_on["agent_session"]

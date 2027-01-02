@@ -3686,7 +3686,9 @@ def question(step, asked, command):
                        "pushes end, and the main agent can then edit the checkout."}[step]
 
 
-MAINLINES_TOOL = re.compile(r"mcp__(?:plugin_mainline_)?mainline__\w+")
+# The plugin's own server, one a person added by hand, or Mainline connected on
+# claude.ai, which a cloud session has and Claude Code calls Mainline.
+MAINLINES_TOOL = re.compile(r"mcp__(?:(?:plugin_mainline_)?mainline|Mainline)__\w+")
 
 
 LONGEST_NAME = 63  # the longest a computer's own short name can be
