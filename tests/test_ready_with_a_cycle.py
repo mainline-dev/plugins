@@ -112,3 +112,88 @@ class AsksWhileAProblemIsUnsettled(unittest.TestCase):
                 sent = self.asked(name)
 
                 self.assertEqual((sent["reason"], sent["options"]), (self.SAID["reason"], self.SAID["options"]))
+
+
+class WritesWhileAProblemIsUnsettled(unittest.TestCase):
+    OTHER = "ffffffff-0000-4000-8000-000000000000"
+    WRITES = {"leave_note": {"story_id": OWN_STORY, "kind": "security", "reason": PROBLEM},
+              "record_heads_ups": {"story_id": OWN_STORY, "heads_ups": [{"heads_up": PROBLEM}]},
+              "flag_story": {"story_id": OWN_STORY, "reason": PROBLEM},
+              "record_refactorings_for_later": {"story_id": OWN_STORY, "refactorings": [{"reason": PROBLEM}]},
+              "propose_story": {"title": PROBLEM, "why": PROBLEM}}
+
+    def setUp(self):
+        self.driver = Driver()
+        self.addCleanup(self.driver.close)
+        self.driver.cycle_cant_close()
+        self.shop = self.driver._shop()
+        self.elsewhere = self.shop.room / "elsewhere"
+        self.elsewhere.mkdir()
+
+    def a_problem_is_found(self):
+        self.shop.security_will_find(PROBLEM)
+        self.assertEqual(self.shop.secure(), 0, self.shop.output)
+
+    def calls(self, name, tool, arguments, inside=None):
+        """What the app is told as its agent calls the tool, as the app reads it."""
+        app = self.driver._app(name)
+        command = self.driver._as_run(app, "PreToolUse", 5)
+        said, _ = self.driver._start(command, app.about_to_call(tool, arguments), inside=inside).communicate(timeout=5)
+        return json.loads(said)
+
+    def refused(self, said):
+        return "deny" in (said.get("decision"), said.get("hookSpecificOutput", {}).get("permissionDecision"))
+
+    def test_what_an_agent_writes_itself_is_held_until_the_problem_is_settled(self):
+        self.a_problem_is_found()
+
+        for name in EVERY_APP:
+            for tool, arguments in self.WRITES.items():
+                with self.subTest(app=name, tool=tool):
+                    said = self.calls(name, tool, arguments)
+
+                    self.assertTrue(self.refused(said), said)
+                    self.assertIn("settled", json.dumps(said))
+                    self.assertNotIn("sign-in", json.dumps(said))
+
+    def test_it_is_sent_when_no_problem_is_unsettled(self):
+        for name in EVERY_APP:
+            for tool, arguments in self.WRITES.items():
+                with self.subTest(app=name, tool=tool):
+                    self.assertFalse(self.refused(self.calls(name, tool, arguments)))
+
+    def test_naming_another_story_gets_nothing_through(self):
+        self.a_problem_is_found()
+
+        for name in EVERY_APP:
+            with self.subTest(app=name):
+                self.calls(name, "record_run_start", {"story_id": OWN_STORY})
+                self.calls(name, "record_run_start", {"story_id": self.OTHER}, inside=self.elsewhere)
+                note = self.calls(name, "leave_note", {**self.WRITES["leave_note"], "story_id": self.OTHER}, inside=self.elsewhere)
+                asked = self.calls(name, "wait_for_person", {"story_id": self.OTHER, "reason": PROBLEM}, inside=self.elsewhere)
+
+                self.assertTrue(self.refused(note), note)
+                self.assertNotIn("sign-in", json.dumps(asked))
+
+    def test_another_session_on_another_story_writes_as_it_did(self):
+        self.a_problem_is_found()
+
+        for name in EVERY_APP:
+            with self.subTest(app=name):
+                note = self.calls(name, "leave_note", {**self.WRITES["leave_note"], "story_id": self.OTHER}, inside=self.elsewhere)
+                asked = self.calls(name, "wait_for_person", {"story_id": self.OTHER, "reason": "Blue or green?"}, inside=self.elsewhere)
+
+                self.assertFalse(self.refused(note), note)
+                self.assertIn("Blue or green?", json.dumps(asked))
+
+    def test_an_app_that_names_no_session_is_held_too(self):
+        self.a_problem_is_found()
+
+        for name in EVERY_APP:
+            with self.subTest(app=name):
+                app = self.driver._app(name)
+                says = {key: value for key, value in app.about_to_call("leave_note", self.WRITES["leave_note"]).items()
+                        if key not in ("session_id", "sessionId", "conversationId")}
+                said, _ = self.driver._run_hook(app, "PreToolUse", says).communicate(timeout=5)
+
+                self.assertTrue(self.refused(json.loads(said or "{}")), said)
