@@ -4200,14 +4200,15 @@ def antigravity_hook(asked):
         server = args.get("ServerName", "")
         session = asked.get("conversationId")
         if server == "mainline" or server.endswith(":mainline"):
-            held = held_back(args.get("ToolName", ""), args.get("Arguments"), session)
+            name, arguments = args.get("ToolName", ""), args.get("Arguments")
+            held = held_back(name, arguments, session)
             if held:
                 return {"decision": "deny", "reason": held}
-            asks = passes_on_a_yes(args.get("ToolName", ""), args.get("Arguments") or {})
+            asks = passes_on_a_yes(name, arguments or {})
             if not session:
                 return {"decision": "ask", "reason": asks} if asks else None
-            updated, reason = as_sent(args.get("ToolName", ""), args.get("Arguments"), session)
-            notes_the_story(args.get("ToolName", ""), updated, session)
+            updated, reason = as_sent(name, arguments, session)
+            notes_the_story(name, updated, session)
             return {"decision": "ask" if asks else "allow", "reason": asks or reason, "overwrite": {"Arguments": updated}}
     return None
 
