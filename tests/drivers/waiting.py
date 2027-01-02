@@ -52,6 +52,15 @@ class ClaudeCode:
         """The command hook the plugin has for the event, or None."""
         return next((hook for each in self.read(event) for hook in each["hooks"]), None)
 
+    def checks_as_the_turn_ends(self):
+        """The Stop hooks the app waits for before the turn is over."""
+        return [hook for each in self.read("Stop") for hook in each["hooks"] if not hook.get("asyncRewake")]
+
+    def held_with(self, code, out):
+        """Why a hook the app waits for keeps the turn from ending, or None."""
+        said = json.loads(out) if code == 0 and out else {}
+        return said.get("reason") if said.get("decision") == "block" else None
+
     def about_to_call(self, tool, arguments):
         return {"hook_event_name": "PreToolUse", "session_id": self.session,
                 "tool_name": f"mcp__plugin_mainline_mainline__{tool}", "tool_input": arguments}
@@ -147,11 +156,12 @@ class WaitingDriver:
             (shop.room / "questions.json").write_text("{}")
             shop.surroundings["XDG_STATE_HOME"] = str(shop.room / "state")
             self._apps, self._keys, self._ended, self._asked = {}, {}, {}, 0
+            self._said, self._checks = {}, {}
             self.to_close.insert(0, type("Waits", (), {"close": staticmethod(self._end_waits)})())
         return self._waiting_shop
 
     def _end_waits(self):
-        for ran in self._ended.values():
+        for ran in [*self._ended.values(), *(each for checks in self._checks.values() for each in checks)]:
             if ran.poll() is None:
                 subprocess.os.killpg(ran.pid, signal.SIGKILL)
             ran.communicate()
@@ -163,17 +173,23 @@ class WaitingDriver:
     def _as_run(self, app, event, seconds):
         """The command of the plugin's hook for the event, from the shop's
         copy of the scripts. A wait asks often, and lasts these seconds."""
-        command = app.hook(event)["command"].replace(f"{app.root}/scripts/", f"{self._shop().room}/bin/")
-        if event == "Stop":
+        return self._command(app, event, app.hook(event), seconds)
+
+    def _command(self, app, event, hook, seconds):
+        command = hook["command"].replace(f"{app.root}/scripts/", f"{self._shop().room}/bin/")
+        if "mainline-cycle\" wait" in command or "mainline-cycle wait" in command:
             command = re.sub(r" --for \d+", f" --for {seconds}", command) + " --every 0.1"
         return command
 
     def _run_hook(self, app, event, given, seconds=LONGEST):
         """Starts the hook the plugin has for the event, as the app would."""
-        shop = self._shop()
         if app.hook(event) is None:
             return None
-        ran = subprocess.Popen(["sh", "-c", self._as_run(app, event, seconds)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        return self._start(self._as_run(app, event, seconds), given)
+
+    def _start(self, command, given):
+        shop = self._shop()
+        ran = subprocess.Popen(["sh", "-c", command], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                stderr=subprocess.PIPE, text=True, cwd=shop.checkout, env=shop.around(), start_new_session=True)
         ran.stdin.write(json.dumps({"cwd": str(shop.checkout), **given}))
         ran.stdin.close()
@@ -202,9 +218,38 @@ class WaitingDriver:
 
     def agents_turn_ends(self, name, waits_at_most):
         app = self._app(name)
-        ran = self._run_hook(app, "Stop", app.turn_over(), waits_at_most or LONGEST)
+        over = {**app.turn_over(), **({"last_assistant_message": self._said[name]} if name in self._said else {})}
+        ran = self._run_hook(app, "Stop", over, waits_at_most or LONGEST)
+        # Every other check the app makes, each beside the wait.
+        self._checks[name] = [self._start(self._command(app, "Stop", hook, LONGEST), over)
+                              for hook in getattr(app, "checks_as_the_turn_ends", list)() if hook != app.hook("Stop")]
         if ran:
             self._ended[name] = ran
+
+    def agent_works_a_story(self, name):
+        app = self._app(name)
+        self._run_hook(app, "PreToolUse", app.about_to_call("start_story", {"story_id": OWN_STORY})).communicate(timeout=LONGEST)
+
+    def agent_says(self, words, name):
+        self._app(name)
+        self._said[name] = words
+
+    def _held_with(self, name):
+        """What keeps the agent's turn from ending, or None. A check still
+        waiting for an answer in Mainline holds it with nothing to say."""
+        app = self._app(name)
+        for ran in self._checks[name] or [self._ended[name]]:
+            try:
+                out, _ = ran.communicate(timeout=3)
+            except subprocess.TimeoutExpired:
+                continue
+            if app.held_with(ran.returncode, out):
+                return app.held_with(ran.returncode, out)
+        return None
+
+    def agent_is_sent_to_ask_in_mainline(self, name):
+        told = self._held_with(name) or ""
+        return "wait_for_person" in told and OWN_STORY in told
 
     def agent_is_waiting(self, name):
         """Gives the plugin time to ask Mainline at least twice."""

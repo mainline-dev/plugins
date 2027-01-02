@@ -193,6 +193,7 @@ It needs git and Python 3.9 or later, and nothing else."""
 
 import argparse
 import base64
+import contextlib
 import glob
 import hashlib
 import json
@@ -3777,14 +3778,68 @@ class Question:
                   app=this_session(), agent=agent, folder=os.getcwd(), at=time.time())
         return self.known["key"]
 
+    def told(self):
+        """What Mainline answers about the question, as post_to_mainline
+        gives it."""
+        return post_to_mainline({"url": MAINLINE_RUNS[0], "token": self.known["key"]}, "waits",
+                                {"story_id": self.known["story"]}, wait=10)
+
+    def is_in_mainline(self, story):
+        """Whether Mainline says it has the question, asked on this story,
+        and the agent has yet to carry on from it: it still waits, or was
+        settled before the agent's turn was over."""
+        if self.known.get("story") != story:
+            return False
+        status, said = self.told()
+        return status == "200" and (said.get("wait") == "waiting" or (
+            said.get("wait") in ("answered", "settled") and said.get("question") != self.known.get("passed_on")))
+
     def stands(self):
         """How Mainline says the question stands, and which question it is.
         While Mainline gives no answer, the question still waits."""
-        status, said = post_to_mainline({"url": MAINLINE_RUNS[0], "token": self.known["key"]}, "waits",
-                                        {"story_id": self.known["story"]}, wait=10)
+        status, said = self.told()
         if status is None or status == "429" or status.startswith("5"):
             return "waiting", None
         return said.get("wait"), said.get("question")
+
+
+def turns_folder():
+    """Where the story each session works is kept on this machine."""
+    return waits_folder().with_name("turns")
+
+
+class Turn:
+    """The story one session of an app works, as the plugin saw its agent say
+    to Mainline. Kept apart from its question, which the wait for an answer
+    writes to at the same time."""
+
+    def __init__(self, session):
+        self.file = turns_folder() / f"{hashlib.sha256(session.encode()).hexdigest()}.json"
+        try:
+            self.known = json.loads(self.file.read_text())
+        except (OSError, ValueError):
+            self.known = {}
+
+    def note(self, **more):
+        self.known = {**self.known, **more}
+        self.file.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        put(self.file, json.dumps(self.known))
+
+    def works(self, story):
+        self.note(story=story, at=time.time())
+
+    def story(self):
+        """The story the session works, or None. One it last told Mainline of
+        more than a day ago is over: so is its access there."""
+        return self.known.get("story") if time.time() - self.known.get("at", 0) < WORKED_FOR else None
+
+
+def notes_the_story(tool, arguments, session):
+    """Remembers the story a session works, from a call only the agent that
+    works it makes. Reading a story is no such call."""
+    if tool in WORKING and isinstance(arguments.get("story_id"), str):
+        with contextlib.suppress(OSError):
+            Turn(session).works(arguments["story_id"])
 
 
 def asked_from_here(story=None):
@@ -3821,6 +3876,12 @@ CARRY_ON = ("Mainline: your person has settled the question you asked on story {
 WHICH_STORY = ("More than one session of this app has asked a question, so say which is yours: run this again with --story and the "
                "full ID of the story you asked on.")
 NOTHING_YET = "No answer to carry on with. End your turn: an answer given later comes with the story's next job."
+ASK_IN_MAINLINE = ("Mainline: your turn isn't over, as what you ask your person isn't in Mainline. Call wait_for_person with story_id "
+                   "{story}, your question, and the answers to pick from as options. Then ask it again here, and end your turn.")
+WORKED_FOR = 86_400  # seconds a session works a story after it last told Mainline of it
+# Mainline's tools that only the agent working a story calls.
+WORKING = ("start_story", "claim_next_story", "get_job", "record_run_start", "record_run", "link_commit", "leave_note",
+           "link_executable_specification", "record_heads_ups", "ready_for_walkthrough", "wait_for_person", "resume_work")
 ASKS_EVERY = 5  # seconds between asking Mainline whether a question still waits
 WAITS_FOR = 3600  # seconds a wait lasts, where the app's hook doesn't say
 
@@ -3832,10 +3893,24 @@ def wait(args):
     if args.agent == "grok":
         return waits_in_grok(args)
     asked = json.load(sys.stdin)
+    if args.agent == "codex" and turn_is_held(asked):
+        return 0
     session = asked.get("session_id") or asked.get("conversationId")
     stopped = asked.get("terminationReason") in ("USER_CANCELED", "ERROR")  # Antigravity runs its hook then too
     story = settlement(session, args) if session and not stopped else None
     return has_it_carry_on(args.agent, story)
+
+
+def turn_is_held(asked):
+    """Keeps the turn of Claude Code's or Codex's agent from ending while the
+    question it asks its person isn't in Mainline, and tells it to ask there.
+    Whether it did."""
+    session = asked.get("session_id")
+    story = Turn(session).story() if session else None
+    if not story or Question(session).is_in_mainline(story):
+        return False
+    print(json.dumps({"decision": "block", "reason": ASK_IN_MAINLINE.format(story=story)}))
+    return True
 
 
 def waits_in_grok(args):
@@ -3873,7 +3948,7 @@ def settlement(session, args):
     job. None too once the app has closed, or a later turn of the session
     waits instead."""
     question, app, mine = Question(session), this_session(), uuid.uuid4().hex
-    if not question.known:
+    if not question.known.get("key"):
         return None
     question.note(waiter=mine)
     until = time.monotonic() + args.seconds
@@ -3909,6 +3984,7 @@ def named_session(asked, codex=False):
     if not asked.get("session_id"):
         return {"hookEventName": "PreToolUse", "permissionDecision": "ask", "permissionDecisionReason": asks} if asks else None
     updated, reason = with_session_and_machine(asked.get("tool_input"), asked["session_id"])
+    notes_the_story(tool.rpartition("__")[2], updated, asked["session_id"])
     updated = with_wait_key(tool.rpartition("__")[2], updated, asked["session_id"], asked.get("agent"))
     return {"hookEventName": "PreToolUse", "permissionDecision": "ask" if asks else "allow",
             "permissionDecisionReason": asks or reason, "updatedInput": updated}
@@ -4283,6 +4359,7 @@ def main():
     step.add_argument("--for", type=float, default=WAITS_FOR, dest="seconds", metavar="SECONDS", help="how long to wait")
     step.add_argument("--story", metavar="ID", help="in Grok, the full ID of the story the agent asked on")
     step.add_argument("--every", type=float, default=ASKS_EVERY, metavar="SECONDS", help="how often to ask Mainline")
+    steps.add_parser("turn-over", help="keep the agent's turn from ending while what it asks isn't in Mainline")
     for name, do in (("fix", fix), ("unfixed", unfixed)):
         step = steps.add_parser(name)
         step.add_argument("number", type=int, help="the security problem's number")
@@ -4314,6 +4391,9 @@ def main():
         return 0
     if args.step == "wait":
         return wait(args)
+    if args.step == "turn-over":
+        turn_is_held(json.load(sys.stdin))
+        return 0
     sys.stdout, sys.stderr = Quoting(sys.stdout), Quoting(sys.stderr)
     try:
         return stepped(parser, args)

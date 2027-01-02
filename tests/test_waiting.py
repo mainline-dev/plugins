@@ -87,7 +87,7 @@ class WaitsForAnAnswer(unittest.TestCase):
     def test_the_key_is_kept_where_only_the_developer_can_read_it(self):
         kept = [each for each in (self.shop.room / "state").rglob("*") if each.is_file()]
 
-        self.assertEqual([stat.S_IMODE(each.stat().st_mode) for each in kept], [0o600])
+        self.assertEqual({stat.S_IMODE(each.stat().st_mode) for each in kept}, {0o600})
 
     def test_grok_is_told_to_end_its_turn_when_no_answer_comes(self):
         self.driver.agent_asks("Grok")

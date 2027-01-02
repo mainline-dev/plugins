@@ -1,0 +1,26 @@
+"""Mainline story CA9EA6B2: Every question my agent asks me about a story is in
+Mainline too."""
+
+from dsl.scenario import Scenario
+from dsl.waiting import HELD_IN, WaitingDSL
+
+
+class EveryQuestionMyAgentAsksMeAboutAStoryIsInMainlineToo(WaitingDSL, Scenario):
+    def test_a_question_asked_only_in_the_app(self):
+        for app in HELD_IN:
+            with self.subTest(app=app):
+                self.agent_works_a_story(app)
+                self.agent_says("The cycle can't close by itself. Shall I give it up?", app)
+                self.agents_turn_ends(app)
+
+                self.assertTrue(self.agent_is_sent_to_ask_in_mainline(app))
+
+                self.agents_turn_ends(app)
+
+                self.assertTrue(self.agent_is_sent_to_ask_in_mainline(app))
+
+                self.agent_asks(app)
+                self.agents_turn_ends(app)
+
+                self.assertTrue(self.agent_is_waiting(app))
+                self.assertFalse(self.agent_is_sent_to_ask_in_mainline(app))

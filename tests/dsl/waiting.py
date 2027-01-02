@@ -4,9 +4,26 @@ runs them. The app and Mainline are stood in for."""
 
 CLAUDE_CODE = "Claude Code"
 EVERY_APP = (CLAUDE_CODE, "Codex", "Antigravity", "Grok")
+# The apps that give a plugin the agent's last message as its turn ends, and
+# let it keep the turn from ending.
+HELD_IN = (CLAUDE_CODE, "Codex")
 
 
 class WaitingDSL:
+    def agent_works_a_story(self, app=CLAUDE_CODE):
+        """The coding agent in the app starts its story."""
+        self.driver.agent_works_a_story(app)
+
+    def agent_says(self, words, app=CLAUDE_CODE):
+        """What the coding agent in the app last says to its person there
+        before its turn ends, from here on."""
+        self.driver.agent_says(words, app)
+
+    def agent_is_sent_to_ask_in_mainline(self, app=CLAUDE_CODE):
+        """Whether the plugin in the app kept the agent's turn from ending,
+        and told it to ask its question on its story in Mainline."""
+        return self.driver.agent_is_sent_to_ask_in_mainline(app)
+
     def agent_asks(self, app=CLAUDE_CODE):
         """The coding agent in the app asks its person a question on its
         story, and Mainline takes it."""
