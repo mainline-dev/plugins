@@ -2694,10 +2694,10 @@ def trunk_lets_it_push(story, tip):
     if trunk in ("building", "waiting"):
         raise Stop("Trunk is building, so nothing was pushed. Run mainline-cycle push again once its pipeline has finished.")
     if trunk == "red":
-        red_from(story, [commit for commit in said.get("broken_by") or [] if FULL_HASH.fullmatch(str(commit))])
+        stop_unless_the_story_broke_it(story, [commit for commit in said.get("broken_by") or [] if FULL_HASH.fullmatch(str(commit))])
 
 
-def red_from(story, broken_by):
+def stop_unless_the_story_broke_it(story, broken_by):
     """Stops a push onto a trunk that is red from these commits, and names
     them, unless one is the story's own."""
     known = [subprocess.run(["git", "-C", str(story.checkout.root), "log", "-1", "--format=%s", commit, "--"], check=False,
