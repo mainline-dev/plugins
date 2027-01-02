@@ -4086,15 +4086,16 @@ def named_session(asked, codex=False):
     tool = asked.get("tool_name", "")
     if not MAINLINES_TOOL.fullmatch(tool):
         return None
-    asks = passes_on_a_yes(tool.rpartition("__")[2], asked.get("tool_input") or {})
+    name = tool.rpartition("__")[2]
+    asks = passes_on_a_yes(name, asked.get("tool_input") or {})
     if asks and codex:
         return None
     if not asked.get("session_id"):
         return {"hookEventName": "PreToolUse", "permissionDecision": "ask", "permissionDecisionReason": asks} if asks else None
     updated, reason = with_session_and_machine(asked.get("tool_input"), asked["session_id"])
-    notes_the_story(tool.rpartition("__")[2], updated, asked["session_id"])
-    updated = with_wait_key(tool.rpartition("__")[2], updated, asked["session_id"], asked.get("agent"))
-    updated = with_cycle(tool.rpartition("__")[2], updated)
+    notes_the_story(name, updated, asked["session_id"])
+    updated = with_wait_key(name, updated, asked["session_id"], asked.get("agent"))
+    updated = with_cycle(name, updated)
     return {"hookEventName": "PreToolUse", "permissionDecision": "ask" if asks else "allow",
             "permissionDecisionReason": asks or reason, "updatedInput": updated}
 
