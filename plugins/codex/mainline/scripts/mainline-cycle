@@ -2701,6 +2701,20 @@ def red_from(story, broken_by):
                "why nothing was pushed. Go on with the story without pushing, and run mainline-cycle push once trunk is green.")
 
 
+def trunk_to_push_onto(story):
+    """The commit trunk is at on its remote now. Stops when the remote doesn't
+    say, or when a push would take commits along that aren't the story's."""
+    tip = story.checkout.trunk_on_its_remote()
+    if not tip:
+        raise Stop("The branch follows no trunk on a remote, or the remote doesn't say where its trunk is, so nothing was "
+                   "pushed.")
+    others = not_the_storys_own(story, tip)
+    if others:
+        raise Stop("These commits aren't the story's and trunk hasn't got them, so nothing was pushed. Ask the developer "
+                   "what to do with them:\n" + "\n".join(f"  {each}" for each in others))
+    return tip
+
+
 def push(story, args):
     """Pushes the story's commits to the trunk the branch follows. When trunk
     has moved, they are put onto it first and checked there, as rebase does,
@@ -2716,14 +2730,7 @@ def push(story, args):
     if owes:
         raise Stop(f"Before the push, {owes[0]}, so nothing was pushed.")
     for _ in range(PUSHES):
-        tip = checkout.trunk_on_its_remote()
-        if not tip:
-            raise Stop("The branch follows no trunk on a remote, or the remote doesn't say where its trunk is, so "
-                       "nothing was pushed.")
-        others = not_the_storys_own(story, tip)
-        if others:
-            raise Stop("These commits aren't the story's and trunk hasn't got them, so nothing was pushed. Ask the developer "
-                       "what to do with them:\n" + "\n".join(f"  {each}" for each in others))
+        tip = trunk_to_push_onto(story)
         trunk_lets_it_push(story, tip)
         if not checkout.has("merge-base", "--is-ancestor", tip, "HEAD"):
             move_onto(story, story.begins(commits=story.known["commits"]), checkout.trunk(), tip)
