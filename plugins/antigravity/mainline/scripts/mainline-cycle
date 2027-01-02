@@ -3565,6 +3565,12 @@ def with_session_and_machine(arguments, session):
     return {**wants, **named}, reason
 
 
+def waits_folder():
+    """Where each session's open question is kept on this machine."""
+    home = os.environ.get("XDG_STATE_HOME") or pathlib.Path.home() / ".local" / "state"
+    return pathlib.Path(home) / "mainline" / "waits"
+
+
 class Question:
     """The last question one session of an app asked its person with
     wait_for_person, as the plugin remembers it on this machine: the key sent
@@ -3572,10 +3578,9 @@ class Question:
     any checkout, since an agent can ask from anywhere."""
 
     def __init__(self, session):
-        home = os.environ.get("XDG_STATE_HOME") or pathlib.Path.home() / ".local" / "state"
         name = hashlib.sha256(session.encode()).hexdigest()
         self.session = session
-        self.file = pathlib.Path(home) / "mainline" / "waits" / f"{name}.json"
+        self.file = waits_folder() / f"{name}.json"
         try:
             self.known = json.loads(self.file.read_text())
         except (OSError, ValueError):
@@ -3609,7 +3614,7 @@ def asked_from_here():
     when that can't be told, from this folder. For an app that tells a command
     its agent runs nothing of the session. None when none did."""
     asked = []
-    for file in Question("").file.parent.glob("*.json"):
+    for file in waits_folder().glob("*.json"):
         try:
             asked.append(json.loads(file.read_text()))
         except (OSError, ValueError):
