@@ -3750,13 +3750,26 @@ def waits_folder():
     return pathlib.Path(home) / "mainline" / "waits"
 
 
+def own_file(folder, key):
+    """The plugin's own file on this machine for what has this key. Its name
+    gives the key away to nobody."""
+    return folder / f"{hashlib.sha256(key.encode()).hexdigest()}.json"
+
+
+def keep_privately(file, known):
+    """Writes one of the plugin's own files, in a folder only the developer
+    can open."""
+    file.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    put(file, json.dumps(known))
+
+
 class Remembered:
     """What the plugin remembers of one session of an app, in a file of its
     own on this machine. Each kind says which folder its files are in."""
 
     def __init__(self, session):
         self.session = session
-        self.file = self.folder() / f"{hashlib.sha256(session.encode()).hexdigest()}.json"
+        self.file = own_file(self.folder(), session)
         try:
             self.known = json.loads(self.file.read_text())
         except (OSError, ValueError):
@@ -3767,8 +3780,7 @@ class Remembered:
 
     def note(self, **more):
         self.known = {**self.known, **more}
-        self.file.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        put(self.file, json.dumps(self.known))
+        keep_privately(self.file, self.known)
 
 
 class Question(Remembered):
@@ -3882,12 +3894,11 @@ def notes_the_checkout():
     forgets it once none is. A cycle goes on whether it can or not."""
     try:
         checkout = Checkout()
-        note = cycles_folder() / f"{hashlib.sha256(str(checkout.root).encode()).hexdigest()}.json"
+        note = own_file(cycles_folder(), str(checkout.root))
         if not (checkout.kept / "story.json").exists():
             note.unlink(missing_ok=True)
         elif not note.exists():
-            note.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-            put(note, json.dumps({"folder": str(checkout.root)}))
+            keep_privately(note, {"folder": str(checkout.root)})
     except (Stop, OSError):
         return
 
