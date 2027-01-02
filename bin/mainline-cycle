@@ -3801,8 +3801,12 @@ class Question(Remembered):
         if self.known.get("story") != story:
             return False
         status, said = self.told()
-        return status == "200" and (said.get("wait") == "waiting" or (
-            said.get("wait") in ("answered", "settled") and said.get("question") != self.known.get("passed_on")))
+        return status == "200" and (said.get("wait") == "waiting" or self.has_news(said.get("wait"), said.get("question")))
+
+    def has_news(self, stands, which):
+        """Whether the question is settled, in a way its agent has yet to be
+        told."""
+        return stands in ("answered", "settled") and which != self.known.get("passed_on")
 
     def stands(self):
         """How Mainline says the question stands, and which question it is.
@@ -4065,7 +4069,7 @@ def settlement(session, args):
         if question.known.get("waiter") != mine or Turn(session).left_out(question):
             return None
         stands, which = question.stands()
-    if stands not in ("answered", "settled") or which == question.known.get("passed_on"):
+    if not question.has_news(stands, which):
         return None
     question.note(passed_on=which)
     return question.known["story"]
