@@ -997,6 +997,21 @@ sys.exit(bad)
         """The commit trunk is at on the remote."""
         return self.git("ls-remote", "origin", "refs/heads/master").split()[0]
 
+    def trunk_is(self, state, broken_by=None):
+        """What Mainline says of trunk from now on, with the commit that broke
+        it when it is red."""
+        self.mainline_will_answer(200, trunk=state, **({"broken_by": [broken_by]} if broken_by else {}))
+
+    def trunk_will_turn_red_while_the_suite_runs(self):
+        """What Mainline says of trunk changes to red, while the loud suite
+        next runs."""
+        was = (self.room / "bin" / "curl").read_text()
+        self.trunk_is("red", broken_by="0" * 40)
+        later = self.room / "curl once red"
+        shutil.move(self.room / "bin" / "curl", later)
+        self._script(self.room / "bin" / "curl", was)
+        (self.room / "while the suite runs").write_text(f"mv {shlex.quote(str(later))} {shlex.quote(str(self.room / 'bin' / 'curl'))}\n")
+
     def trunk_takes_away(self, path):
         """Someone else pushes a commit to trunk that deletes that file."""
         self.trunk_moves(path, None)

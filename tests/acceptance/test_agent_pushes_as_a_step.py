@@ -37,3 +37,17 @@ class MyAgentPushesAsAStepOfItsCycle(CycleDSL, PushingDSL, Scenario):
         self.assertFalse(self.cycle_went_on())
         self.assertEqual(self.files_the_question_names(), ["engine/pay.txt", "engine/receipts.txt"])
         self.assertEqual(self.commits_on_trunk()[-2:], ["trunk writes engine/pay.txt", "trunk writes engine/receipts.txt"])
+
+    def test_a_red_trunk_holds_the_push(self):
+        self.start_story_on_a_trunk()
+        self.run_tester(writing="a good test")
+        self.build_scenario()
+        self.commit_scenario("take cards")
+        self.trunk_turns_red(writing="engine/refunds.txt")
+
+        self.push_story()
+
+        self.assertFalse(self.cycle_went_on())
+        self.assertEqual(self.commits_on_trunk()[-1], "trunk writes engine/refunds.txt")
+        self.assertIn("Trunk is red", self.what_the_cycle_said())
+        self.assertIn("trunk writes engine/refunds.txt", self.what_the_cycle_said())

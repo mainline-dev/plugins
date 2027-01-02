@@ -13,6 +13,7 @@ class PushingDriver:
         self.to_close.append(self.shop)
         self.shop.suite_is_loud("junit")
         self.shop.follows_a_trunk()
+        self.shop.trunk_is("green")
         self.shop.start(reports=True, lint=self.shop.linter_wants(allowed=LINE))
         assert self.cycle_went_on(), self.shop.output
 
@@ -24,6 +25,10 @@ class PushingDriver:
 
     def trunk_will_move_while_the_suite_runs(self, writing):
         self.shop.trunk_will_move_while_the_suite_runs(writing, "written by a mate")
+
+    def trunk_turns_red(self, writing):
+        self.trunk_moves(writing)
+        self.shop.trunk_is("red", broken_by=self.shop.trunk_is_at())
 
     def push_story(self):
         self.shop.push()

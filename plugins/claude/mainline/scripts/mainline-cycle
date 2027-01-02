@@ -63,7 +63,11 @@ them depends on what the main agent is told.
       has moved, the commits are rebased onto it first, as mainline-cycle
       rebase does, and the linter and the whole suite run on them there. When
       it moves again meanwhile, that is done again, and nobody is asked. It
-      never forces a push, and pushes no commit that isn't the story's
+      never forces a push, and pushes no commit that isn't the story's.
+      Mainline is asked how trunk is first. While trunk is building, or red
+      from a commit that isn't the story's, or Mainline doesn't say, nothing
+      is pushed, and it says why. A repo whose pipeline Mainline doesn't
+      watch is pushed to
   mainline-cycle review REVIEWER_JOB
   mainline-cycle suggest REFACTORER_JOB
       once every scenario is committed, run the reviewer, and the refactorer
@@ -262,6 +266,7 @@ OWN_STEPS_FROM = {**STEPS_FROM, "passes": ("red", "built", "drop", "abandon")}
 OWN_TESTS = ("ready", "unlinted", "broken", "passes")  # the steps in which it may write them, before one has failed
 STEPS = {"start", "status", "unasked", "keep", "wait", *(step for steps in STEPS_FROM.values() for step in steps)}
 AGENT = "claude-code"  # whose plugin this comes with, unless MAINLINE_AGENT, Codex, Antigravity or Grok names another
+FULL_HASH = re.compile(r"[0-9a-f]{40}")
 TESTERS_RUN = re.compile(r"^Mainline-Tester-Run: (\S+)\s*$", re.MULTILINE)
 # Git's hooks. While a story is worked, git runs the cycle's own copy of each,
 # which checks the commit's message and then runs the repo's own hook.
@@ -2535,7 +2540,7 @@ def ask_which_to_keep(trunk, undecided_commits, versions):
                "Which version should I keep?",
                [(f"Keep {whose} version", f"Run mainline-cycle keep {side}, which your app asks them to confirm. It finishes "
                  "the rebase and runs the linter and the suite. When it passes, do what the play has before a push, and "
-                 "push, with no other question for them.")
+                 "run mainline-cycle push, with no other question for them.")
                 for side, whose in (("trunk", "trunk's"), ("story", "the story's"))],
                recommend="Before you ask, read both versions and what each commit set out to do, and choose the one you "
                          "recommend. Put (Recommended) after that answer in Mainline. Here, show them both versions and say "
@@ -2661,11 +2666,47 @@ def not_the_storys_own(story, tip):
     return [each for each in listed if f"[{story.known['story']}]" not in each]
 
 
+def trunk_lets_it_push(story, tip):
+    """Stops, and says why, unless the story may be pushed with trunk as
+    Mainline says it is now: green, in a repo whose pipeline it doesn't
+    watch, or red from a commit of the story's own, which this push is to
+    mend."""
+    status, said = with_storys_pass(story, "trunk", {"commit": tip, "before": "push"}, newest=True) or (None, {})
+    trunk = said.get("trunk")
+    if status == "401":
+        raise Stop("Mainline no longer takes the cycle's pass, so it can't say how trunk is, and nothing was pushed. Get a job "
+                   "for the story from Mainline again, run mainline-cycle status JOB, then mainline-cycle push.")
+    if status != "200" or trunk not in ("green", "unwatched", "red", "building", "waiting"):
+        raise Stop("Mainline hasn't said how trunk is, so nothing was pushed. Run mainline-cycle push again in a few minutes. "
+                   "If it still hasn't, tell the developer.")
+    if trunk in ("building", "waiting"):
+        raise Stop("Trunk is building, so nothing was pushed. Run mainline-cycle push again once its pipeline has finished.")
+    if trunk == "red":
+        red_from(story, [commit for commit in said.get("broken_by") or [] if FULL_HASH.fullmatch(str(commit))])
+
+
+def red_from(story, broken_by):
+    """Stops a push onto a trunk that is red from these commits, and names
+    them, unless one is the story's own."""
+    known = [subprocess.run(["git", "-C", str(story.checkout.root), "log", "-1", "--format=%s", commit, "--"], check=False,
+                            capture_output=True, text=True).stdout.strip() for commit in broken_by]
+    named = [f"{commit[:12]} {subject}".rstrip() for commit, subject in zip(broken_by, known)]
+    own = [each for each, subject in zip(named, known) if f"[{story.known['story']}]" in subject]
+    if own:
+        print(f"Trunk is red from the story's own commit, so push only what mends it: {own[0]}")
+        return
+    which = ", from a commit that isn't the story's:\n" + "\n".join(f"  {each}" for each in named) + "\nNothing" if named else \
+        ", and Mainline doesn't say from which commit. Nothing"
+    raise Stop(f"Trunk is red{which} was pushed, and the story's commits are kept here. Tell the developer that trunk is red and "
+               "why nothing was pushed. Go on with the story without pushing, and run mainline-cycle push once trunk is green.")
+
+
 def push(story, args):
     """Pushes the story's commits to the trunk the branch follows. When trunk
     has moved, they are put onto it first and checked there, as rebase does,
     and again when it moves before the push lands. Nobody is asked, but at
-    what stops a rebase. One cut off part way begins again."""
+    what stops a rebase. Nothing is pushed unless trunk lets it. One cut
+    off part way begins again."""
     checkout = story.checkout
     if ready_to_rebase(story):
         story.finished()
@@ -2683,8 +2724,11 @@ def push(story, args):
         if others:
             raise Stop("These commits aren't the story's and trunk hasn't got them, so nothing was pushed. Ask the developer "
                        "what to do with them:\n" + "\n".join(f"  {each}" for each in others))
+        trunk_lets_it_push(story, tip)
         if not checkout.has("merge-base", "--is-ancestor", tip, "HEAD"):
             move_onto(story, story.begins(commits=story.known["commits"]), checkout.trunk(), tip)
+            # The linter and the suite took their time, and trunk may have turned red meanwhile.
+            trunk_lets_it_push(story, tip)
         took, said = checkout.push(story.known["head"])
         if took:
             print(f"Pushed to {checkout.trunk()}, which is at {story.known['head'][:12]} now.")

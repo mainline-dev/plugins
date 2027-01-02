@@ -5,7 +5,8 @@ to as well. Git, the trunk and the cycle are real."""
 class PushingDSL:
     def start_story_on_a_trunk(self):
         """The coding agent starts the cycle on a story in the shop's repo,
-        on a branch that follows a trunk others push to."""
+        on a branch that follows a trunk others push to. Mainline says that
+        trunk is green."""
         self._driver_step("start_story_on_a_trunk")()
 
     def agent_also_writes(self, path):
@@ -22,6 +23,11 @@ class PushingDSL:
         """Somebody else pushes such a commit to trunk, once, while the suite
         next runs."""
         self._driver_step("trunk_will_move_while_the_suite_runs")(writing)
+
+    def trunk_turns_red(self, writing):
+        """Somebody else pushes such a commit to trunk, and the pipeline fails
+        on it, so Mainline says that trunk is red from that commit."""
+        self._driver_step("trunk_turns_red")(writing)
 
     def push_story(self):
         """The agent has the cycle push the story's commits to trunk.

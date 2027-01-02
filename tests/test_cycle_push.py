@@ -12,6 +12,7 @@ class PushingAStory(unittest.TestCase):
         self.addCleanup(self.shop.close)
         self.shop.suite_is_loud("junit")
         self.shop.follows_a_trunk()
+        self.shop.trunk_is("green")
 
     def works_a_story(self, *play):
         self.shop.play_has(*play)
@@ -94,6 +95,70 @@ class PushingAStory(unittest.TestCase):
         self.assertEqual(self.shop.trunk_is_at(), self.shop.git("rev-parse", "origin/master").strip())
         self.assertIn("checks/cards.sh", self.shop.asked()[0]["question"])
         self.assertIn("checks/cards.sh", self.shop.why_it_stopped().partition("Question:")[0])
+
+    def test_a_trunk_the_story_broke_itself_gets_the_push_that_mends_it(self):
+        self.works_a_story()
+        self.assertEqual(self.shop.push(), 0, self.shop.output)
+        self.shop.trunk_is("red", broken_by=self.shop.trunk_is_at())
+        self.shop.scenario_is_committed("coins")
+
+        self.assertEqual(self.shop.push(), 0, self.shop.output)
+
+        self.assertEqual(self.shop.trunk_is_at(), self.shop.head())
+
+    def test_a_trunk_that_turned_red_while_the_suite_ran_holds_the_push(self):
+        self.works_a_story()
+        self.shop.trunk_moves("engine/refunds.txt", "refunds cash\n")
+        now = self.shop.trunk_is_at()
+        self.shop.trunk_will_turn_red_while_the_suite_runs()
+
+        self.assertNotEqual(self.shop.push(), 0)
+
+        self.assertEqual(self.shop.trunk_is_at(), now)
+        self.assertTrue(self.shop.said("Trunk is red"), self.shop.output)
+
+    def test_a_red_trunk_holds_the_push_before_the_suite_runs_for_nothing(self):
+        self.works_a_story()
+        self.shop.trunk_moves("engine/refunds.txt", "refunds cash\n")
+        self.shop.trunk_is("red", broken_by=self.shop.trunk_is_at())
+        ran = self.shop.suite_runs()
+
+        self.assertNotEqual(self.shop.push(), 0)
+
+        self.assertEqual(self.shop.suite_runs(), ran)
+
+    def test_a_trunk_still_building_holds_the_push(self):
+        self.works_a_story()
+        self.shop.trunk_is("building")
+
+        self.assertNotEqual(self.shop.push(), 0)
+
+        self.assertEqual(self.shop.trunk_is_at(), self.before)
+        self.assertTrue(self.shop.said("building"), self.shop.output)
+
+    def test_a_repo_mainline_does_not_watch_is_pushed_to(self):
+        self.works_a_story()
+        self.shop.trunk_is("unwatched")
+
+        self.assertEqual(self.shop.push(), 0, self.shop.output)
+
+    def test_nothing_is_pushed_while_mainline_does_not_answer(self):
+        self.works_a_story()
+        self.shop.mainline_is_not_there()
+
+        self.assertNotEqual(self.shop.push(), 0)
+
+        self.assertEqual(self.shop.trunk_is_at(), self.before)
+        self.assertTrue(self.shop.said("Mainline hasn't said how trunk is"), self.shop.output)
+
+    def test_a_pass_mainline_no_longer_takes_says_how_to_get_a_new_one(self):
+        self.works_a_story()
+        self.shop.mainline_will_answer(401, error="unauthorized")
+
+        self.assertNotEqual(self.shop.push(), 0)
+
+        self.assertEqual(self.shop.trunk_is_at(), self.before)
+        self.assertTrue(self.shop.said("mainline-cycle status JOB"), self.shop.output)
 
 
 if __name__ == "__main__":
