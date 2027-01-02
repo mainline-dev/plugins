@@ -3672,16 +3672,18 @@ def settlement(session, args):
         return None
     question.note(waiter=mine)
     until = time.monotonic() + args.seconds
-    while (stands := question.stands())[0] == "waiting":
+    stands, which = question.stands()
+    while stands == "waiting":
         if time.monotonic() >= until or (app and not still_open(app)):
             return None
         time.sleep(args.every)
         question = Question(session)
         if question.known.get("waiter") != mine:
             return None
-    if stands[0] not in ("answered", "settled") or stands[1] == question.known.get("passed_on"):
+        stands, which = question.stands()
+    if stands not in ("answered", "settled") or which == question.known.get("passed_on"):
         return None
-    question.note(passed_on=stands[1])
+    question.note(passed_on=which)
     return question.known["story"]
 
 
