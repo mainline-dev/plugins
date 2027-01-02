@@ -247,6 +247,9 @@ class WaitingDriver:
                 return app.held_with(ran.returncode, out)
         return None
 
+    def agents_turn_is_held(self, name):
+        return self._held_with(name) is not None
+
     def agent_is_sent_to_ask_in_mainline(self, name):
         told = self._held_with(name) or ""
         return "wait_for_person" in told and OWN_STORY in told

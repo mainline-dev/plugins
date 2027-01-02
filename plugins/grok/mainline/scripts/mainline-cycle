@@ -3878,6 +3878,10 @@ WHICH_STORY = ("More than one session of this app has asked a question, so say w
 NOTHING_YET = "No answer to carry on with. End your turn: an answer given later comes with the story's next job."
 ASK_IN_MAINLINE = ("Mainline: your turn isn't over, as what you ask your person isn't in Mainline. Call wait_for_person with story_id "
                    "{story}, your question, and the answers to pick from as options. Then ask it again here, and end your turn.")
+# What an agent's message holds besides its own sentences: code, quotations and headings.
+NOT_ITS_OWN_WORDS = re.compile(r"""^[ ]*(```|~~~).*?(^[ ]*\1|\Z)|`[^`\n]+`|"[^"\n]*"|“[^”\n]*”|^[ ]*(?:>|\#{1,6}[ ]).*?$""",
+                               re.MULTILINE | re.DOTALL | re.VERBOSE)
+ASKS = re.compile(r"[?？؟](?![^\s*_)\]])")  # and then the end, a space, or what closes around it
 WORKED_FOR = 86_400  # seconds a session works a story after it last told Mainline of it
 # Mainline's tools that only the agent working a story calls.
 WORKING = ("start_story", "claim_next_story", "get_job", "record_run_start", "record_run", "link_commit", "leave_note",
@@ -3901,13 +3905,20 @@ def wait(args):
     return has_it_carry_on(args.agent, story)
 
 
+def asks_something(said):
+    """Whether what an agent said to its person, in Markdown, asks them
+    something: a sentence of its own ends with a question mark. Not one in
+    code, in what it quotes, or in a heading."""
+    return isinstance(said, str) and bool(ASKS.search(NOT_ITS_OWN_WORDS.sub(" ", said)))
+
+
 def turn_is_held(asked):
     """Keeps the turn of Claude Code's or Codex's agent from ending while the
     question it asks its person isn't in Mainline, and tells it to ask there.
     Whether it did."""
     session = asked.get("session_id")
     story = Turn(session).story() if session else None
-    if not story or Question(session).is_in_mainline(story):
+    if not story or not asks_something(asked.get("last_assistant_message")) or Question(session).is_in_mainline(story):
         return False
     print(json.dumps({"decision": "block", "reason": ASK_IN_MAINLINE.format(story=story)}))
     return True

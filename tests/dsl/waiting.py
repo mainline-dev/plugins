@@ -19,6 +19,11 @@ class WaitingDSL:
         before its turn ends, from here on."""
         self.driver.agent_says(words, app)
 
+    def agents_turn_is_held(self, app=CLAUDE_CODE):
+        """Whether the plugin in the app kept the agent's turn from ending,
+        for whatever reason."""
+        return self.driver.agents_turn_is_held(app)
+
     def agent_is_sent_to_ask_in_mainline(self, app=CLAUDE_CODE):
         """Whether the plugin in the app kept the agent's turn from ending,
         and told it to ask its question on its story in Mainline."""

@@ -24,3 +24,17 @@ class EveryQuestionMyAgentAsksMeAboutAStoryIsInMainlineToo(WaitingDSL, Scenario)
 
                 self.assertTrue(self.agent_is_waiting(app))
                 self.assertFalse(self.agent_is_sent_to_ask_in_mainline(app))
+
+    def test_no_question_nothing_held_up(self):
+        for app in HELD_IN:
+            with self.subTest(app=app):
+                self.agent_says("All done. What do you want next?", app)
+                self.agents_turn_ends(app)
+
+                self.assertEqual((self.agent_stops(app), self.agents_turn_is_held(app)), (True, False))
+
+                self.agent_works_a_story(app)
+                self.agent_says("The second scenario passes, so I'm going on to the third.", app)
+                self.agents_turn_ends(app)
+
+                self.assertEqual((self.agent_stops(app), self.agents_turn_is_held(app)), (True, False))
