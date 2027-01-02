@@ -192,6 +192,20 @@ class PushingAStory(unittest.TestCase):
 
         self.assertEqual(self.shop.suite_runs(), ran)
 
+    def test_a_push_goes_nowhere_when_the_suite_changed_where_the_branch_is_pushed(self):
+        for changes in ("git config branch.master.merge refs/heads/elsewhere", "git config remote.origin.pushurl ../elsewhere.git"):
+            with self.subTest(changes):
+                self.setUp()
+                self.works_a_story()
+                self.shop.trunk_moves("engine/refunds.txt", "refunds cash\n")
+                now = self.shop.trunk_is_at()
+                self.shop.while_the_suite_runs(changes)
+
+                self.assertNotEqual(self.shop.push(), 0)
+
+                self.assertEqual(self.shop.trunk_is_at(), now)
+                self.assertTrue(self.shop.said("where the branch is pushed"), self.shop.output)
+
     def test_a_trunk_still_building_holds_the_push(self):
         self.works_a_story()
         self.shop.trunk_is("building")

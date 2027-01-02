@@ -1050,6 +1050,10 @@ sys.exit(bad)
             f"set -e\n{mate} pull -q\necho {shlex.quote(text)} > {shlex.quote(str(other / path))}\n{mate} add -A\n"
             f"{mate} commit -q -m {shlex.quote(f'trunk writes {path}')}\n{mate} push -q\n")
 
+    def while_the_suite_runs(self, command):
+        """The loud suite, as it next runs, runs this in the checkout too."""
+        (self.room / "while the suite runs").write_text(f"cd {shlex.quote(str(self.checkout))} && {command}\n")
+
     def trunks_commits(self):
         """The first line of each commit trunk has on the remote, oldest first."""
         return subprocess.run(["git", "-C", str(self.room / "trunk.git"), "log", "--reverse", "--format=%s", "master"],

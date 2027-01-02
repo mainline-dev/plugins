@@ -711,6 +711,12 @@ class Checkout:
             return None, None
         return (remote, ref) if ref and remote not in ("", ".") else (None, None)
 
+    def pushed_where(self):
+        """Where a push of the branch goes now: the remote, the branch there,
+        and the addresses git pushes to."""
+        remote, ref = self.trunks_remote()
+        return remote, ref, self.git("remote", "get-url", "--push", "--all", remote) if remote else None
+
     def push(self, commit):
         """Pushes this commit to the trunk the branch follows, and never
         forces it. Whether git took it, and what git said, without what signs
@@ -2766,6 +2772,7 @@ def push(story, args, agreed=False):
     if not story.known.get("commits"):
         raise Stop("The story has no commit to push yet.")
     is_secured(story)
+    where = checkout.pushed_where()
     for _ in range(PUSHES):
         tip = trunk_to_push_onto(story)
         trunk_lets_it_push(story, tip, agreed)
@@ -2774,6 +2781,8 @@ def push(story, args, agreed=False):
             is_secured(story)  # a conflict that settled itself changed what the security check read
             # The linter and the suite took their time, and trunk may have turned red meanwhile.
             trunk_lets_it_push(story, tip, agreed)
+        if checkout.pushed_where() != where:
+            raise Stop("The linter or the suite changed where the branch is pushed, so nothing was pushed. Tell the developer.")
         took, said = checkout.push(story.known["head"])
         if took:
             print(f"Pushed to {checkout.trunk()}, which is at {story.known['head'][:12]} now.")
