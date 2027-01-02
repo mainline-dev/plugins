@@ -1054,6 +1054,14 @@ sys.exit(bad)
         """The loud suite, as it next runs, runs this in the checkout too."""
         (self.room / "while the suite runs").write_text(f"cd {shlex.quote(str(self.checkout))} && {command}\n")
 
+    def story_was_begun_by_an_older_plugin(self):
+        """The cycle remembers the story as version 0.5.9 began it, which
+        kept no word on where the branch was then."""
+        kept, = (self.checkout / ".git").rglob("story.json")
+        known = json.loads(kept.read_text())
+        known.pop("began_at", None)
+        kept.write_text(json.dumps(known))
+
     def trunks_commits(self):
         """The first line of each commit trunk has on the remote, oldest first."""
         return subprocess.run(["git", "-C", str(self.room / "trunk.git"), "log", "--reverse", "--format=%s", "master"],

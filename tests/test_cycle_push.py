@@ -72,6 +72,17 @@ class PushingAStory(unittest.TestCase):
         self.assertEqual(self.shop.trunk_is_at(), self.before)
         self.assertTrue(self.shop.said("half an idea"), self.shop.output)
 
+    def test_the_commits_of_a_story_an_older_plugin_began_are_the_developers_to_push(self):
+        self.shop.commits_by_hand("[ABC12345] half an idea", {"engine/notes.txt": "mine\n"})
+        self.works_a_story()
+        self.shop.story_was_begun_by_an_older_plugin()
+
+        self.assertNotEqual(self.shop.push(), 0)
+
+        self.assertEqual(self.shop.trunk_is_at(), self.before)
+        self.assertTrue(self.shop.said("half an idea"), self.shop.output)
+        self.assertTrue(self.shop.said("take cards"), self.shop.output)
+
     def test_a_push_cut_off_as_it_rebased_finishes_when_it_is_run_again(self):
         self.works_a_story()
         self.shop.trunk_moves("engine/refunds.txt", "refunds cash\n")

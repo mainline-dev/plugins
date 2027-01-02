@@ -2674,23 +2674,20 @@ def move_onto(story, doing, trunk, onto, picked=None):
     print(f"Rebased onto {trunk}.")
 
 
-def names_the_story(story, subject):
-    """Whether a commit is the story's own, by the first line of its
-    message, where the cycle puts the story's ID."""
-    return f"[{story.known['story']}]" in subject
-
-
 def not_the_storys_own(story, tip):
     """The commits that were here before the story began and that trunk
     hasn't got, so no push of the story's takes them along, each as git lists
     it. The cycle made every commit since, as it goes on from no other, and
-    one that names the story is no exception: anybody can write its ID. A
-    story begun by an older version doesn't say where, and goes by the ID."""
+    one that names the story is no exception: anybody can write its ID. An
+    older version didn't keep where a story began, so of a story it began
+    nobody can tell, and the developer looks at every commit."""
     git, began = story.checkout.git, story.known.get("began_at")
-    if began:
-        return git("log", "--reverse", "--cherry-pick", "--right-only", "--format=%h %s", f"{tip}...{began}").splitlines()
-    return [each for each in git("log", "--reverse", "--format=%h %s", f"{tip}..HEAD").splitlines()
-            if not names_the_story(story, each)]
+    if not began:
+        listed = git("log", "--reverse", "--format=%h %s", f"{tip}..HEAD").splitlines()
+        raise Stop("An older version of this plugin began the story, and didn't keep which commits were here before it, so "
+                   "nothing was pushed. Show the developer these. If they are all the story's, the developer can have them "
+                   "pushed with git push:\n" + "\n".join(f"  {each}" for each in listed))
+    return git("log", "--reverse", "--cherry-pick", "--right-only", "--format=%h %s", f"{tip}...{began}").splitlines()
 
 
 def trunk_lets_it_push(story, tip, agreed):
