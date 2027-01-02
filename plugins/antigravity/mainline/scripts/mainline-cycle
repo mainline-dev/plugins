@@ -3904,6 +3904,8 @@ def checkouts_worked_in():
 def a_cycle_has(what, story_id):
     """Whether a cycle on the story, in any checkout on this machine, has
     any of these: what it owes, so it can't close, or problems unsettled."""
+    if not isinstance(story_id, str):
+        return False
     for folder in checkouts_worked_in():
         with contextlib.suppress(Stop, OSError, ValueError, KeyError):
             story = Story(Checkout(folder))
@@ -3922,17 +3924,20 @@ def with_cycle(tool, arguments):
     """The arguments of a word that a story is ready, saying so when its
     cycle can't close yet. Mainline refuses it then. What is owed is not sent,
     as it may be about a security problem. What the agent says of its cycle
-    itself is taken out. A question asked while its cycle has such a problem
-    unsettled goes without the agent's own words, as they may say what it is."""
+    itself is taken out."""
     given = {name: value for name, value in arguments.items() if name != "agent_cycle"}
-    story_id = given.get("story_id")
-    if not isinstance(story_id, str):
-        return given
-    if tool == "ready_for_walkthrough" and a_cycle_has(owed_here, story_id):
-        return {**given, "agent_cycle": "owes"}
-    if tool == "wait_for_person" and a_cycle_has(unsettled, story_id):
-        return {**given, **ABOUT_A_PROBLEM}
+    if tool == "ready_for_walkthrough" and a_cycle_has(owed_here, given.get("story_id")):
+        given["agent_cycle"] = "owes"
     return given
+
+
+def without_a_problem(tool, arguments):
+    """A question's arguments. While the story's cycle has a security problem
+    unsettled, they go without the agent's own words, as those may say what
+    the problem is, and Mainline keeps what it is told."""
+    if tool == "wait_for_person" and a_cycle_has(unsettled, arguments.get("story_id")):
+        return {**arguments, **ABOUT_A_PROBLEM}
+    return arguments
 
 
 def asked_from_here(story=None):
@@ -4120,7 +4125,7 @@ def named_session(asked, codex=False):
     updated, reason = with_session_and_machine(asked.get("tool_input"), asked["session_id"])
     notes_the_story(name, updated, asked["session_id"])
     updated = with_wait_key(name, updated, asked["session_id"], asked.get("agent"))
-    updated = with_cycle(name, updated)
+    updated = without_a_problem(name, with_cycle(name, updated))
     return {"hookEventName": "PreToolUse", "permissionDecision": "ask" if asks else "allow",
             "permissionDecisionReason": asks or reason, "updatedInput": updated}
 
@@ -4146,6 +4151,7 @@ def antigravity_hook(asked):
                 return {"decision": "ask", "reason": asks} if asks else None
             updated, reason = with_session_and_machine(args.get("Arguments"), session)
             updated = with_cycle(args.get("ToolName", ""), with_wait_key(args.get("ToolName", ""), updated, session))
+            updated = without_a_problem(args.get("ToolName", ""), updated)
             return {"decision": "ask" if asks else "allow", "reason": asks or reason, "overwrite": {"Arguments": updated}}
     return None
 
