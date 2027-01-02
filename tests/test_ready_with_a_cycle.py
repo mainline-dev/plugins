@@ -114,7 +114,9 @@ class AsksWhileAProblemIsUnsettled(unittest.TestCase):
                 self.assertEqual((sent["reason"], sent["options"]), (self.SAID["reason"], self.SAID["options"]))
 
 
-class WritesWhileAProblemIsUnsettled(unittest.TestCase):
+class Writes(unittest.TestCase):
+    """An agent writes to Mainline in its own words."""
+
     OTHER = "ffffffff-0000-4000-8000-000000000000"
     WRITES = {"leave_note": {"story_id": OWN_STORY, "kind": "security", "reason": PROBLEM},
               "record_heads_ups": {"story_id": OWN_STORY, "heads_ups": [{"heads_up": PROBLEM}]},
@@ -144,6 +146,8 @@ class WritesWhileAProblemIsUnsettled(unittest.TestCase):
     def refused(self, said):
         return "deny" in (said.get("decision"), said.get("hookSpecificOutput", {}).get("permissionDecision"))
 
+
+class WritesWhileAProblemIsUnsettled(Writes):
     def test_what_an_agent_writes_itself_is_held_until_the_problem_is_settled(self):
         self.a_problem_is_found()
 
@@ -197,3 +201,54 @@ class WritesWhileAProblemIsUnsettled(unittest.TestCase):
                 said, _ = self.driver._run_hook(app, "PreToolUse", says).communicate(timeout=5)
 
                 self.assertTrue(self.refused(json.loads(said or "{}")), said)
+
+
+class WritesOnAStoryShippedWithAProblem(Writes):
+    """What may still say a problem its person chose to ship as it is."""
+
+    def setUp(self):
+        super().setUp()
+        self.a_problem_is_found()
+
+    def asked_first(self, said):
+        return "ask" in (said.get("decision"), said.get("hookSpecificOutput", {}).get("permissionDecision"))
+
+    def nothing_of_it_goes_unasked(self):
+        for name in EVERY_APP:
+            self.calls(name, "record_run_start", {"story_id": OWN_STORY})
+            for tool, arguments in self.WRITES.items():
+                with self.subTest(app=name, tool=tool):
+                    said = self.calls(name, tool, arguments, inside=self.elsewhere)
+
+                    # Codex can't be told to ask its person.
+                    self.assertTrue(self.refused(said) if name == "Codex" else self.asked_first(said), said)
+            with self.subTest(app=name, tool="wait_for_person"):
+                said = self.calls(name, "wait_for_person", {"story_id": OWN_STORY, "reason": PROBLEM, "options": [PROBLEM, "No"]},
+                                  inside=self.elsewhere)
+
+                sent = json.dumps(self.driver._app(name).sent_on(said))
+                self.assertNotIn("sign-in", sent)
+                self.assertNotIn("security", sent)
+
+    def test_its_person_sees_what_is_sent_before_it_goes(self):
+        self.assertEqual(self.shop.ships_unfixed(1), 0, self.shop.output)
+
+        self.nothing_of_it_goes_unasked()
+        said = self.calls("Claude Code", "leave_note", self.WRITES["leave_note"])
+        self.assertIn(PROBLEM, said["hookSpecificOutput"]["permissionDecisionReason"])
+
+    def test_it_goes_on_so_after_the_cycle_is_given_up(self):
+        self.driver.gives_the_cycle_up()
+
+        self.nothing_of_it_goes_unasked()
+
+    def test_the_sessions_next_story_is_written_about_as_before(self):
+        self.assertEqual(self.shop.ships_unfixed(1), 0, self.shop.output)
+        self.driver.gives_the_cycle_up()
+        for name in EVERY_APP:
+            with self.subTest(app=name):
+                self.calls(name, "record_run_start", {"story_id": OWN_STORY})
+                self.calls(name, "record_run_start", {"story_id": self.OTHER})
+                note = self.calls(name, "leave_note", {**self.WRITES["leave_note"], "story_id": self.OTHER})
+
+                self.assertFalse(self.refused(note) or self.asked_first(note), note)

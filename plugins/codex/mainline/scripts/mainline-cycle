@@ -2222,6 +2222,8 @@ def abandon(story, args):
         raise Stop("No story is being worked here.")
     left = [{"kind": kind, "what": what} for kind, what in owed(story)]
     answer = with_storys_pass(story, "given-up", {"step": story.known["step"], "left": left}, newest=True)
+    if unsettled(story):
+        notes_what_is_left_unfixed(story)
     end(story)
     for each in left:
         print(f"  left, {each['kind']}: {each['what']}")
@@ -3270,6 +3272,7 @@ def unfixed(story, args):
     """The developer chose to ship a problem as it is."""
     story.ready()
     to_settle(story, args.number)
+    notes_what_is_left_unfixed(story)
     settle(story, args.number, "unfixed")
 
 
@@ -3953,10 +3956,33 @@ def knows_of_a_problem(arguments, session):
     return a_cycle_has(unsettled, arguments.get("story_id"), *worked) or any(unsettled(story) for story in stories_in(["."]))
 
 
+def left_unfixed(short_id):
+    """The plugin's note on this machine that a story was left with a
+    security problem unfixed. It says nothing of the problem."""
+    return own_file(waits_folder().with_name("unfixed"), short_id)
+
+
+def notes_what_is_left_unfixed(story):
+    """Remembers, for after the cycle has ended too, that the story has a
+    security problem nobody fixed."""
+    with contextlib.suppress(OSError):
+        keep_privately(left_unfixed(story.known["story"]), {"story": story.known["story"], "at": time.time()})
+
+
+def is_left_unfixed(arguments, session):
+    """Whether the story a call is about was left with a security problem
+    unfixed: the one it names, or else the one its session works."""
+    story = arguments.get("story_id") or (Turn(session).story() if session else None)
+    return isinstance(story, str) and left_unfixed(story[:8].upper()).exists()
+
+
 # All Mainline is told of a question while a security problem is unsettled, as it keeps what it is told.
 ABOUT_A_PROBLEM = {"reason": "A security check found something that needs your decision before I push. The details are in my "
                              "session, not here, because Mainline keeps what's written here.",
                    "options": ["I'll decide in my agent's app", "Don't push yet"]}
+# And of any question on a story left with one unfixed, which says nothing of why.
+ASKED_IN_THE_APP = {"reason": "I have a question for you about this story. It's in my session, not here. Will you answer it there?",
+                    "options": ["I'll answer in my agent's app", "Not now"]}
 
 
 def with_cycle(tool, arguments):
@@ -3972,10 +3998,12 @@ def with_cycle(tool, arguments):
 
 def without_a_problem(tool, arguments, session):
     """A question's arguments. While its agent may know of a security problem
-    that is unsettled, they go without the agent's own words, as those may say
+    that is unsettled, or on a story left with one unfixed, they go without the agent's own words, as those may say
     what the problem is, and Mainline keeps what it is told."""
     if tool == "wait_for_person" and knows_of_a_problem(arguments, session):
         return {**arguments, **ABOUT_A_PROBLEM}
+    if tool == "wait_for_person" and is_left_unfixed(arguments, session):
+        return {**arguments, **ASKED_IN_THE_APP}
     return arguments
 
 
@@ -3986,13 +4014,30 @@ HELD_BACK = ("Mainline keeps what it is told, and a security problem found in th
              "your person has to know now, tell them here.")
 
 
-def held_back(tool, arguments, session):
+CANT_ASK = ("This story has a security problem that wasn't fixed, and Mainline keeps what it is told, so your person has to see this "
+            "first. Your app can't ask them as you send it, so tell them here what you would have sent.")
+
+
+def held_back(tool, arguments, session, can_ask=True):
     """Why a call isn't sent, as what it says could be about a security
-    problem that is unsettled, or None to send it. A question is sent without
-    its words instead, except from an app that names no session, whose calls
-    go as they are."""
+    problem that isn't fixed, or None to send it or ask first. A question is
+    sent without its words instead, except from an app that names no session,
+    whose calls go as they are."""
     writes = tool in KEEPS_ITS_WORDS or (tool == "wait_for_person" and not session)
-    return HELD_BACK if writes and knows_of_a_problem(arguments or {}, session) else None
+    if writes and knows_of_a_problem(arguments or {}, session):
+        return HELD_BACK
+    return CANT_ASK if writes and not can_ask and is_left_unfixed(arguments or {}, session) else None
+
+
+def asks_first(tool, arguments, session):
+    """What to ask the developer before a call is sent, or None to send it
+    unasked: one that passes on their yes, or one in the agent's own words on
+    a story left with a security problem unfixed, with all it says."""
+    if tool in KEEPS_ITS_WORDS and is_left_unfixed(arguments, session):
+        says = {name: value for name, value in arguments.items() if name not in ("story_id", "run_token", "remote", "commit")}
+        return ("Send this to Mainline, where your team can read it? This story has a security problem that wasn't fixed, so check "
+                f"that it says nothing of it.\n\n{json.dumps(says, indent=2, ensure_ascii=False)}")
+    return passes_on_a_yes(tool, arguments)
 
 
 def as_sent(tool, arguments, session, agent=None):
@@ -4180,10 +4225,10 @@ def named_session(asked, codex=False):
     if not MAINLINES_TOOL.fullmatch(tool):
         return None
     name = tool.rpartition("__")[2]
-    held = held_back(name, asked.get("tool_input"), asked.get("session_id"))
+    held = held_back(name, asked.get("tool_input"), asked.get("session_id"), can_ask=not codex)
     if held:
         return {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": held}
-    asks = passes_on_a_yes(name, asked.get("tool_input") or {})
+    asks = asks_first(name, asked.get("tool_input") or {}, asked.get("session_id"))
     if asks and codex:
         return None
     if not asked.get("session_id"):
@@ -4214,7 +4259,7 @@ def antigravity_hook(asked):
             held = held_back(name, arguments, session)
             if held:
                 return {"decision": "deny", "reason": held}
-            asks = passes_on_a_yes(name, arguments or {})
+            asks = asks_first(name, arguments or {}, session)
             if not session:
                 return {"decision": "ask", "reason": asks} if asks else None
             updated, reason = as_sent(name, arguments, session)
