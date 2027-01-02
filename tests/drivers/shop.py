@@ -949,6 +949,10 @@ sys.exit(bad)
         """The main agent has the cycle push the story's commits to trunk."""
         return self._run("push")
 
+    def push_agreed(self):
+        """The main agent has the cycle push once the developer said yes."""
+        return self._run("push-agreed")
+
     def keeps(self, side):
         """The main agent has the cycle keep trunk's version or the story's,
         once the developer picked it."""
@@ -997,10 +1001,14 @@ sys.exit(bad)
         """The commit trunk is at on the remote."""
         return self.git("ls-remote", "origin", "refs/heads/master").split()[0]
 
-    def trunk_is(self, state, broken_by=None):
+    def trunk_is(self, state, broken_by=None, **more):
         """What Mainline says of trunk from now on, with the commit that broke
-        it when it is red."""
-        self.mainline_will_answer(200, trunk=state, **({"broken_by": [broken_by]} if broken_by else {}))
+        it when it is red, and anything more it says with that."""
+        self.mainline_will_answer(200, trunk=state, **({"broken_by": [broken_by]} if broken_by else {}), **more)
+
+    def team_asks_before_each_push(self):
+        """The team has its agents ask their person before each push."""
+        self.trunk_is("green", ask_first=True)
 
     def trunk_will_turn_red_while_the_suite_runs(self):
         """What Mainline says of trunk changes to red, while the loud suite

@@ -245,7 +245,8 @@ BASE, TRUNKS, STORYS = 1, 2, 3  # the sides of a rebase conflict, by git's numbe
 # The steps that can be taken from each step the cycle can be on. A refusal
 # names them, so the main agent is told what it can do and need not guess.
 STEPS_FROM = {
-    "ready": ("red", "review", "suggest", "tidy", "secure", "fix", "unfixed", "rebase", "push", "drop", "stop", "abandon"),
+    "ready": ("red", "review", "suggest", "tidy", "secure", "fix", "unfixed", "rebase", "push", "push-agreed", "drop",
+              "stop", "abandon"),
     "unlinted": ("red", "drop", "abandon"),
     "broken": ("red", "drop", "abandon"),
     "passes": ("built", "retest", "drop", "abandon"),
@@ -289,7 +290,7 @@ BRINGS_IN = re.compile(r"(require(_relative)?|include|import|from\s+\S+\s+import
 # A comment or a decorator, which belongs to the test it is straight above.
 ABOVE_A_TEST = re.compile(r"(#(?!!)|//|@)")
 # The steps that are the developer's to decide, and one of them named in a command.
-ASKED_ABOUT = ("start", "built", "agree", "drop", "stop", "abandon", "wrong", "unfixed", "keep")
+ASKED_ABOUT = ("start", "built", "agree", "drop", "stop", "abandon", "wrong", "unfixed", "keep", "push-agreed")
 THEIRS = re.compile(rf"mainline-cycle['\"]?\s+({'|'.join(ASKED_ABOUT)})\b")
 # Programs that only read or print the words they are given, so they can't run a step those words name, and the parts of
 # git that are like them. An option that could run something, or write it where it could be run, is not for them.
@@ -2686,11 +2687,12 @@ def not_the_storys_own(story, tip):
             if not names_the_story(story, each)]
 
 
-def trunk_lets_it_push(story, tip):
+def trunk_lets_it_push(story, tip, agreed):
     """Stops, and says why, unless the story may be pushed with trunk as
     Mainline says it is now: green, in a repo whose pipeline it doesn't
     watch, or red from a commit of the story's own, which this push is to
-    mend."""
+    mend. It stops too for a team that has the developer asked before each
+    push, until they agreed to this one."""
     status, said = with_storys_pass(story, "trunk", {"commit": tip, "before": "push"}, newest=True) or (None, {})
     trunk = said.get("trunk")
     if status == "401":
@@ -2703,6 +2705,9 @@ def trunk_lets_it_push(story, tip):
         raise Stop("Trunk is building, so nothing was pushed. Run mainline-cycle push again once its pipeline has finished.")
     if trunk == "red":
         stop_unless_the_story_broke_it(story, [commit for commit in said.get("broken_by") or [] if FULL_HASH.fullmatch(str(commit))])
+    if said.get("ask_first") and not agreed:
+        raise Stop("The team has the developer asked before each push, so nothing was pushed. Run mainline-cycle push-agreed: "
+                   "the app asks them, and it pushes once they say yes.")
 
 
 def stop_unless_the_story_broke_it(story, broken_by):
@@ -2736,7 +2741,13 @@ def trunk_to_push_onto(story):
     return tip
 
 
-def push(story, args):
+def push_agreed(story, args):
+    """Pushes the story as push does, once the developer said yes to it in
+    their app, for a team that has them asked before each push."""
+    push(story, args, agreed=True)
+
+
+def push(story, args, agreed=False):
     """Pushes the story's commits to the trunk the branch follows. When trunk
     has moved, they are put onto it first and checked there, as rebase does,
     and again when it moves before the push lands. Nobody is asked, but at
@@ -2752,11 +2763,11 @@ def push(story, args):
         raise Stop(f"Before the push, {owes[0]}, so nothing was pushed.")
     for _ in range(PUSHES):
         tip = trunk_to_push_onto(story)
-        trunk_lets_it_push(story, tip)
+        trunk_lets_it_push(story, tip, agreed)
         if not checkout.has("merge-base", "--is-ancestor", tip, "HEAD"):
             move_onto(story, story.begins(commits=story.known["commits"]), checkout.trunk(), tip)
             # The linter and the suite took their time, and trunk may have turned red meanwhile.
-            trunk_lets_it_push(story, tip)
+            trunk_lets_it_push(story, tip, agreed)
         took, said = checkout.push(story.known["head"])
         if took:
             print(f"Pushed to {checkout.trunk()}, which is at {story.known['head'][:12]} now.")
@@ -3633,6 +3644,10 @@ def question(step, asked, command):
         problem = unsettled(story).get(int(number.group(1))) if story and story.known and number else None
         return ("Ship this security problem unfixed? Mainline is told nothing about it."
                 + (f"\n\n{problem['heads_up']}\n{problem['reason']}" if problem else ""))
+    if step == "push-agreed":
+        trunk = story.checkout.trunk() if story and story.known else None
+        commits = story.checkout.git("log", "--reverse", "--format=%h %s", f"{trunk}..HEAD").strip() if trunk else ""
+        return "Push the story's commits to trunk?" + (f"\n\n{what_fits(commits, 'There are more.')}" if commits else "")
     if step == "keep":
         given = [word for word in step_run_by(words_of(command))[1:] if word != "--"]
         whose = {("trunk",): "trunk's version", ("story",): "the story's version"}.get(tuple(given), f"a version with this command, {one_line(command)},")
@@ -4124,7 +4139,7 @@ def steps_now(story):
 
 
 # Taken whenever asked: status changes nothing, and trunk may have moved since the last rebase.
-TAKEN_EVERY_TIME = ("status", "rebase", "push")
+TAKEN_EVERY_TIME = ("status", "rebase", "push", "push-agreed")
 
 
 def cut_off_part_way(doing):
@@ -4229,6 +4244,7 @@ def main():
         do=rebase)
     steps.add_parser("push", help="push the story's commits to trunk, rebased onto it first when it has moved").set_defaults(
         do=push)
+    steps.add_parser("push-agreed", help="push as push does, once the developer agreed to it").set_defaults(do=push_agreed)
     step = steps.add_parser("keep", help="the developer's answer to a rebase conflict: the version to keep")
     step.add_argument("version", choices=("trunk", "story"))
     step.set_defaults(do=keep)

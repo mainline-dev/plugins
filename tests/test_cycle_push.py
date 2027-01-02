@@ -104,6 +104,29 @@ class PushingAStory(unittest.TestCase):
 
         self.assertEqual(self.shop.runs_in_the_shell(f"{self.shop.cycle()} push"), "allow")
 
+    def test_a_team_that_asks_before_each_push_has_it_wait_for_the_developers_yes(self):
+        self.works_a_story()
+        self.shop.trunk_moves("engine/refunds.txt", "refunds cash\n")
+        now = self.shop.trunk_is_at()
+        self.shop.team_asks_before_each_push()
+
+        self.assertNotEqual(self.shop.push(), 0)
+        self.assertEqual(self.shop.trunk_is_at(), now)
+        self.assertTrue(self.shop.said("mainline-cycle push-agreed"), self.shop.output)
+
+        self.assertEqual(self.shop.runs_in_the_shell(f"{self.shop.cycle()} push-agreed"), "ask")
+        self.assertEqual(self.shop.push_agreed(), 0, self.shop.output)
+        self.assertEqual(self.shop.trunk_is_at(), self.shop.head())
+
+    def test_the_developers_yes_gets_nothing_past_a_red_trunk(self):
+        self.works_a_story()
+        self.shop.trunk_is("red", broken_by=self.before, ask_first=True)
+
+        self.assertNotEqual(self.shop.push_agreed(), 0)
+
+        self.assertEqual(self.shop.trunk_is_at(), self.before)
+        self.assertTrue(self.shop.said("Trunk is red"), self.shop.output)
+
     def test_a_conflict_the_cycle_cant_settle_names_the_files_too(self):
         self.works_a_story()
         self.shop.trunk_moves("checks/cards.sh", "grep -q visa engine/pay.txt\n")
