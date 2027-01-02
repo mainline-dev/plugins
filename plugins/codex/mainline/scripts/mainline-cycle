@@ -3868,10 +3868,15 @@ class Turn(Remembered):
         """Lets the turn end, so the next begins with nothing held."""
         self.note(over=time.time(), held=0, **more)
 
+    def last_over(self):
+        """When the session's last turn was over, so this one began, or 0
+        when none was."""
+        return self.known.get("over", 0)
+
     def tried(self, question):
         """Whether the plugin saw the agent ask in Mainline this turn, on the
         story it works."""
-        return question.known.get("story") == self.story() and question.known.get("at", 0) > self.known.get("over", 0)
+        return question.known.get("story") == self.story() and question.known.get("at", 0) > self.last_over()
 
     def over_without_mainline(self):
         """Lets the turn end with a question that isn't in Mainline."""
@@ -4093,7 +4098,7 @@ def answers_the_turns_end(asked):
     if not story:
         return False
     said, question = asked.get("last_assistant_message"), Question(session)
-    if not asks_something(said) or question.is_in_mainline(story, turn.known.get("over", 0)):
+    if not asks_something(said) or question.is_in_mainline(story, turn.last_over()):
         turn.over()
         return False
     held, tried, says_why = turn.known.get("held", 0), turn.tried(question), WHY_NOT.search(own_words(said))
