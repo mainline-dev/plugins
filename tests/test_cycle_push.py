@@ -99,6 +99,18 @@ class PushingAStory(unittest.TestCase):
         self.shop.where()
         self.assertNotIn("security", self.shop.still_owed())
 
+    def test_a_conflict_that_settled_itself_has_the_security_check_read_the_story_again_first(self):
+        self.works_a_story("builder", "security")
+        self.assertEqual(self.shop.secure(), 0, self.shop.output)
+        self.shop.trunk_moves("engine/pay.txt", "takes cash\ntakes cheques\n")
+        now = self.shop.trunk_is_at()
+
+        self.assertNotEqual(self.shop.push(), 0)
+
+        self.assertEqual(self.shop.trunk_is_at(), now)
+        self.assertEqual(self.shop.holds("engine/pay.txt"), "takes cash\ntakes cheques\ntakes cards\n")
+        self.assertTrue(self.shop.said("security check hasn't read the story since"), self.shop.output)
+
     def test_the_app_does_not_ask_before_it(self):
         self.works_a_story()
 

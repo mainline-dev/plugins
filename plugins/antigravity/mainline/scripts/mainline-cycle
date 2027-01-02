@@ -2741,6 +2741,13 @@ def trunk_to_push_onto(story):
     return tip
 
 
+def is_secured(story):
+    """Stops a push while the play's security check is owed on the story."""
+    owes = [what for kind, what in owed_here(story) if kind == "security"]
+    if owes:
+        raise Stop(f"Before the push, {owes[0]}, so nothing was pushed.")
+
+
 def push_agreed(story, args):
     """Pushes the story as push does, once the developer said yes to it in
     their app, for a team that has them asked before each push."""
@@ -2758,14 +2765,13 @@ def push(story, args, agreed=False):
         story.finished()
     if not story.known.get("commits"):
         raise Stop("The story has no commit to push yet.")
-    owes = [what for kind, what in owed_here(story) if kind == "security"]
-    if owes:
-        raise Stop(f"Before the push, {owes[0]}, so nothing was pushed.")
+    is_secured(story)
     for _ in range(PUSHES):
         tip = trunk_to_push_onto(story)
         trunk_lets_it_push(story, tip, agreed)
         if not checkout.has("merge-base", "--is-ancestor", tip, "HEAD"):
             move_onto(story, story.begins(commits=story.known["commits"]), checkout.trunk(), tip)
+            is_secured(story)  # a conflict that settled itself changed what the security check read
             # The linter and the suite took their time, and trunk may have turned red meanwhile.
             trunk_lets_it_push(story, tip, agreed)
         took, said = checkout.push(story.known["head"])
